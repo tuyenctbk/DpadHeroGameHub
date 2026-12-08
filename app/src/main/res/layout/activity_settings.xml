@@ -11,7 +11,8 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="28dp"
-        android:clipChildren="false">
+        android:clipChildren="false"
+        android:clipToPadding="false">
 
         <!-- Title -->
         <TextView
@@ -30,10 +31,10 @@
             android:id="@+id/layout_sound_toggle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
+            android:nextFocusRight="@id/btn_sound_volume"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="18dp"
@@ -68,13 +69,14 @@
                 android:layout_width="80dp"
                 android:layout_height="36dp"
                 android:layout_marginEnd="12dp"
-                android:background="@drawable/game_item_background"
-                android:backgroundTint="#1B263B"
+                android:background="@drawable/bg_pill_dark"
                 android:text="@string/percent_100"
                 android:textColor="#00E5FF"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                android:focusable="true" />
+                android:focusable="true"
+                android:nextFocusLeft="@id/layout_sound_toggle"
+                android:nextFocusDown="@id/layout_sound_profile" />
 
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switch_sound"
@@ -89,10 +91,10 @@
             android:id="@+id/layout_sound_profile"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
+            android:nextFocusRight="@id/btn_sound_profile"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="18dp"
@@ -126,13 +128,15 @@
                 android:id="@+id/btn_sound_profile"
                 android:layout_width="140dp"
                 android:layout_height="38dp"
-                android:background="@drawable/game_item_background"
-                android:backgroundTint="#1B263B"
+                android:background="@drawable/bg_pill_dark"
                 android:text="@string/sound_profile_arcade"
                 android:textColor="#FFD700"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                android:focusable="true" />
+                android:focusable="true"
+                android:nextFocusLeft="@id/layout_sound_profile"
+                android:nextFocusUp="@id/layout_sound_toggle"
+                android:nextFocusDown="@id/layout_music_toggle" />
         </LinearLayout>
 
         <!-- Retro Music Toggle & Volume Card -->
@@ -140,8 +144,7 @@
             android:id="@+id/layout_music_toggle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -186,10 +189,10 @@
             android:id="@+id/layout_sensitivity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
+            android:nextFocusRight="@id/btn_sensitivity"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="18dp"
@@ -222,13 +225,15 @@
                 android:id="@+id/btn_sensitivity"
                 android:layout_width="140dp"
                 android:layout_height="38dp"
-                android:background="@drawable/game_item_background"
-                android:backgroundTint="#FFD700"
+                android:background="@drawable/bg_pill_gold"
                 android:text="@string/sensitivity_standard"
                 android:textColor="#0A0E17"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                android:focusable="true" />
+                android:focusable="true"
+                android:nextFocusLeft="@id/layout_sensitivity"
+                android:nextFocusUp="@id/layout_music_toggle"
+                android:nextFocusDown="@id/layout_haptic_toggle" />
         </LinearLayout>
 
         <!-- Haptic Feedback Vibration Card -->
@@ -236,10 +241,10 @@
             android:id="@+id/layout_haptic_toggle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
+            android:nextFocusRight="@id/btn_open_controller_settings"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:padding="18dp"
@@ -273,13 +278,15 @@
                 android:layout_width="110dp"
                 android:layout_height="36dp"
                 android:layout_marginEnd="12dp"
-                android:background="@drawable/game_item_background"
-                android:backgroundTint="#00E5FF"
+                android:background="@drawable/bg_pill_cyan"
                 android:text="@string/calibrate"
                 android:textColor="#0A0E17"
                 android:textSize="12sp"
                 android:textStyle="bold"
-                android:focusable="true" />
+                android:focusable="true"
+                android:nextFocusLeft="@id/layout_haptic_toggle"
+                android:nextFocusUp="@id/layout_sensitivity"
+                android:nextFocusDown="@id/layout_scanline_toggle" />
 
             <androidx.appcompat.widget.SwitchCompat
                 android:id="@+id/switch_haptic"
@@ -294,8 +301,7 @@
             android:id="@+id/layout_scanline_toggle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -339,8 +345,7 @@
             android:id="@+id/layout_shake_toggle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -384,8 +389,7 @@
             android:id="@+id/layout_hall_of_fame"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#1F2C47"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -397,6 +401,7 @@
                 android:layout_width="28dp"
                 android:layout_height="28dp"
                 android:src="@drawable/ic_trophy"
+                android:contentDescription="@null"
                 app:tint="#FFD700"
                 android:layout_marginEnd="14dp" />
 
@@ -429,8 +434,7 @@
             android:id="@+id/layout_rate_app"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -442,6 +446,7 @@
                 android:layout_width="28dp"
                 android:layout_height="28dp"
                 android:src="@drawable/ic_star_rate"
+                android:contentDescription="@null"
                 app:tint="#FFCA28"
                 android:layout_marginEnd="14dp" />
 
@@ -474,8 +479,7 @@
             android:id="@+id/layout_share_app"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#141C2E"
+            android:background="@drawable/bg_settings_card"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
@@ -487,6 +491,7 @@
                 android:layout_width="28dp"
                 android:layout_height="28dp"
                 android:src="@drawable/ic_share"
+                android:contentDescription="@null"
                 app:tint="#00E5FF"
                 android:layout_marginEnd="14dp" />
 

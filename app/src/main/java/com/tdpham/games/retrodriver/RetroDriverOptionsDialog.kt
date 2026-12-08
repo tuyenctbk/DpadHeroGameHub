@@ -36,7 +36,7 @@ object RetroDriverOptionsDialog {
                     carDescriptions[index]
                 },
                 onClick = {
-                    val index = prefs.getInt(KEY_CAR_INDEX, 0)
+                    val index = prefs.getInt(KEY_CAR_INDEX, 0).coerceIn(0, carNames.size - 1)
                     val nextIndex = (index + 1) % carNames.size
                     prefs.edit { putInt(KEY_CAR_INDEX, nextIndex) }
                 }
@@ -54,7 +54,7 @@ object RetroDriverOptionsDialog {
                     map.description
                 },
                 onClick = {
-                    val mapIndex = prefs.getInt(KEY_MAP_INDEX, 0)
+                    val mapIndex = prefs.getInt(KEY_MAP_INDEX, 0).coerceIn(0, RetroDriverMapCatalog.maps.size - 1)
                     val nextMapIndex = (mapIndex + 1) % RetroDriverMapCatalog.maps.size
                     prefs.edit { putInt(KEY_MAP_INDEX, nextMapIndex) }
                 }
@@ -62,11 +62,13 @@ object RetroDriverOptionsDialog {
             .addOption(
                 label = "Race Length",
                 valueProvider = {
-                    val laps = prefs.getInt(KEY_LAPS, 3)
-                    "$laps Laps"
+                    val rawLaps = prefs.getInt(KEY_LAPS, 3)
+                    val laps = if (rawLaps in lapOptions) rawLaps else 3
+                    if (laps == 1) "1 Lap" else "$laps Laps"
                 },
                 descProvider = {
-                    val laps = prefs.getInt(KEY_LAPS, 3)
+                    val rawLaps = prefs.getInt(KEY_LAPS, 3)
+                    val laps = if (rawLaps in lapOptions) rawLaps else 3
                     when (laps) {
                         1 -> "Sprint race: 1 fast lap to the finish line."
                         2 -> "Short race: 2 laps competition."

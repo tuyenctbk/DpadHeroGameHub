@@ -4,13 +4,16 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.Button
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.tdpham.games.R
 import com.tdpham.games.common.HapticManager
 import com.tdpham.games.common.LeaderboardManager
@@ -20,9 +23,27 @@ import java.util.Locale
 
 class LeaderboardActivity : AppCompatActivity() {
 
+    companion object {
+        private const val COLOR_CYAN: Int = 0xFF00E5FF.toInt()
+        private const val COLOR_DARK_TEXT: Int = 0xFF0A0E17.toInt()
+        private const val COLOR_AVATAR_BG: Int = 0xFF2A3348.toInt()
+
+        private val TINT_AVATAR_BG: ColorStateList = ColorStateList.valueOf(COLOR_AVATAR_BG)
+
+        private val HERO_AVATARS = intArrayOf(
+            R.drawable.ic_hero_knight, R.drawable.ic_hero_wizard,
+            R.drawable.ic_hero_archer, R.drawable.ic_hero_ninja,
+            R.drawable.ic_hero_viking, R.drawable.ic_hero_dragon,
+            R.drawable.ic_hero_phoenix, R.drawable.ic_hero_shield,
+            R.drawable.ic_hero_sword, R.drawable.ic_hero_crown
+        )
+    }
+
+    private lateinit var gameTabScroll: HorizontalScrollView
     private lateinit var tabsContainer: LinearLayout
-    private lateinit var scoresContainer: LinearLayout
+    private lateinit var levelTabScroll: HorizontalScrollView
     private lateinit var levelTabsContainer: LinearLayout
+    private lateinit var scoresContainer: LinearLayout
     private lateinit var btnModeLocal: Button
     private lateinit var btnModeGlobal: Button
     private var isGlobalMode = false
@@ -30,15 +51,8 @@ class LeaderboardActivity : AppCompatActivity() {
     private var currentSelectedLevel = -1
     private var currentSelectedLevelTabIdx = 0
 
-    private val avatars = listOf(
-        R.drawable.ic_hero_knight, R.drawable.ic_hero_wizard,
-        R.drawable.ic_hero_archer, R.drawable.ic_hero_ninja,
-        R.drawable.ic_hero_viking, R.drawable.ic_hero_dragon,
-        R.drawable.ic_hero_phoenix, R.drawable.ic_hero_shield,
-        R.drawable.ic_hero_sword, R.drawable.ic_hero_crown
-    )
-
     private val rowInterpolator = DecelerateInterpolator()
+    private val numberFormat: NumberFormat = NumberFormat.getIntegerInstance(Locale.US)
 
     data class GameTab(
         val key: String,
@@ -46,18 +60,46 @@ class LeaderboardActivity : AppCompatActivity() {
         val levels: List<Pair<String, Int>>? = null
     )
 
+    private fun extractPrefixLabel(resId: Int): String {
+        val raw = getString(resId)
+        return raw.split(":", "：").first().trim().ifEmpty { raw }
+    }
+
+    private fun extractSuffixLabel(resId: Int): String {
+        val raw = getString(resId)
+        val step1 = raw.substringAfter(":", raw)
+        val step2 = step1.substringAfter("：", step1).trim()
+        return step2.ifEmpty { raw }
+    }
+
     private val games by lazy {
         val lvlLabel = getString(R.string.level_label)
         listOf(
             GameTab("snake", getString(R.string.snake), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
-            GameTab("tetris", getString(R.string.game_tetris), listOf("LVL 1" to 1, "LVL 3" to 3, "LVL 5" to 5, "LVL 8" to 8, "LVL 10" to 10)),
+            GameTab("tetris", getString(R.string.game_tetris), (1..10).map { "LVL $it" to it }),
             GameTab("minesweeper", getString(R.string.minesweeper), listOf("$lvlLabel 1" to 0, "$lvlLabel 2" to 1, "$lvlLabel 3" to 2)),
             GameTab("sudoku", getString(R.string.game_sudoku), listOf(
-                getString(R.string.sudoku_level_1).split(":")[0] to 0,
-                getString(R.string.sudoku_level_2).split(":")[0] to 1,
-                getString(R.string.sudoku_level_3).split(":")[0] to 2
+                extractPrefixLabel(R.string.sudoku_level_1) to 0,
+                extractPrefixLabel(R.string.sudoku_level_2) to 1,
+                extractPrefixLabel(R.string.sudoku_level_3) to 2
             )),
-            GameTab("trex", getString(R.string.game_trex), listOf("DADDY" to 0, "NINJA" to 1, "ASTRO" to 2, "BABY" to 3, "KING" to 14)),
+            GameTab("trex", getString(R.string.game_trex), listOf(
+                getString(R.string.trex_daddy).uppercase(Locale.getDefault()) to 0,
+                getString(R.string.trex_ninja).uppercase(Locale.getDefault()) to 1,
+                getString(R.string.trex_astronaut).uppercase(Locale.getDefault()) to 2,
+                getString(R.string.trex_baby).uppercase(Locale.getDefault()) to 3,
+                getString(R.string.trex_grandpa).uppercase(Locale.getDefault()) to 4,
+                getString(R.string.trex_scientist).uppercase(Locale.getDefault()) to 5,
+                getString(R.string.trex_pirate).uppercase(Locale.getDefault()) to 6,
+                getString(R.string.trex_mummy).uppercase(Locale.getDefault()) to 7,
+                getString(R.string.trex_teenager).uppercase(Locale.getDefault()) to 8,
+                getString(R.string.trex_chef).uppercase(Locale.getDefault()) to 9,
+                getString(R.string.trex_athlete).uppercase(Locale.getDefault()) to 10,
+                getString(R.string.trex_dragon).uppercase(Locale.getDefault()) to 11,
+                getString(R.string.trex_zombie).uppercase(Locale.getDefault()) to 12,
+                getString(R.string.trex_robot).uppercase(Locale.getDefault()) to 13,
+                getString(R.string.trex_king).uppercase(Locale.getDefault()) to 14
+            )),
             GameTab("4096", getString(R.string.game_4096), listOf("4x4" to 4, "5x5" to 5)),
             GameTab("flappy_hero", getString(R.string.game_flappy), listOf("LVL 1" to 0, "LVL 2" to 1, "LVL 3" to 2, "LVL 4" to 3, "LVL 5" to 4)),
             GameTab("starfighter", getString(R.string.game_starfighter), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
@@ -65,22 +107,31 @@ class LeaderboardActivity : AppCompatActivity() {
             GameTab("road_racer", getString(R.string.game_road_racer), listOf("LOW" to 0, "NORMAL" to 1, "HIGH" to 2)),
             GameTab("brick_break", getString(R.string.game_brick_break), listOf("LARGE" to 0, "MEDIUM" to 1, "SMALL" to 2)),
             GameTab("froggy_cross", getString(R.string.game_froggy), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
-            GameTab("battle_tanks", getString(R.string.game_tanks), listOf("STAGE 1" to 1, "STAGE 5" to 5, "STAGE 10" to 10)),
+            GameTab("battle_tanks", getString(R.string.game_tanks), (1..3).map { "$lvlLabel $it" to it }),
             GameTab("solitaire", getString(R.string.game_solitaire), listOf("DRAW 1" to 1, "DRAW 3" to 3)),
             GameTab("retrodriver", getString(R.string.game_retrodriver)),
             GameTab("lines98", getString(R.string.game_lines98), listOf("5 COLORS" to 5, "7 COLORS" to 7, "9 COLORS" to 9)),
             GameTab("spinball", getString(R.string.game_spinball), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
             GameTab("simon_says", getString(R.string.game_simon), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
             GameTab("checkers", getString(R.string.game_checkers), listOf("EASY" to 0, "HARD" to 1)),
-            GameTab("memory", getString(R.string.game_memory), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
+            GameTab("memory", getString(R.string.game_memory), listOf("3x4" to 0, "4x4" to 1, "5x6" to 2, "6x6" to 3)),
             GameTab("fruit", getString(R.string.game_fruit)),
-            GameTab("sokoban", getString(R.string.game_sokoban), listOf("$lvlLabel 1" to 0, "$lvlLabel 2" to 1, "$lvlLabel 3" to 2)),
+            GameTab("sokoban", getString(R.string.game_sokoban), (1..5).map { "$lvlLabel $it" to (it - 1) }),
             GameTab("slide_puzzle", getString(R.string.game_slide_puzzle), listOf("3x3" to 0, "4x4" to 1, "5x5" to 2)),
             GameTab("mental_math", getString(R.string.game_mental_math), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
             GameTab("tic_tac_toe", getString(R.string.game_tictactoe), listOf("3x3" to 0, "4x4" to 1, "5x5" to 2)),
-            GameTab("word_quest", getString(R.string.game_word_quest), listOf("EASY" to 0, "NORMAL" to 1, "HARD" to 2)),
-            GameTab("dungeon_escape", getString(R.string.game_dungeon), listOf("LVL 1" to 1, "LVL 5" to 5, "LVL 10" to 10)),
-            GameTab("hangman", getString(R.string.game_hangman), listOf("RANDOM" to -1, "ANIMALS" to 0, "FRUITS" to 1, "COUNTRIES" to 2, "SPORTS" to 3)),
+            GameTab("word_quest", getString(R.string.game_word_quest), listOf(
+                extractSuffixLabel(R.string.word_quest_category_all) to 0,
+                extractSuffixLabel(R.string.word_quest_category_nature) to 1,
+                extractSuffixLabel(R.string.word_quest_category_tech) to 2
+            )),
+            GameTab("dungeon_escape", getString(R.string.game_dungeon), (1..10).map { "LVL $it" to it }),
+            GameTab("hangman", getString(R.string.game_hangman), listOf(
+                getString(R.string.cat_animals) to 0,
+                getString(R.string.cat_fruits) to 1,
+                getString(R.string.cat_countries) to 2,
+                getString(R.string.cat_sports) to 3
+            )),
             GameTab("monkey", getString(R.string.game_monkey)),
             GameTab("frenzy", getString(R.string.game_frenzy)),
             GameTab("connect_four", getString(R.string.game_connect_four), listOf("EASY" to 0, "NORMAL" to 1, "MASTER" to 2)),
@@ -95,21 +146,13 @@ class LeaderboardActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_leaderboard)
 
+        gameTabScroll = findViewById(R.id.game_tab_scroll)
         tabsContainer = findViewById(R.id.game_tabs_container)
+        levelTabScroll = findViewById(R.id.level_tab_scroll)
+        levelTabsContainer = findViewById(R.id.level_tabs_container)
         scoresContainer = findViewById(R.id.scores_container)
         btnModeLocal = findViewById(R.id.btn_mode_local)
         btnModeGlobal = findViewById(R.id.btn_mode_global)
-
-        val rootLayout = tabsContainer.parent.parent as LinearLayout
-        levelTabsContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { setMargins(0, 0, 0, dpToPx(16)) }
-            gravity = android.view.Gravity.CENTER
-        }
-        rootLayout.addView(levelTabsContainer, rootLayout.indexOfChild(tabsContainer.parent as View) + 1)
 
         setupModeSwitcher()
 
@@ -130,7 +173,12 @@ class LeaderboardActivity : AppCompatActivity() {
 
         selectGame(games[startIndex])
         if (tabsContainer.childCount > startIndex) {
-            tabsContainer.getChildAt(startIndex).requestFocus()
+            val initialTab = tabsContainer.getChildAt(startIndex)
+            initialTab.requestFocus()
+            gameTabScroll.post {
+                val targetX = initialTab.left - (gameTabScroll.width - initialTab.width) / 2
+                gameTabScroll.scrollTo(targetX.coerceAtLeast(0), 0)
+            }
         }
     }
 
@@ -160,14 +208,18 @@ class LeaderboardActivity : AppCompatActivity() {
 
     private fun updateModeButtons() {
         if (isGlobalMode) {
-            btnModeGlobal.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#FFD700"))
-            btnModeGlobal.setTextColor(Color.parseColor("#0A0E17"))
-            btnModeLocal.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#22FFFFFF"))
+            btnModeGlobal.background = ContextCompat.getDrawable(this, R.drawable.bg_pill_gold)
+            btnModeGlobal.backgroundTintList = null
+            btnModeGlobal.setTextColor(COLOR_DARK_TEXT)
+            btnModeLocal.background = ContextCompat.getDrawable(this, R.drawable.bg_pill_dark)
+            btnModeLocal.backgroundTintList = null
             btnModeLocal.setTextColor(Color.WHITE)
         } else {
-            btnModeLocal.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
-            btnModeLocal.setTextColor(Color.parseColor("#0A0E17"))
-            btnModeGlobal.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#22FFFFFF"))
+            btnModeLocal.background = ContextCompat.getDrawable(this, R.drawable.bg_pill_cyan)
+            btnModeLocal.backgroundTintList = null
+            btnModeLocal.setTextColor(COLOR_DARK_TEXT)
+            btnModeGlobal.background = ContextCompat.getDrawable(this, R.drawable.bg_pill_dark)
+            btnModeGlobal.backgroundTintList = null
             btnModeGlobal.setTextColor(Color.WHITE)
         }
     }
@@ -184,8 +236,8 @@ class LeaderboardActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { setMargins(marginH, 0, marginH, 0) }
 
-                background = getDrawable(R.drawable.game_item_background)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#333333"))
+                background = ContextCompat.getDrawable(this@LeaderboardActivity, R.drawable.bg_pill_dark)
+                backgroundTintList = null
                 setTextColor(Color.WHITE)
                 setPadding(padH, padV, padH, padV)
                 isFocusable = true
@@ -205,9 +257,20 @@ class LeaderboardActivity : AppCompatActivity() {
                             selectGame(game)
                         }
                         view.animate().scaleX(1.12f).scaleY(1.12f).setDuration(180).start()
+                        gameTabScroll.post {
+                            val targetX = view.left - (gameTabScroll.width - view.width) / 2
+                            gameTabScroll.smoothScrollTo(targetX.coerceAtLeast(0), 0)
+                        }
                     } else {
                         view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
                     }
+                }
+
+                setOnHoverListener { v, event ->
+                    if (event.action == MotionEvent.ACTION_HOVER_ENTER) {
+                        v.requestFocus()
+                    }
+                    false
                 }
             }
             tabsContainer.addView(btn)
@@ -220,8 +283,13 @@ class LeaderboardActivity : AppCompatActivity() {
         for (i in 0 until tabsContainer.childCount) {
             val child = tabsContainer.getChildAt(i) as Button
             val isSelected = games[i].key == game.key
-            child.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isSelected) "#4CAF50" else "#333333"))
-            child.alpha = if (isSelected) 1.0f else 0.72f
+            child.background = ContextCompat.getDrawable(
+                this,
+                if (isSelected) R.drawable.bg_pill_green else R.drawable.bg_pill_dark
+            )
+            child.backgroundTintList = null
+            child.setTextColor(if (isSelected) COLOR_DARK_TEXT else Color.WHITE)
+            child.alpha = if (isSelected) 1.0f else 0.85f
         }
 
         setupLevelTabs(game)
@@ -238,25 +306,42 @@ class LeaderboardActivity : AppCompatActivity() {
         levelTabsContainer.removeAllViews()
         val levels = game.levels
         if (levels.isNullOrEmpty()) {
-            levelTabsContainer.visibility = View.GONE
+            levelTabScroll.visibility = View.GONE
             return
         }
-        levelTabsContainer.visibility = View.VISIBLE
+        levelTabScroll.visibility = View.VISIBLE
+        levelTabScroll.scrollTo(0, 0)
         val m = dpToPx(4)
+        val padH = dpToPx(14)
+        val padV = dpToPx(8)
+        val useEqualWeight = levels.size <= 5
 
         levels.forEachIndexed { index, (levelName, scoreLevelValue) ->
             val btn = Button(this).apply {
                 text = levelName
-                layoutParams = LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f
-                ).apply { setMargins(m, 0, m, 0) }
+                maxLines = 1
+                layoutParams = if (useEqualWeight) {
+                    LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    ).apply { setMargins(m, 0, m, 0) }
+                } else {
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { setMargins(m, 0, m, 0) }
+                }
+                if (!useEqualWeight) {
+                    minWidth = dpToPx(84)
+                    setPadding(padH, padV, padH, padV)
+                }
 
-                background = getDrawable(R.drawable.game_item_background)
-                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#222222"))
+                background = ContextCompat.getDrawable(this@LeaderboardActivity, R.drawable.bg_pill_dark)
+                backgroundTintList = null
                 setTextColor(Color.LTGRAY)
                 isFocusable = true
+                isFocusableInTouchMode = true
 
                 setOnClickListener {
                     SoundManager.playClick()
@@ -264,11 +349,28 @@ class LeaderboardActivity : AppCompatActivity() {
                     selectLevelTab(index, scoreLevelValue)
                 }
 
-                setOnFocusChangeListener { _, hasFocus ->
-                    if (hasFocus && currentSelectedLevelTabIdx != index) {
-                        SoundManager.playClick()
-                        selectLevelTab(index, scoreLevelValue)
+                setOnFocusChangeListener { view, hasFocus ->
+                    if (hasFocus) {
+                        if (currentSelectedLevelTabIdx != index) {
+                            SoundManager.playClick()
+                            HapticManager.vibrateClick(this@LeaderboardActivity)
+                            selectLevelTab(index, scoreLevelValue)
+                        }
+                        view.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).start()
+                        levelTabScroll.post {
+                            val targetX = view.left - (levelTabScroll.width - view.width) / 2
+                            levelTabScroll.smoothScrollTo(targetX.coerceAtLeast(0), 0)
+                        }
+                    } else {
+                        view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(160).start()
                     }
+                }
+
+                setOnHoverListener { v, event ->
+                    if (event.action == MotionEvent.ACTION_HOVER_ENTER) {
+                        v.requestFocus()
+                    }
+                    false
                 }
             }
             levelTabsContainer.addView(btn)
@@ -281,8 +383,12 @@ class LeaderboardActivity : AppCompatActivity() {
         for (i in 0 until levelTabsContainer.childCount) {
             val child = levelTabsContainer.getChildAt(i) as Button
             val isSelected = i == tabIndex
-            child.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isSelected) "#00E5FF" else "#222222"))
-            child.setTextColor(if (isSelected) Color.BLACK else Color.LTGRAY)
+            child.background = ContextCompat.getDrawable(
+                this,
+                if (isSelected) R.drawable.bg_pill_cyan else R.drawable.bg_pill_dark
+            )
+            child.backgroundTintList = null
+            child.setTextColor(if (isSelected) COLOR_DARK_TEXT else Color.WHITE)
         }
         refreshCurrentScores()
     }
@@ -296,7 +402,7 @@ class LeaderboardActivity : AppCompatActivity() {
         if (reqGlobal) {
             val loadingView = TextView(this).apply {
                 text = "⚡ Fetching Worldwide Scores..."
-                setTextColor(Color.parseColor("#00E5FF"))
+                setTextColor(COLOR_CYAN)
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
                 gravity = android.view.Gravity.CENTER
                 setPadding(0, dpToPx(36), 0, 0)
@@ -304,12 +410,14 @@ class LeaderboardActivity : AppCompatActivity() {
             scoresContainer.addView(loadingView)
 
             LeaderboardManager.getGlobalTopScores(this, reqGame, reqLevel) { globalScores ->
-                if (!isFinishing && !isDestroyed &&
-                    currentSelectedGame == reqGame &&
-                    currentSelectedLevel == reqLevel &&
-                    isGlobalMode == reqGlobal
-                ) {
-                    renderScores(globalScores)
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed &&
+                        currentSelectedGame == reqGame &&
+                        currentSelectedLevel == reqLevel &&
+                        isGlobalMode == reqGlobal
+                    ) {
+                        renderScores(globalScores)
+                    }
                 }
             }
         } else {
@@ -323,20 +431,39 @@ class LeaderboardActivity : AppCompatActivity() {
         updatePodium(scores)
 
         if (scores.isEmpty()) {
+            val emptyCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER
+                background = ContextCompat.getDrawable(this@LeaderboardActivity, R.drawable.bg_settings_card)
+                setPadding(dpToPx(32), dpToPx(36), dpToPx(32), dpToPx(36))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(dpToPx(24), dpToPx(28), dpToPx(24), 0) }
+            }
+            val icon = ImageView(this).apply {
+                setImageResource(R.drawable.ic_trophy)
+                alpha = 0.45f
+                layoutParams = LinearLayout.LayoutParams(dpToPx(56), dpToPx(56)).apply {
+                    bottomMargin = dpToPx(14)
+                }
+            }
             val emptyView = TextView(this).apply {
                 text = if (isGlobalMode) "🌐 No online records found yet. Set a high score!" else getString(R.string.no_records)
-                setTextColor(Color.GRAY)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTextColor(0xFFB0BEC5.toInt())
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20f)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
                 gravity = android.view.Gravity.CENTER
-                setPadding(0, dpToPx(48), 0, 0)
             }
-            scoresContainer.addView(emptyView)
+            emptyCard.addView(icon)
+            emptyCard.addView(emptyView)
+            scoresContainer.addView(emptyCard)
             return
         }
 
-        val numFmt = NumberFormat.getIntegerInstance(Locale.US)
+        val inflater = LayoutInflater.from(this)
         scores.forEachIndexed { index, entry ->
-            val row = LayoutInflater.from(this).inflate(R.layout.item_leaderboard_row, scoresContainer, false)
+            val row = inflater.inflate(R.layout.item_leaderboard_row, scoresContainer, false)
             val medalView = row.findViewById<ImageView>(R.id.score_medal)
             val rankView = row.findViewById<TextView>(R.id.score_rank)
 
@@ -354,13 +481,13 @@ class LeaderboardActivity : AppCompatActivity() {
 
             val prefix = if (entry.isGlobal) "🌐 " else ""
             row.findViewById<TextView>(R.id.score_name).text = "$prefix${entry.profileName}"
-            row.findViewById<TextView>(R.id.score_value).text = numFmt.format(entry.score)
-            row.findViewById<View>(R.id.score_avatar).backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2A3348"))
+            row.findViewById<TextView>(R.id.score_value).text = numberFormat.format(entry.score)
+            row.findViewById<View>(R.id.score_avatar).backgroundTintList = TINT_AVATAR_BG
 
             val iconView = row.findViewById<ImageView>(R.id.score_icon)
-            if (entry.avatarId in avatars.indices) {
+            if (entry.avatarId in HERO_AVATARS.indices) {
                 iconView.visibility = View.VISIBLE
-                iconView.setImageResource(avatars[entry.avatarId])
+                iconView.setImageResource(HERO_AVATARS[entry.avatarId])
                 iconView.imageTintList = ColorStateList.valueOf(entry.avatarColor)
             } else {
                 iconView.visibility = View.GONE
@@ -385,11 +512,23 @@ class LeaderboardActivity : AppCompatActivity() {
     }
 
     private fun updatePodium(scores: List<LeaderboardManager.ScoreEntry>) {
+        val podiumContainer = findViewById<View?>(R.id.podium_container)
         val p1 = findViewById<View>(R.id.podium_1)
         val p2 = findViewById<View>(R.id.podium_2)
         val p3 = findViewById<View>(R.id.podium_3)
 
-        listOf(p1, p2, p3).forEach { it.visibility = View.INVISIBLE }
+        if (scores.isEmpty()) {
+            podiumContainer?.visibility = View.GONE
+            p1.visibility = View.INVISIBLE
+            p2.visibility = View.INVISIBLE
+            p3.visibility = View.INVISIBLE
+            return
+        }
+        podiumContainer?.visibility = View.VISIBLE
+
+        p1.visibility = View.INVISIBLE
+        p2.visibility = View.INVISIBLE
+        p3.visibility = View.INVISIBLE
 
         if (scores.isNotEmpty()) {
             p1.visibility = View.VISIBLE
@@ -426,12 +565,12 @@ class LeaderboardActivity : AppCompatActivity() {
     private fun bindPodium(entry: LeaderboardManager.ScoreEntry, nameId: Int, bgId: Int, iconId: Int, scoreId: Int) {
         val prefix = if (entry.isGlobal) "🌐 " else ""
         findViewById<TextView>(nameId).text = "$prefix${entry.profileName}"
-        findViewById<TextView>(scoreId).text = NumberFormat.getIntegerInstance(Locale.US).format(entry.score)
-        findViewById<View>(bgId).backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2A3348"))
+        findViewById<TextView>(scoreId).text = numberFormat.format(entry.score)
+        findViewById<View>(bgId).backgroundTintList = TINT_AVATAR_BG
         val iconView = findViewById<ImageView>(iconId)
-        if (entry.avatarId in avatars.indices) {
+        if (entry.avatarId in HERO_AVATARS.indices) {
             iconView.visibility = View.VISIBLE
-            iconView.setImageResource(avatars[entry.avatarId])
+            iconView.setImageResource(HERO_AVATARS[entry.avatarId])
             iconView.imageTintList = ColorStateList.valueOf(entry.avatarColor)
         } else {
             iconView.visibility = View.GONE
@@ -454,6 +593,12 @@ class LeaderboardActivity : AppCompatActivity() {
             } else {
                 v.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(180).start()
             }
+        }
+        view.setOnHoverListener { v, event ->
+            if (event.action == MotionEvent.ACTION_HOVER_ENTER) {
+                v.requestFocus()
+            }
+            false
         }
     }
 }

@@ -26,6 +26,14 @@ class SlidePuzzleView @JvmOverloads constructor(
     override var gameKey: String = "slide_puzzle"
     override var onGameOver: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val srcRect = Rect()
+    private val destRect = RectF()
+
+    private val strMoves by lazy { context.getString(R.string.moves_label) }
+    private val strBest by lazy { context.getString(R.string.best_label) }
+    private val strLevel by lazy { context.getString(R.string.level_label) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
     
     enum class Difficulty(val size: Int) {
         LEVEL_1(3),
@@ -49,24 +57,39 @@ class SlidePuzzleView @JvmOverloads constructor(
     private val handler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || hintShowFrames > 0) {
+            var keepRunning = false
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
             }
-            handler.postDelayed(this, 50)
+            if (hintShowFrames > 0) {
+                hintShowFrames--
+                if (hintShowFrames > 0) keepRunning = true
+            }
+            invalidate()
+            if (keepRunning) {
+                handler.postDelayed(this, 50)
+            }
         }
     }
     private var puzzleBitmap: Bitmap? = null
+
+    private fun ensureAnimRunning() {
+        if ((gameOver && celebrationManager.isActive()) || hintShowFrames > 0) {
+            handler.removeCallbacks(animRunnable)
+            handler.post(animRunnable)
+        }
+    }
 
     init {
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        handler.post(animRunnable)
     }
 
     override fun startGame() {
         requestFocus()
+        ensureAnimRunning()
     }
 
     override fun pause() {
@@ -75,13 +98,13 @@ class SlidePuzzleView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
+        ensureAnimRunning()
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
+        handler.removeCallbacks(animRunnable)
         // Load difficulty from settings
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val diffIndex = prefs.getInt(KEY_DIFFICULTY, 0)
@@ -99,7 +122,8 @@ class SlidePuzzleView @JvmOverloads constructor(
         bestMoves = if (highScore == 0) Int.MAX_VALUE else (10000 - highScore)
         
         hintShowFrames = 100
-        if (puzzleBitmap == null) createPuzzleBitmap()
+        if (puzzleBitmap == null || puzzleBitmap?.isRecycled == true) createPuzzleBitmap()
+        ensureAnimRunning()
         invalidate()
     }
 
@@ -183,11 +207,13 @@ class SlidePuzzleView @JvmOverloads constructor(
     override val canRevive: Boolean get() = false
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
                 return true
@@ -223,12 +249,12 @@ class SlidePuzzleView @JvmOverloads constructor(
                     SoundManager.playClick()
                 }
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> tryMove(cursorIdx)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (isInitialPress) tryMove(cursorIdx)
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -236,6 +262,7 @@ class SlidePuzzleView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         SlidePuzzleOptionsDialog.show(context) {
             resetGame()
         }
@@ -292,6 +319,7 @@ class SlidePuzzleView @JvmOverloads constructor(
     }
 
     private fun checkWin() {
+        if (gameOver) return
         if (tiles.withIndex().all { it.value == it.index }) {
             gameOver = true
             currentVictoryWord = celebrationManager.getRandomVictoryWord(context, gameKey)
@@ -303,20 +331,19 @@ class SlidePuzzleView @JvmOverloads constructor(
                 width = width.toFloat(),
                 height = height.toFloat(),
                 isWin = true,
+                isNewHigh = isNewHigh,
                 score = score,
                 highScore = oldHighScore
             )
+            ensureAnimRunning()
             SoundManager.playSuccess()
             onGameOver?.invoke(score)
         }
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.WOOD, paint = paint)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         val margin = 60f
         val topArea = 140f
@@ -333,12 +360,12 @@ class SlidePuzzleView @JvmOverloads constructor(
         paint.color = Color.WHITE
         paint.textSize = 34f
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("${context.getString(R.string.moves_label)}: $moves", leftX, hudY, paint)
+        canvas.drawText("$strMoves: $moves", leftX, hudY, paint)
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${context.getString(R.string.best_label)}: ${if (bestMoves == Int.MAX_VALUE) "-" else bestMoves}", rightX, hudY, paint)
+        canvas.drawText("$strBest: ${if (bestMoves == Int.MAX_VALUE) "-" else bestMoves}", rightX, hudY, paint)
 
         paint.textAlign = Paint.Align.CENTER
-        canvas.drawText("${context.getString(R.string.level_label)} ${currentDifficulty.ordinal + 1}", width / 2f, hudY, paint)
+        canvas.drawText("$strLevel ${currentDifficulty.ordinal + 1}", width / 2f, hudY, paint)
 
         // Quick Hint (Top/Left)
         if (hintShowFrames > 0) {
@@ -346,19 +373,22 @@ class SlidePuzzleView @JvmOverloads constructor(
             paint.textSize = 26f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY + 38f, paint)
+            canvas.drawText(strMenuOptions, leftX, hudY + 38f, paint)
             paint.alpha = 255
             paint.textAlign = Paint.Align.CENTER
         }
 
         // Draw Tiles
+        if (puzzleBitmap == null || puzzleBitmap?.isRecycled == true) {
+            createPuzzleBitmap()
+        }
         for (i in 0 until tiles.size) {
             val tileVal = tiles[i]
             val x = left + (i % gridSize) * tileSize
             val y = top + (i / gridSize) * tileSize
             
             if (tileVal == gridSize * gridSize - 1 && !gameOver) {
-                paint.color = Color.parseColor("#121212")
+                paint.color = COLOR_EMPTY_TILE
                 canvas.drawRect(x + 2, y + 2, x + tileSize - 2, y + tileSize - 2, paint)
             } else {
                 drawTile(canvas, x, y, tileSize, tileVal)
@@ -375,7 +405,7 @@ class SlidePuzzleView @JvmOverloads constructor(
 
         if (gameOver) {
             celebrationManager.draw(canvas)
-            drawOverlay(canvas, currentVictoryWord, "${context.getString(R.string.moves_label)}: $moves\n${context.getString(R.string.restart_hint)}")
+            drawOverlay(canvas, currentVictoryWord, "$strMoves: $moves\n$strRestartHint")
         }
     }
 
@@ -394,32 +424,60 @@ class SlidePuzzleView @JvmOverloads constructor(
     }
 
     private fun drawTile(canvas: Canvas, x: Float, y: Float, size: Float, tileVal: Int) {
-        puzzleBitmap?.let { bitmap ->
-            val srcSize = bitmap.width / gridSize
-            val srcRect = Rect((tileVal % gridSize) * srcSize, (tileVal / gridSize) * srcSize, 
-                               ((tileVal % gridSize) + 1) * srcSize, ((tileVal / gridSize) + 1) * srcSize)
-            val destRect = RectF(x + 2, y + 2, x + size - 2, y + size - 2)
-            canvas.drawBitmap(bitmap, srcRect, destRect, paint)
-            
-            // Subtle bevel/border for each tile
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2f
-            paint.color = Color.argb(100, 255, 255, 255) // Top-left highlight
-            canvas.drawLine(destRect.left, destRect.top, destRect.right, destRect.top, paint)
-            canvas.drawLine(destRect.left, destRect.top, destRect.left, destRect.bottom, paint)
-            
-            paint.color = Color.argb(100, 0, 0, 0) // Bottom-right shadow
-            canvas.drawLine(destRect.right, destRect.top, destRect.right, destRect.bottom, paint)
-            canvas.drawLine(destRect.left, destRect.bottom, destRect.right, destRect.bottom, paint)
-            
-            paint.style = Paint.Style.FILL
-        }
+        val bitmap = puzzleBitmap ?: return
+        if (bitmap.isRecycled) return
+        val srcSize = bitmap.width / gridSize
+        val sc = tileVal % gridSize
+        val sr = tileVal / gridSize
+        srcRect.set(sc * srcSize, sr * srcSize, (sc + 1) * srcSize, (sr + 1) * srcSize)
+        destRect.set(x + 2, y + 2, x + size - 2, y + size - 2)
+        // Always reset alpha/color to full opacity before drawing each tile bitmap!
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        paint.alpha = 255
+        canvas.drawBitmap(bitmap, srcRect, destRect, paint)
+        
+        // Subtle bevel/border for each tile
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = Color.argb(120, 255, 255, 255) // Top-left highlight
+        canvas.drawLine(destRect.left, destRect.top, destRect.right, destRect.top, paint)
+        canvas.drawLine(destRect.left, destRect.top, destRect.left, destRect.bottom, paint)
+        
+        paint.color = Color.argb(120, 0, 0, 0) // Bottom-right shadow
+        canvas.drawLine(destRect.right, destRect.top, destRect.right, destRect.bottom, paint)
+        canvas.drawLine(destRect.left, destRect.bottom, destRect.right, destRect.bottom, paint)
+
+        // Crisp subtle corner tile number badge so picture pieces are easy to solve on TV
+        val badgeSize = (size * 0.16f).coerceIn(24f, 40f)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(150, 12, 16, 28)
+        canvas.drawRoundRect(
+            destRect.left + 8f,
+            destRect.top + 8f,
+            destRect.left + 8f + badgeSize,
+            destRect.top + 8f + badgeSize,
+            8f, 8f,
+            paint
+        )
+        paint.color = Color.WHITE
+        paint.alpha = 235
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = badgeSize * 0.62f
+        val fm = paint.fontMetrics
+        val badgeTextY = destRect.top + 8f + badgeSize / 2f - (fm.ascent + fm.descent) / 2f
+        canvas.drawText((tileVal + 1).toString(), destRect.left + 8f + badgeSize / 2f, badgeTextY, paint)
+        paint.alpha = 255
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         puzzleBitmap?.recycle()
         puzzleBitmap = null
-        handler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    companion object {
+        private val COLOR_EMPTY_TILE = Color.parseColor("#121212")
     }
 }

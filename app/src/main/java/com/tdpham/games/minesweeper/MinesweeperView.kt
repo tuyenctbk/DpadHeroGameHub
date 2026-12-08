@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -84,9 +83,19 @@ class MinesweeperView @JvmOverloads constructor(
     private val animationRunnable = object : Runnable {
         override fun run() {
             animationFrame++
-            if (isWin || isGameOver) celebrationManager.update()
-            invalidate()
-            animationHandler.postDelayed(this, 50)
+            if (hintShowFrames > 0) hintShowFrames--
+            if (isWin || isGameOver) {
+                if (celebrationManager.isActive()) {
+                    celebrationManager.update()
+                    invalidate()
+                    animationHandler.postDelayed(this, 50)
+                } else {
+                    invalidate()
+                }
+            } else {
+                invalidate()
+                animationHandler.postDelayed(this, 50)
+            }
         }
     }
 
@@ -115,20 +124,40 @@ class MinesweeperView @JvmOverloads constructor(
         }
     }
 
+    private val monoBoldTypeface: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     private val paint = Paint().apply {
         isAntiAlias = true
-        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        typeface = monoBoldTypeface
     }
+
+    private val strMines by lazy { context.getString(R.string.mines_label) }
+    private val strWins by lazy { context.getString(R.string.wins_label) }
+    private val strLevel by lazy { context.getString(R.string.level_label) }
+    private val strFlags by lazy { context.getString(R.string.flags_label) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strBoomGameOver by lazy { context.getString(R.string.boom_game_over_label) }
+    private val strTotalWins by lazy { context.getString(R.string.total_wins_label) }
+    private val strPlayAgain by lazy { context.getString(R.string.play_again_hint) }
+    private val strExitHint by lazy { context.getString(R.string.exit_hint) }
 
     init {
         isFocusable = true
         isFocusableInTouchMode = true
         setupGame()
-        animationHandler.post(animationRunnable)
     }
 
     override fun startGame() {
         requestFocus()
+        animationHandler.removeCallbacks(animationRunnable)
+        animationHandler.post(animationRunnable)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            pressedKeys.clear()
+            moveHandler.removeCallbacks(moveRunnable)
+        }
     }
 
     override fun pause() {
@@ -140,9 +169,12 @@ class MinesweeperView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        animationHandler.removeCallbacks(animationRunnable)
-        animationHandler.post(animationRunnable)
+        if (!isGameOver && !isWin || celebrationManager.isActive()) {
+            animationHandler.removeCallbacks(animationRunnable)
+            animationHandler.post(animationRunnable)
+        }
         if (isProcessingQueue && !isGameOver && !isWin) {
+            revealHandler.removeCallbacks(processQueueRunnable)
             revealHandler.post(processQueueRunnable)
         }
     }
@@ -163,9 +195,10 @@ class MinesweeperView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        revealHandler.removeCallbacks(processQueueRunnable)
-        animationHandler.removeCallbacks(animationRunnable)
-        moveHandler.removeCallbacks(moveRunnable)
+        pressedKeys.clear()
+        revealHandler.removeCallbacksAndMessages(null)
+        animationHandler.removeCallbacksAndMessages(null)
+        moveHandler.removeCallbacksAndMessages(null)
     }
 
     private fun setupGame() {
@@ -232,6 +265,9 @@ class MinesweeperView @JvmOverloads constructor(
         isFirstClick = true
         cursorX = 0
         cursorY = 0
+        celebrationManager.clear()
+        animationHandler.removeCallbacks(animationRunnable)
+        animationHandler.post(animationRunnable)
         invalidate()
     }
 
@@ -277,6 +313,7 @@ class MinesweeperView @JvmOverloads constructor(
     }
 
     private fun revealCell(r: Int, c: Int) {
+        if (isGameOver || isWin) return
         if (r !in 0 until rows || c !in 0 until cols) return
         val cell = grid[r][c]
         
@@ -336,7 +373,6 @@ class MinesweeperView @JvmOverloads constructor(
 
     private fun moveMine(r: Int, c: Int) {
         grid[r][c].isMine = false
-        val random = Random()
         var moved = false
         while (!moved) {
             val nr = random.nextInt(rows)
@@ -391,6 +427,7 @@ class MinesweeperView @JvmOverloads constructor(
     }
 
     private fun checkWin() {
+        if (isWin || isGameOver) return
         var revealedCount = 0
         var correctFlags = 0
         var totalFlags = 0
@@ -452,17 +489,23 @@ class MinesweeperView @JvmOverloads constructor(
         // Disarm the exploded mine and re-hide all other mines revealed on game over
         if (disarmR in 0 until rows && disarmC in 0 until cols && grid[disarmR][disarmC].isMine) {
             grid[disarmR][disarmC].isMine = false
+            grid[disarmR][disarmC].isExploded = false
             grid[disarmR][disarmC].isRevealed = true
             grid[disarmR][disarmC].isFlagged = false
             minesCount = (minesCount - 1).coerceAtLeast(0)
         }
         for (r in 0 until rows) {
             for (c in 0 until cols) {
+                grid[r][c].isExploded = false
+                grid[r][c].isBadFlag = false
                 if (grid[r][c].isMine) {
                     grid[r][c].isRevealed = false
                 }
             }
         }
+        revealHandler.removeCallbacks(processQueueRunnable)
+        revealQueue.clear()
+        isProcessingQueue = false
         // Recompute neighbor counts across the board
         for (r in 0 until rows) {
             for (c in 0 until cols) {
@@ -474,6 +517,8 @@ class MinesweeperView @JvmOverloads constructor(
         lastExplodedR = -1
         lastExplodedC = -1
         celebrationManager.clear()
+        animationHandler.removeCallbacks(animationRunnable)
+        animationHandler.post(animationRunnable)
         SoundManager.playSuccess()
         checkWin()
         invalidate()
@@ -481,15 +526,18 @@ class MinesweeperView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (isGameOver || isWin) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 setupGame()
                 return true
             }
+            return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
@@ -513,20 +561,20 @@ class MinesweeperView @JvmOverloads constructor(
                 invalidate()
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                revealCell(cursorY, cursorX)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress) revealCell(cursorY, cursorX)
                 return true
             }
             KeyEvent.KEYCODE_F, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_Y -> {
-                toggleFlag(cursorY, cursorX)
+                if (isInitialPress) toggleFlag(cursorY, cursorX)
                 return true
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
             KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                toggleSound()
+                if (isInitialPress) toggleSound()
                 return true
             }
         }
@@ -555,7 +603,7 @@ class MinesweeperView @JvmOverloads constructor(
 
             cellSize = minOf((width * 0.94f) / cols, height.toFloat() / (rows + 5))
             val offsetX = (width - cellSize * cols) / 2
-            val offsetY = (height - cellSize * rows) / 2 + cellSize * 1.5f
+            val offsetY = (height - cellSize * rows) / 2 + cellSize * 1.0f
             
             val x = event.x
             val y = event.y
@@ -601,38 +649,34 @@ class MinesweeperView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         if (width <= 0 || height <= 0) return
         cellSize = minOf((width * 0.94f) / cols, height.toFloat() / (rows + 5))
         val offsetX = (width - cellSize * cols) / 2
-        val offsetY = (height - cellSize * rows) / 2 + cellSize * 1.5f
+        val offsetY = (height - cellSize * rows) / 2 + cellSize * 1.0f
 
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.GRID, paint = paint)
 
         paint.reset()
         paint.isAntiAlias = true
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        val headerY = Math.round(offsetY - cellSize * 1.0f).toFloat()
+        paint.typeface = monoBoldTypeface
+        val headerY = Math.round(offsetY - cellSize * 1.25f).toFloat()
         paint.textSize = cellSize * 0.55f
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.LEFT
         paint.color = GamePalette.TEXT_PRIMARY
-        canvas.drawText("${context.getString(R.string.mines_label)}: $minesCount", Math.round(offsetX).toFloat(), headerY, paint)
+        canvas.drawText("$strMines: $minesCount", Math.round(offsetX).toFloat(), headerY, paint)
         
         paint.textAlign = Paint.Align.RIGHT
         paint.color = GamePalette.TEXT_SECONDARY
-        canvas.drawText("${context.getString(R.string.wins_label)}: $totalWins", Math.round(offsetX + cols * cellSize).toFloat(), headerY, paint)
+        canvas.drawText("$strWins: $totalWins", Math.round(offsetX + cols * cellSize).toFloat(), headerY, paint)
         
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("${context.getString(R.string.level_label)} ${currentDifficulty.ordinal + 1}", Math.round(offsetX).toFloat(), headerY + cellSize * 0.7f, paint)
+        canvas.drawText("$strLevel ${currentDifficulty.ordinal + 1}", Math.round(offsetX).toFloat(), headerY + cellSize * 0.68f, paint)
 
         paint.textAlign = Paint.Align.CENTER
         paint.color = GamePalette.SCORE
-        canvas.drawText("${context.getString(R.string.flags_label)}: ${getFlaggedCount()}", Math.round(width / 2f).toFloat(), headerY, paint)
+        canvas.drawText("$strFlags: ${getFlaggedCount()}", Math.round(width / 2f).toFloat(), headerY, paint)
 
         val currentRows = rows
         val currentCols = cols
@@ -653,7 +697,7 @@ class MinesweeperView @JvmOverloads constructor(
                 if (cell.isRevealed) {
                     paint.color = Color.LTGRAY
                 } else {
-                    paint.color = Color.parseColor("#424242")
+                    paint.color = COLOR_CELL_HIDDEN
                 }
                 paint.style = Paint.Style.FILL
                 
@@ -665,11 +709,11 @@ class MinesweeperView @JvmOverloads constructor(
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = 3f 
                     
-                    paint.color = Color.parseColor("#616161")
+                    paint.color = COLOR_BEVEL_LIGHT
                     canvas.drawLine(rectLeft + 2, rectTop + 2, rectRight - 2, rectTop + 2, paint)
                     canvas.drawLine(rectLeft + 2, rectTop + 2, rectLeft + 2, rectBottom - 2, paint)
                     
-                    paint.color = Color.parseColor("#212121")
+                    paint.color = COLOR_BEVEL_DARK
                     canvas.drawLine(rectRight - 2, rectTop + 2, rectRight - 2, rectBottom - 2, paint)
                     canvas.drawLine(rectLeft + 2, rectBottom - 2, rectRight - 2, rectBottom - 2, paint)
                 }
@@ -721,15 +765,16 @@ class MinesweeperView @JvmOverloads constructor(
             }
         }
 
-        // Quick Hint (Top/Left)
+        // Quick Hint cleanly centered below grid
         if (hintShowFrames > 0) {
             paint.reset()
             paint.isAntiAlias = true
-            paint.textAlign = Paint.Align.LEFT
-            paint.textSize = cellSize * 0.5f
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = (cellSize * 0.42f).coerceIn(20f, 30f)
             paint.color = Color.WHITE
-            paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), offsetX, offsetY - cellSize * 1.8f, paint)
+            paint.alpha = (hintShowFrames * 3).coerceAtMost(215)
+            val footerY = (offsetY + currentRows * cellSize + cellSize * 0.85f).coerceAtMost(height - 18f)
+            canvas.drawText(strMenuOptions, width / 2f, footerY, paint)
             paint.alpha = 255
         }
 
@@ -738,7 +783,7 @@ class MinesweeperView @JvmOverloads constructor(
         if (isGameOver || isWin) {
             paint.reset()
             paint.isAntiAlias = true
-            paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            paint.typeface = monoBoldTypeface
 
             paint.color = GamePalette.OVERLAY
             paint.style = Paint.Style.FILL
@@ -747,13 +792,13 @@ class MinesweeperView @JvmOverloads constructor(
             paint.color = if (isWin) Color.GREEN else GamePalette.WARNING
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = width / 18f
-            canvas.drawText(if (isWin) currentVictoryWord else context.getString(R.string.boom_game_over_label), width / 2f, height / 2f - 20f, paint)
+            canvas.drawText(if (isWin) currentVictoryWord else strBoomGameOver, width / 2f, height / 2f - 20f, paint)
             
             paint.color = GamePalette.TEXT_PRIMARY
             paint.textSize = width / 45f
-            canvas.drawText("${context.getString(R.string.total_wins_label)}: $totalWins", width / 2f, height / 2f + 70f, paint)
-            canvas.drawText(context.getString(R.string.play_again_hint), width / 2f, height / 2f + 130f, paint)
-            canvas.drawText(context.getString(R.string.exit_hint), width / 2f, height / 2f + 190f, paint)
+            canvas.drawText("$strTotalWins: $totalWins", width / 2f, height / 2f + 70f, paint)
+            canvas.drawText(strPlayAgain, width / 2f, height / 2f + 130f, paint)
+            canvas.drawText(strExitHint, width / 2f, height / 2f + 190f, paint)
         }
     }
 
@@ -762,8 +807,8 @@ class MinesweeperView @JvmOverloads constructor(
             1 -> Color.BLUE
             2 -> Color.GREEN
             3 -> Color.RED
-            4 -> Color.parseColor("#000080")
-            5 -> Color.parseColor("#800000")
+            4 -> COLOR_NUM_4
+            5 -> COLOR_NUM_5
             else -> Color.BLACK
         }
     }
@@ -775,5 +820,13 @@ class MinesweeperView @JvmOverloads constructor(
         var isExploded = false
         var isBadFlag = false
         var neighborMines = 0
+    }
+
+    companion object {
+        private val COLOR_CELL_HIDDEN = Color.parseColor("#424242")
+        private val COLOR_BEVEL_LIGHT = Color.parseColor("#616161")
+        private val COLOR_BEVEL_DARK = Color.parseColor("#212121")
+        private val COLOR_NUM_4 = Color.parseColor("#000080")
+        private val COLOR_NUM_5 = Color.parseColor("#800000")
     }
 }

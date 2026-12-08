@@ -3,7 +3,6 @@ package com.tdpham.games.common
 import android.app.Activity
 import android.app.Dialog
 import android.view.KeyEvent
-import android.view.View
 
 /**
  * Universal helper for Android TV D-pad and Gamepad Controller navigation.
@@ -58,6 +57,7 @@ object ControllerNavigationHelper {
             IdleAdManager.notifyInteraction()
 
             if (isBackKey(keyCode)) {
+                if (event.repeatCount > 0) return true
                 if (onBackAction != null) {
                     return onBackAction()
                 }
@@ -72,8 +72,8 @@ object ControllerNavigationHelper {
 
             if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 val focused = activity.currentFocus
-                if (focused != null && focused.isClickable) {
-                    focused.performClick()
+                if (focused != null && focused.isClickable && focused.isEnabled) {
+                    if (event.repeatCount == 0) focused.performClick()
                     return true
                 }
             }
@@ -83,7 +83,7 @@ object ControllerNavigationHelper {
             }
             if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 val focused = activity.currentFocus
-                if (focused != null && focused.isClickable) {
+                if (focused != null && focused.isClickable && focused.isEnabled) {
                     return true
                 }
             }
@@ -106,17 +106,20 @@ object ControllerNavigationHelper {
             IdleAdManager.notifyInteraction()
 
             if (isBackKey(keyCode)) {
+                if (event.repeatCount > 0) return true
                 if (onBackAction != null) {
                     return onBackAction()
                 }
-                dialog.dismiss()
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                }
                 return true
             }
 
             if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 val focused = dialog.currentFocus
-                if (focused != null && focused.isClickable) {
-                    focused.performClick()
+                if (focused != null && focused.isClickable && focused.isEnabled) {
+                    if (event.repeatCount == 0) focused.performClick()
                     return true
                 }
             }
@@ -126,7 +129,7 @@ object ControllerNavigationHelper {
             }
             if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 val focused = dialog.currentFocus
-                if (focused != null && focused.isClickable) {
+                if (focused != null && focused.isClickable && focused.isEnabled) {
                     return true
                 }
             }

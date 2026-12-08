@@ -958,6 +958,10 @@
     <string name="connect_four_win_moves">4 in a row achieved in %1$d moves!</string>
     <string name="connect_four_draw_desc">Grid fully locked! No more open slots.</string>
     <string name="connect_four_cpu_win_desc">CPU connected 4 discs first! Try again.</string>
+
+    <!-- Non-translatable UI symbols & placeholders -->
+    <string name="pin_placeholder" translatable="false">____</string>
+    <string name="revive_icon_emoji" translatable="false">🎬</string>
     <string name="connect_four_victory_points">+%1$d VICTORY POINTS</string>
     <string name="press_enter_to_play">PRESS [ENTER] TO PLAY</string>
     <string name="trivia_arena_default">TRIVIA ARENA</string>

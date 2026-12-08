@@ -54,7 +54,7 @@ object ConfigManager {
         val rc = remoteConfig ?: return 0L
         return try {
             rc.getLong("latest_version_code")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("ConfigManager", "Failed to get latest_version_code: ${e.message}")
             0L
         }
@@ -64,18 +64,17 @@ object ConfigManager {
         val rc = remoteConfig ?: return 0L
         return try {
             rc.getLong("min_version_code")
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.e("ConfigManager", "Failed to get min_version_code: ${e.message}")
             0L
         }
     }
 
-
     fun isAdsEnabled(): Boolean {
         val rc = remoteConfig ?: return true
         return try {
             rc.getBoolean("is_ads_enabled")
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             true
         }
     }
@@ -83,8 +82,8 @@ object ConfigManager {
     fun getAdsMinDays(): Int {
         val rc = remoteConfig ?: return 0
         return try {
-            rc.getLong("ads_min_days").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_min_days").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             0
         }
     }
@@ -92,8 +91,8 @@ object ConfigManager {
     fun getAdsMinOpens(): Int {
         val rc = remoteConfig ?: return 1
         return try {
-            rc.getLong("ads_min_opens").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_min_opens").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             1
         }
     }
@@ -101,8 +100,8 @@ object ConfigManager {
     fun getAdsMinSessionSeconds(): Int {
         val rc = remoteConfig ?: return 15
         return try {
-            rc.getLong("ads_min_session_seconds").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_min_session_seconds").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             15
         }
     }
@@ -110,8 +109,8 @@ object ConfigManager {
     fun getAdsMinIntervalMs(): Long {
         val rc = remoteConfig ?: return 60000L
         return try {
-            rc.getLong("ads_min_interval_ms")
-        } catch (_: Exception) {
+            rc.getLong("ads_min_interval_ms").coerceAtLeast(0L)
+        } catch (_: Throwable) {
             60000L
         }
     }
@@ -119,8 +118,8 @@ object ConfigManager {
     fun getAdsMaxPerSession(): Int {
         val rc = remoteConfig ?: return 6
         return try {
-            rc.getLong("ads_max_per_session").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_max_per_session").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             6
         }
     }
@@ -128,8 +127,8 @@ object ConfigManager {
     fun getAdsGameOverFrequency(): Int {
         val rc = remoteConfig ?: return 3
         return try {
-            rc.getLong("ads_game_over_frequency").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_game_over_frequency").toInt().coerceAtLeast(1)
+        } catch (_: Throwable) {
             3
         }
     }
@@ -137,8 +136,8 @@ object ConfigManager {
     fun getAdsFirstGameOverFrequency(): Int {
         val rc = remoteConfig ?: return 2
         return try {
-            rc.getLong("ads_first_game_over_frequency").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_first_game_over_frequency").toInt().coerceAtLeast(1)
+        } catch (_: Throwable) {
             2
         }
     }
@@ -146,8 +145,8 @@ object ConfigManager {
     fun getAdsMaxPerSessionIdle(): Int {
         val rc = remoteConfig ?: return 3
         return try {
-            rc.getLong("ads_max_per_session_idle").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_max_per_session_idle").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             3
         }
     }
@@ -155,8 +154,8 @@ object ConfigManager {
     fun getAdsIdleMenuCornerSec(): Int {
         val rc = remoteConfig ?: return 45
         return try {
-            rc.getLong("ads_idle_menu_corner_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_idle_menu_corner_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             45
         }
     }
@@ -164,8 +163,8 @@ object ConfigManager {
     fun getAdsIdleMenuFullSec(): Int {
         val rc = remoteConfig ?: return 120
         return try {
-            rc.getLong("ads_idle_menu_full_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_idle_menu_full_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             120
         }
     }
@@ -173,8 +172,8 @@ object ConfigManager {
     fun getAdsIdleWaitCornerSec(): Int {
         val rc = remoteConfig ?: return 45
         return try {
-            rc.getLong("ads_idle_wait_corner_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_idle_wait_corner_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             45
         }
     }
@@ -182,8 +181,8 @@ object ConfigManager {
     fun getAdsIdleWaitFullSec(): Int {
         val rc = remoteConfig ?: return 120
         return try {
-            rc.getLong("ads_idle_wait_full_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_idle_wait_full_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             120
         }
     }
@@ -191,8 +190,8 @@ object ConfigManager {
     fun getAdsIdlePlayCornerSec(): Int {
         val rc = remoteConfig ?: return 0
         return try {
-            rc.getLong("ads_idle_play_corner_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_idle_play_corner_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             0
         }
     }
@@ -200,8 +199,8 @@ object ConfigManager {
     fun getAdsIdlePlayFullSec(): Int {
         val rc = remoteConfig ?: return 300
         return try {
-            rc.getLong("ads_idle_play_full_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_idle_play_full_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             300
         }
     }
@@ -209,8 +208,8 @@ object ConfigManager {
     fun getAdsIdleRefreshSec(): Int {
         val rc = remoteConfig ?: return 300
         return try {
-            rc.getLong("ads_idle_refresh_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_idle_refresh_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             300
         }
     }
@@ -218,8 +217,8 @@ object ConfigManager {
     fun getAdsSnoozeDismissThresholdSec(): Int {
         val rc = remoteConfig ?: return 15
         return try {
-            rc.getLong("ads_snooze_dismiss_threshold_sec").toInt()
-        } catch (_: Exception) {
+            rc.getLong("ads_snooze_dismiss_threshold_sec").toInt().coerceAtLeast(0)
+        } catch (_: Throwable) {
             15
         }
     }

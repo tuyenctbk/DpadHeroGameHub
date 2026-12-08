@@ -25,14 +25,18 @@ class SimonSaysView @JvmOverloads constructor(
     override var gameKey: String = "simon_says"
     override var onGameOver: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val quadRect = RectF()
     private val handler = Handler(Looper.getMainLooper())
 
     private val sequence = mutableListOf<Int>() // 0:Up, 1:Right, 2:Down, 3:Left
     private var playerIdx = 0
     private var isShowingSequence = false
+    private var pendingNextRound = false
     private var activeQuadrant = -1
     private var score = 0
     private var best = 0
+    private var initialBest = 0
+    private var achievedNewHigh = false
     private var gameOver = false
     private var gamePaused = true
     private var currentVictoryWord = ""
@@ -73,15 +77,25 @@ class SimonSaysView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasRunning = !gamePaused && !gameOver
             resetGame()
             isInitialized = true
+            if (wasRunning) {
+                startGame()
+            }
         }
     }
 
     override fun startGame() {
+        if (gameOver) return
         requestFocus()
         gamePaused = false
-        startNextRound()
+        if (sequence.isEmpty() || pendingNextRound) {
+            startNextRound()
+        } else if (isShowingSequence) {
+            showSequence()
+        }
+        invalidate()
     }
 
     override fun pause() {
@@ -92,9 +106,17 @@ class SimonSaysView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
+        if (gameOver) {
+            invalidate()
+            return
+        }
         gamePaused = false
-        if (!gameOver && sequence.isNotEmpty() && isShowingSequence) {
+        if (pendingNextRound) {
+            startNextRound()
+        } else if (sequence.isNotEmpty() && isShowingSequence) {
             showSequence()
+        } else if (sequence.isEmpty()) {
+            startNextRound()
         }
         invalidate()
     }
@@ -110,8 +132,12 @@ class SimonSaysView @JvmOverloads constructor(
 
         score = 0
         best = ScoreManager.getHighScore(context, gameKey, speedIndex)
+        initialBest = best
+        achievedNewHigh = false
         gameOver = false
         gamePaused = true
+        isShowingSequence = false
+        pendingNextRound = false
         activeQuadrant = -1
         celebrationTimer = 0
         hintShowFrames = 100
@@ -119,20 +145,24 @@ class SimonSaysView @JvmOverloads constructor(
     }
 
     private fun startNextRound() {
+        pendingNextRound = false
         sequence.add(Random.nextInt(4))
         playerIdx = 0
         showSequence()
     }
 
     private fun showSequence() {
+        handler.removeCallbacksAndMessages(null)
         isShowingSequence = true
         activeQuadrant = -1
         val baseDelay = when(speedIndex) { 0 -> 800L; 2 -> 400L; else -> 600L }
         val flashDuration = (baseDelay * 0.6).toLong()
         var delay = 500L
         for (i in sequence.indices) {
+            val step = sequence[i]
             handler.postDelayed({
-                activeQuadrant = sequence[i]
+                if (gamePaused || gameOver) return@postDelayed
+                activeQuadrant = step
                 SoundManager.playClick()
                 invalidate()
                 handler.postDelayed({
@@ -143,6 +173,7 @@ class SimonSaysView @JvmOverloads constructor(
             delay += baseDelay
         }
         handler.postDelayed({
+            if (gamePaused || gameOver) return@postDelayed
             isShowingSequence = false
             invalidate()
         }, delay)
@@ -160,6 +191,7 @@ class SimonSaysView @JvmOverloads constructor(
         if (!gameOver) return false
         gameOver = false
         gamePaused = false
+        pendingNextRound = false
         celebrationManager.clear()
         playerIdx = 0
         showSequence()
@@ -169,11 +201,13 @@ class SimonSaysView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
                 startGame()
@@ -181,8 +215,9 @@ class SimonSaysView @JvmOverloads constructor(
             }
             return super.onKeyDown(keyCode, event)
         }
-        if (gamePaused && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+        if (gamePaused && isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             )) {
@@ -191,7 +226,7 @@ class SimonSaysView @JvmOverloads constructor(
         }
 
         if (isShowingSequence || gamePaused) {
-            if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O)) {
                 showOptions()
                 return true
             }
@@ -201,6 +236,7 @@ class SimonSaysView @JvmOverloads constructor(
                 keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
                 keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_X ||
@@ -214,17 +250,19 @@ class SimonSaysView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_BUTTON_A -> 2
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_BUTTON_X -> 3
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                toggleSound()
+                if (isInitialPress) toggleSound()
                 return true
             }
             else -> return super.onKeyDown(keyCode, event)
         }
 
-        handleInput(input)
+        if (isInitialPress) {
+            handleInput(input)
+        }
         return true
     }
 
@@ -248,14 +286,13 @@ class SimonSaysView @JvmOverloads constructor(
 
             if (isShowingSequence) return true
 
+            val size = width.coerceAtMost(height) * 0.72f
+            val left = (width - size) / 2f
+            val top = max(145f, (height - size) / 2f + 36f)
             val cx = width / 2f
-            val cy = height / 2f
+            val cy = top + size / 2f
             val x = event.x
             val y = event.y
-            
-            val size = width.coerceAtMost(height) * 0.8f
-            val left = (width - size) / 2f
-            val top = (height - size) / 2f
             
             val gap = 15f
             val quadrant = when {
@@ -300,6 +337,7 @@ class SimonSaysView @JvmOverloads constructor(
                 val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, speedIndex)
                 if (isNewHigh) {
                     best = score
+                    achievedNewHigh = true
                     currentVictoryWord = celebrationManager.getRandomVictoryWord(context, "win_highscore")
                     celebrationManager.startOutcome(
                         width = width.toFloat(),
@@ -309,22 +347,27 @@ class SimonSaysView @JvmOverloads constructor(
                         score = score,
                         highScore = oldBest
                     )
-                    celebrationTimer = 180 // ~3 seconds at 60fps or similar
+                    celebrationTimer = 180
                 }
                 SoundManager.playSuccess()
-                handler.postDelayed({ startNextRound() }, 800)
+                pendingNextRound = true
+                handler.postDelayed({
+                    if (!gamePaused && !gameOver) startNextRound()
+                }, 800)
             }
         } else {
             gameOver = true
             gamePaused = true
-            val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, speedIndex)
+            pendingNextRound = false
+            handler.removeCallbacksAndMessages(null)
+            val isNewHigh = achievedNewHigh || ScoreManager.updateHighScore(context, gameKey, score, speedIndex)
             celebrationManager.startOutcome(
                 width = width.toFloat(),
                 height = height.toFloat(),
                 isWin = false,
                 isNewHigh = isNewHigh,
                 score = score,
-                highScore = best
+                highScore = initialBest
             )
             SoundManager.playError()
             onGameOver?.invoke(score)
@@ -333,17 +376,18 @@ class SimonSaysView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         if (hintShowFrames > 0) {
             hintShowFrames--
-            invalidate()
+            postInvalidateOnAnimation()
         }
         canvas.drawColor(GamePalette.BACKGROUND)
         
-        val size = width.coerceAtMost(height) * 0.8f
+        val size = width.coerceAtMost(height) * 0.72f
         val left = (width - size) / 2f
-        val top = (height - size) / 2f
+        val top = max(145f, (height - size) / 2f + 36f)
         val cx = width / 2f
-        val cy = height / 2f
+        val cy = top + size / 2f
         val gap = 15f
 
         // Draw Quadrants
@@ -352,21 +396,25 @@ class SimonSaysView @JvmOverloads constructor(
         drawQuadrant(canvas, 2, cx + gap, cy + gap, left + size, top + size) // Bottom-Right (Down)
         drawQuadrant(canvas, 3, left, cy + gap, cx - gap, top + size) // Bottom-Left (Left)
 
-        // Center hub
+        // Center hub (sized cleanly so "SIMON SAYS" fits with generous margin)
         paint.reset()
         paint.isAntiAlias = true
+        val hubR = size * 0.165f
         paint.color = Color.BLACK
-        canvas.drawCircle(cx, cy, size * 0.15f, paint)
+        canvas.drawCircle(cx, cy, hubR, paint)
         paint.color = Color.WHITE
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 5f
-        canvas.drawCircle(cx, cy, size * 0.15f, paint)
+        canvas.drawCircle(cx, cy, hubR, paint)
         
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = size * 0.05f
+        paint.textSize = size * 0.036f
+        paint.isFakeBoldText = true
         paint.typeface = Typeface.MONOSPACE
-        canvas.drawText(strSimon, cx, cy + size * 0.02f, paint)
+        val hubFm = paint.fontMetrics
+        canvas.drawText(strSimon, cx, cy - (hubFm.ascent + hubFm.descent) / 2f, paint)
+        paint.isFakeBoldText = false
 
         // HUD
         paint.reset()
@@ -390,7 +438,8 @@ class SimonSaysView @JvmOverloads constructor(
             2 -> strSpeed3
             else -> strSpeed2
         }
-        canvas.drawText("$strMode: $modeStr", width / 2f, hudY, paint)
+        val cleanSpeed = modeStr.substringAfter(":").substringAfter("：").trim().ifEmpty { modeStr }
+        canvas.drawText("$strMode: $cleanSpeed", width / 2f, hudY, paint)
         paint.textAlign = Paint.Align.LEFT
 
         // Quick Hint (Top/Left)
@@ -404,14 +453,18 @@ class SimonSaysView @JvmOverloads constructor(
         }
 
         paint.textAlign = Paint.Align.CENTER
+        paint.textSize = 30f
+        paint.isFakeBoldText = true
         val centerX = Math.round(width / 2f).toFloat()
+        val statusY = (hudY + top) / 2f + 8f
         if (isShowingSequence) {
             paint.color = Color.YELLOW
-            canvas.drawText(strWatch, centerX, hudY + 50f, paint)
+            canvas.drawText(strWatch, centerX, statusY, paint)
         } else if (!gamePaused && !gameOver) {
             paint.color = Color.GREEN
-            canvas.drawText(strYourTurn, centerX, hudY + 50f, paint)
+            canvas.drawText(strYourTurn, centerX, statusY, paint)
         }
+        paint.isFakeBoldText = false
 
         if (gameOver) {
             drawOverlay(canvas, strGameOver, "$strScore: $score\n$strRestartHint")
@@ -419,11 +472,13 @@ class SimonSaysView @JvmOverloads constructor(
             drawOverlay(canvas, strSimon, strStartGame)
         }
 
-        if (gameOver || (score > 0 && celebrationTimer > 0)) {
+        if ((gameOver && celebrationManager.isActive()) || (score > 0 && celebrationTimer > 0)) {
             celebrationManager.update()
             celebrationManager.draw(canvas)
             if (celebrationTimer > 0) celebrationTimer--
-            invalidate()
+            if (celebrationManager.isActive() || celebrationTimer > 0) {
+                postInvalidateOnAnimation()
+            }
         }
     }
 
@@ -436,26 +491,40 @@ class SimonSaysView @JvmOverloads constructor(
             // Glow effect for active quadrant with pulse
             val pulse = (Math.sin(System.currentTimeMillis() / 100.0).toFloat() * 10f)
             paint.setShadowLayer(40f + pulse, 0f, 0f, colors[id])
-            invalidate() // Continuous animation while active
+            postInvalidateOnAnimation() // Continuous animation while active
         } else {
             paint.alpha = 80
             paint.clearShadowLayer()
         }
         
-        val rect = RectF(l, t, r, b)
+        quadRect.set(l, t, r, b)
         if (isActive) {
             // Subtle scale up for active button
-            rect.inset(-5f, -5f)
+            quadRect.inset(-5f, -5f)
         }
         
-        canvas.drawRoundRect(rect, 30f, 30f, paint)
+        canvas.drawRoundRect(quadRect, 30f, 30f, paint)
         paint.clearShadowLayer()
         
-        // Simple bevel/highlight for the button
+        // Simple bevel/highlight + subtle D-pad directional glyph so TV mapping is obvious
         paint.color = Color.WHITE
         paint.alpha = if (isActive) 100 else 40
         canvas.drawRoundRect(l + 10, t + 10, l + 40, t + 25, 10f, 10f, paint)
-        
+
+        val arrowGlyph = when (id) {
+            0 -> "▲"
+            1 -> "▶"
+            2 -> "▼"
+            else -> "◀"
+        }
+        paint.alpha = if (isActive) 240 else 110
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = ((r - l) * 0.16f).coerceIn(28f, 56f)
+        val aFm = paint.fontMetrics
+        val ax = (l + r) / 2f
+        val ay = (t + b) / 2f - (aFm.ascent + aFm.descent) / 2f
+        canvas.drawText(arrowGlyph, ax, ay, paint)
+
         paint.alpha = 255
     }
 

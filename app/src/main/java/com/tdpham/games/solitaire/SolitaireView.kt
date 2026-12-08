@@ -14,7 +14,6 @@ import com.tdpham.games.common.ScoreManager
 import com.tdpham.games.common.SoundManager
 import com.tdpham.games.common.CelebrationManager
 import com.tdpham.games.R
-import java.util.*
 import kotlin.math.max
 import kotlin.math.min
 
@@ -39,6 +38,7 @@ class SolitaireView @JvmOverloads constructor(
     private var sourceCardIndex: Int = -1
 
     private var score = 0
+    private var bestScore = 0
     private var isGameOver = false
     private var isPaused = false
     private var currentVictoryWord = ""
@@ -46,11 +46,30 @@ class SolitaireView @JvmOverloads constructor(
     private val handler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (isGameOver || hintShowFrames > 0) {
+            var keepRunning = false
+            if (isGameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
             }
-            handler.postDelayed(this, 50)
+            if (!isPaused && !isGameOver) {
+                if (hintShowFrames > 0) {
+                    hintShowFrames--
+                    keepRunning = true
+                }
+                pulseFactor += 0.015f * pulseDirection
+                if (pulseFactor > 1.1f) {
+                    pulseFactor = 1.1f
+                    pulseDirection = -1
+                } else if (pulseFactor < 0.9f) {
+                    pulseFactor = 0.9f
+                    pulseDirection = 1
+                }
+                keepRunning = true
+            }
+            invalidate()
+            if (keepRunning) {
+                handler.postDelayed(this, 50)
+            }
         }
     }
     private val PREFS_NAME = "solitaire_settings"
@@ -64,6 +83,13 @@ class SolitaireView @JvmOverloads constructor(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cardWidthRatio = 0.12f
     private val cardHeightRatio = 0.18f
+
+    private val strScore by lazy { context.getString(R.string.score_label) }
+    private val strMode by lazy { context.getString(R.string.mode_label) }
+    private val strDraw1 by lazy { context.getString(R.string.solitaire_draw_1) }
+    private val strDraw3 by lazy { context.getString(R.string.solitaire_draw_3) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
 
     enum class Suit { HEARTS, DIAMONDS, CLUBS, SPADES }
     enum class Rank(val value: Int) { 
@@ -80,7 +106,6 @@ class SolitaireView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        handler.post(animRunnable)
     }
 
     override fun startGame() {
@@ -100,12 +125,15 @@ class SolitaireView @JvmOverloads constructor(
     override fun resume() {
         requestFocus()
         isPaused = false
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
+        if (!isGameOver || celebrationManager.isActive()) {
+            handler.removeCallbacks(animRunnable)
+            handler.post(animRunnable)
+        }
         invalidate()
     }
 
     override fun resetGame() {
+        handler.removeCallbacks(animRunnable)
         deck.clear()
         celebrationManager.clear()
         
@@ -134,14 +162,19 @@ class SolitaireView @JvmOverloads constructor(
         stock.addAll(deck)
         
         score = 0
+        bestScore = ScoreManager.getHighScore(context, gameKey, drawCount)
         isGameOver = false
         cursorX = 0
         cursorY = 0
         selectedCards.clear()
         sourcePile = null
+        sourceIndex = -1
         sourceCardIndex = -1
         
         hintShowFrames = 100
+        if (!isPaused) {
+            handler.post(animRunnable)
+        }
         invalidate()
     }
 
@@ -150,8 +183,9 @@ class SolitaireView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (isGameOver) {
-            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
                 resetGame()
                 return true
             }
@@ -163,9 +197,13 @@ class SolitaireView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_DOWN -> moveCursor(0, 1)
             KeyEvent.KEYCODE_DPAD_LEFT -> moveCursor(-1, 0)
             KeyEvent.KEYCODE_DPAD_RIGHT -> moveCursor(1, 0)
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> handleSelection()
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (isInitialPress) handleSelection()
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
+                return true
+            }
+            KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                if (isInitialPress) toggleSound()
                 return true
             }
             else -> return super.onKeyDown(keyCode, event)
@@ -175,8 +213,10 @@ class SolitaireView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         SolitaireOptionsDialog.show(context) {
             resetGame()
+            resume()
         }
     }
 
@@ -196,6 +236,7 @@ class SolitaireView @JvmOverloads constructor(
             // Calculate card bounds (must match onDraw)
             val w = width.toFloat()
             val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return true
             val cardW = w * cardWidthRatio
             val cardH = h * cardHeightRatio
             val spacing = (w - 7 * cardW) / 8f
@@ -373,16 +414,6 @@ class SolitaireView @JvmOverloads constructor(
         return cards.indexOfFirst { it.isRed != topCard.isRed && it.rank.value == topCard.rank.value - 1 }
     }
 
-    private fun returnCardsToSource(cards: List<Card>) {
-        if (cards.isEmpty()) return
-        when (sourcePile) {
-            PileType.WASTE -> waste.addAll(cards)
-            PileType.FOUNDATION -> foundations[sourceIndex].addAll(cards)
-            PileType.TABLEAU -> tableaus[sourceIndex].addAll(cards)
-            else -> {}
-        }
-    }
-
     private fun canMoveToFoundation(card: Card, fIdx: Int): Boolean {
         val foundation = foundations[fIdx]
         if (foundation.isEmpty()) {
@@ -423,21 +454,30 @@ class SolitaireView @JvmOverloads constructor(
     private fun finalizeMove() {
         selectedCards.clear()
         sourcePile = null
+        sourceIndex = -1
         sourceCardIndex = -1
-        ScoreManager.updateHighScore(context, gameKey, score, drawCount)
+        if (ScoreManager.updateHighScore(context, gameKey, score, drawCount)) {
+            bestScore = score
+        }
     }
 
     private fun checkWin() {
-        if (foundations.all { it.size == 13 }) {
+        if (!isGameOver && foundations.all { it.size == 13 }) {
             isGameOver = true
+            val oldBest = bestScore
+            val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, drawCount)
+            if (isNewHigh) bestScore = score
             currentVictoryWord = celebrationManager.getRandomVictoryWord(context, gameKey)
             celebrationManager.startOutcome(
                 width = width.toFloat(),
                 height = height.toFloat(),
                 isWin = true,
+                isNewHigh = isNewHigh || score >= oldBest,
                 score = score,
-                highScore = score
+                highScore = oldBest
             )
+            handler.removeCallbacks(animRunnable)
+            handler.post(animRunnable)
             SoundManager.playSuccess()
             onGameOver?.invoke(score)
         }
@@ -445,7 +485,7 @@ class SolitaireView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -454,22 +494,6 @@ class SolitaireView @JvmOverloads constructor(
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.FELT, paint = paint)
 
         super.onDraw(canvas)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
-        
-        // Update pulse animation
-        if (!isGameOver) {
-            pulseFactor += 0.015f * pulseDirection
-            if (pulseFactor > 1.1f) {
-                pulseFactor = 1.1f
-                pulseDirection = -1
-            } else if (pulseFactor < 0.9f) {
-                pulseFactor = 0.9f
-                pulseDirection = 1
-            }
-        }
 
         val w = width.toFloat()
         val h = height.toFloat()
@@ -550,27 +574,28 @@ class SolitaireView @JvmOverloads constructor(
         val leftX = max(40f, width * 0.04f)
         val rightX = min(width - 40f, width * 0.96f)
 
-        canvas.drawText("${context.getString(R.string.score_label)}: $score", leftX, hudY, paint)
+        canvas.drawText("$strScore: $score", leftX, hudY, paint)
         
         paint.textAlign = Paint.Align.RIGHT
         paint.color = Color.LTGRAY
-        val modeStr = context.getString(if (drawCount == 3) R.string.solitaire_draw_3 else R.string.solitaire_draw_1)
-        canvas.drawText("${context.getString(R.string.mode_label)}: $modeStr", rightX, hudY, paint)
+        val modeStr = if (drawCount == 3) strDraw3 else strDraw1
+        canvas.drawText("$strMode: $modeStr", rightX, hudY, paint)
         paint.textAlign = Paint.Align.LEFT
 
-        // Quick Hint (Top/Left)
+        // Quick Hint cleanly centered at bottom HUD so it never overlaps the Stock/Waste cards
         if (hintShowFrames > 0) {
-            paint.textAlign = Paint.Align.LEFT
-            paint.textSize = 26f
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = 24f
             paint.color = Color.WHITE
-            paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, max(50f, height * 0.06f), paint)
+            paint.alpha = (hintShowFrames * 3).coerceAtMost(210)
+            canvas.drawText(strMenuOptions, width / 2f, hudY, paint)
             paint.alpha = 255
+            paint.textAlign = Paint.Align.LEFT
         }
 
         if (isGameOver) {
             celebrationManager.draw(canvas)
-            drawOverlay(canvas, currentVictoryWord, "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            drawOverlay(canvas, currentVictoryWord, "$strScore: $score\n$strRestartHint")
         }
     }
 
@@ -602,21 +627,22 @@ class SolitaireView @JvmOverloads constructor(
         paint.alpha = 255
 
         paint.color = if (isFaceUp) {
-            if (isSelected) Color.parseColor("#FFFDE7") else Color.WHITE
+            if (isSelected) COLOR_CARD_SELECTED else Color.WHITE
         } else {
-            if (isSelected) Color.parseColor("#5C6BC0") else Color.parseColor("#3F51B5")
+            if (isSelected) COLOR_BACK_SELECTED else COLOR_BACK
         }
         canvas.drawRoundRect(x, y, x + w, y + h, 12f, 12f, paint)
         
         paint.style = Paint.Style.STROKE
-        paint.color = if (isSelected) Color.YELLOW else Color.parseColor("#E0E0E0")
+        paint.color = if (isSelected) Color.YELLOW else COLOR_CARD_BORDER
         paint.strokeWidth = if (isSelected) 4f else 2f
         canvas.drawRoundRect(x, y, x + w, y + h, 12f, 12f, paint)
 
         if (isFaceUp) {
             paint.style = Paint.Style.FILL
-            paint.color = if (card.isRed) Color.parseColor("#D32F2F") else Color.parseColor("#212121")
-            paint.textSize = w * 0.35f
+            paint.color = if (card.isRed) COLOR_SUIT_RED else COLOR_SUIT_BLACK
+            val rankSize = min(w * 0.30f, h * 0.34f)
+            paint.textSize = rankSize
             paint.isFakeBoldText = true
             val rankText = when(card.rank) {
                 Rank.ACE -> "A"
@@ -625,22 +651,27 @@ class SolitaireView @JvmOverloads constructor(
                 Rank.KING -> "K"
                 else -> card.rank.value.toString()
             }
-            canvas.drawText(rankText, x + 12, y + paint.textSize + 8, paint)
+            canvas.drawText(rankText, x + w * 0.08f, y + rankSize + h * 0.04f, paint)
             
-            paint.textSize = w * 0.45f
+            val suitSize = min(w * 0.34f, h * 0.42f)
+            paint.textSize = suitSize
             val suitSymbol = when(card.suit) {
                 Suit.HEARTS -> "♥"
                 Suit.DIAMONDS -> "♦"
                 Suit.CLUBS -> "♣"
                 Suit.SPADES -> "♠"
             }
-            canvas.drawText(suitSymbol, x + w - paint.measureText(suitSymbol) - 10, y + h - 12, paint)
+            val suitFm = paint.fontMetrics
+            val suitBaseline = (y + h - h * 0.08f) - suitFm.descent
+            canvas.drawText(suitSymbol, x + w - paint.measureText(suitSymbol) - w * 0.08f, suitBaseline, paint)
             
-            // If cursor is on this card, show a larger suit in center
+            // If cursor is on this card, show a larger suit watermark in center
             if (isCursor) {
-                paint.alpha = 40
-                paint.textSize = w * 0.8f
-                canvas.drawText(suitSymbol, x + w/2 - paint.measureText(suitSymbol)/2, y + h/2 + paint.textSize/3, paint)
+                paint.alpha = 36
+                paint.textSize = min(w * 0.55f, h * 0.62f)
+                val centerFm = paint.fontMetrics
+                val centerY = y + h / 2f - (centerFm.ascent + centerFm.descent) / 2f
+                canvas.drawText(suitSymbol, x + w / 2f - paint.measureText(suitSymbol) / 2f, centerY, paint)
                 paint.alpha = 255
             }
             paint.isFakeBoldText = false
@@ -686,5 +717,14 @@ class SolitaireView @JvmOverloads constructor(
             yOffset += 50
         }
         paint.textAlign = Paint.Align.LEFT
+    }
+
+    companion object {
+        private val COLOR_CARD_SELECTED = Color.parseColor("#FFFDE7")
+        private val COLOR_BACK_SELECTED = Color.parseColor("#5C6BC0")
+        private val COLOR_BACK = Color.parseColor("#3F51B5")
+        private val COLOR_CARD_BORDER = Color.parseColor("#E0E0E0")
+        private val COLOR_SUIT_RED = Color.parseColor("#D32F2F")
+        private val COLOR_SUIT_BLACK = Color.parseColor("#212121")
     }
 }

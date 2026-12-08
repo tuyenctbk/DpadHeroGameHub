@@ -6,9 +6,9 @@ import com.tdpham.games.R
 import com.tdpham.games.common.BaseOptionsDialog
 
 object MonkeyOptionsDialog {
-    private const val PREFS_NAME = "monkey_settings"
-    private const val KEY_CHARACTER = "selected_character"
-    private const val KEY_SEASON = "selected_season"
+    internal const val PREFS_NAME = "monkey_settings"
+    internal const val KEY_CHARACTER = "selected_character"
+    internal const val KEY_SEASON = "selected_season"
 
     fun show(context: Context, onDismiss: () -> Unit) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -30,7 +30,7 @@ object MonkeyOptionsDialog {
                     context.getString(R.string.monkey_character_desc)
                 },
                 onClick = {
-                    val index = prefs.getInt(KEY_CHARACTER, 0)
+                    val index = prefs.getInt(KEY_CHARACTER, 0).coerceIn(0, 3)
                     val nextIndex = (index + 1) % 4
                     prefs.edit { putInt(KEY_CHARACTER, nextIndex) }
                 }
@@ -50,7 +50,7 @@ object MonkeyOptionsDialog {
                     context.getString(R.string.monkey_season_desc)
                 },
                 onClick = {
-                    val index = prefs.getInt(KEY_SEASON, 0)
+                    val index = prefs.getInt(KEY_SEASON, 0).coerceIn(0, 3)
                     val nextIndex = (index + 1) % 4
                     prefs.edit { putInt(KEY_SEASON, nextIndex) }
                 }

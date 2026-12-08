@@ -21,6 +21,65 @@ class FlappyHeroView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
+    companion object {
+        private const val COLOR_BIRD_CLASSIC_BODY = 0xFFFFEB3B.toInt()
+        private const val COLOR_BIRD_CLASSIC_WING = 0xFFFBC02D.toInt()
+        private const val COLOR_BIRD_CLASSIC_BEAK = 0xFFFF9800.toInt()
+        private const val COLOR_BIRD_SWIFT_BODY = 0xFF2196F3.toInt()
+        private const val COLOR_BIRD_SWIFT_WING = 0xFF0D47A1.toInt()
+        private const val COLOR_BIRD_SWIFT_BEAK = 0xFFFF5722.toInt()
+        private const val COLOR_BIRD_HEAVY_BODY = 0xFFF44336.toInt()
+        private const val COLOR_BIRD_HEAVY_WING = 0xFFB71C1C.toInt()
+        private const val COLOR_BIRD_FLOATY_BODY = 0xFFE91E63.toInt()
+        private const val COLOR_BIRD_FLOATY_WING = 0xFF880E4F.toInt()
+        private const val COLOR_BIRD_FLOATY_BEAK = 0xFF00E5FF.toInt()
+
+        private const val COLOR_SUNSET_TOP = 0xFFFF5722.toInt()
+        private const val COLOR_SUNSET_BOT = 0xFF3F51B5.toInt()
+        private const val COLOR_WINTER_SKY = 0xFFE1F5FE.toInt()
+        private const val COLOR_WINTER_MTN = 0xFFB2DFDB.toInt()
+        private const val COLOR_HILL_NIGHT_1 = 0xFF101525.toInt()
+        private const val COLOR_HILL_SUNSET_1 = 0xFF8E24AA.toInt()
+        private const val COLOR_HILL_DAY_1 = 0xFF81C784.toInt()
+        private const val COLOR_HILL_NIGHT_2 = 0xFF080A15.toInt()
+        private const val COLOR_HILL_SUNSET_2 = 0xFF5E35B1.toInt()
+        private const val COLOR_HILL_DAY_2 = 0xFF4CAF50.toInt()
+
+        private const val COLOR_PIPE_NIGHT = 0xFF455A64.toInt()
+        private const val COLOR_PIPE_SUNSET = 0xFF795548.toInt()
+        private const val COLOR_PIPE_WINTER = 0xFF0288D1.toInt()
+        private const val COLOR_PIPE_DAY = 0xFF388E3C.toInt()
+        private const val COLOR_PIPE_NIGHT_DARK = 0xFF263238.toInt()
+        private const val COLOR_PIPE_WINTER_DARK = 0xFF01579B.toInt()
+        private const val COLOR_PIPE_DAY_DARK = 0xFF2E7D32.toInt()
+
+        private const val COLOR_BAT_WING = 0xFF37474F.toInt()
+        private const val COLOR_BAT_BODY = 0xFF4A148C.toInt()
+        private const val COLOR_GATE_STEEL = 0xFF607D8B.toInt()
+        private const val COLOR_GOLD = 0xFFFFD54F.toInt()
+        private const val COLOR_TOOTH = 0xFFB0BEC5.toInt()
+        private const val COLOR_STALACTITE_BASE = 0xFF424242.toInt()
+        private const val COLOR_STALACTITE_BODY = 0xFF757575.toInt()
+        private const val COLOR_STALACTITE_TEX = 0xFF9E9E9E.toInt()
+        private const val COLOR_RED_ACCENT = 0xFFE53935.toInt()
+        private const val COLOR_HAT_BROWN = 0xFF3E2723.toInt()
+        private const val COLOR_FLOWER_PINK = 0xFFFF4081.toInt()
+        private const val COLOR_FLOWER_PURPLE = 0xFFE040FB.toInt()
+        private const val COLOR_FLOWER_MINT = 0xFF1DE9B6.toInt()
+        private const val COLOR_BANDAID = 0xFFFFE0B2.toInt()
+        private const val COLOR_WOOD = 0xFF5D4037.toInt()
+        private const val COLOR_SPIKE_METAL = 0xFF90A4AE.toInt()
+        private const val COLOR_CUT_RED = 0xFFD50000.toInt()
+        private const val COLOR_GROUND_NIGHT = 0xFF1B5E20.toInt()
+        private const val COLOR_GROUND_DAY = 0xFF8D6E63.toInt()
+        private const val COLOR_TRAIL_SWIFT = 0xFF80D8FF.toInt()
+        private const val COLOR_TRAIL_HEAVY = 0xFFBCAAA4.toInt()
+        private const val COLOR_TRAIL_FLOATY = 0xFFF8BBD0.toInt()
+        private const val COLOR_TRAIL_CLASSIC = 0xFFFFF59D.toInt()
+        private const val COLOR_GUIDE_GREEN = 0xFF00E676.toInt()
+        private const val MAX_TRAIL_PARTICLES = 80
+    }
+
     override var gameKey: String = "flappy_hero"
     override var onGameOver: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -40,10 +99,10 @@ class FlappyHeroView @JvmOverloads constructor(
         val wingColor: Int,
         val beakColor: Int
     ) {
-        CLASSIC(1.0f, -15f, Color.parseColor("#FFEB3B"), Color.parseColor("#FBC02D"), Color.parseColor("#FF9800")),
-        SWIFT(1.25f, -17.5f, Color.parseColor("#2196F3"), Color.parseColor("#0D47A1"), Color.parseColor("#FF5722")),
-        HEAVY(1.5f, -19f, Color.parseColor("#F44336"), Color.parseColor("#B71C1C"), Color.parseColor("#FFEB3B")),
-        FLOATY(0.7f, -12f, Color.parseColor("#E91E63"), Color.parseColor("#880E4F"), Color.parseColor("#00E5FF"))
+        CLASSIC(1.0f, -15f, COLOR_BIRD_CLASSIC_BODY, COLOR_BIRD_CLASSIC_WING, COLOR_BIRD_CLASSIC_BEAK),
+        SWIFT(1.25f, -17.5f, COLOR_BIRD_SWIFT_BODY, COLOR_BIRD_SWIFT_WING, COLOR_BIRD_SWIFT_BEAK),
+        HEAVY(1.5f, -19f, COLOR_BIRD_HEAVY_BODY, COLOR_BIRD_HEAVY_WING, COLOR_BIRD_CLASSIC_BODY),
+        FLOATY(0.7f, -12f, COLOR_BIRD_FLOATY_BODY, COLOR_BIRD_FLOATY_WING, COLOR_BIRD_FLOATY_BEAK)
     }
 
     private var currentDifficulty = Difficulty.LEVEL_2
@@ -69,6 +128,7 @@ class FlappyHeroView @JvmOverloads constructor(
 
     private var score = 0
     private var best = 0
+    private var runInitialBest = 0
     private var gameOver = false
     private var gamePaused = true
     private var currentVictoryWord = ""
@@ -79,16 +139,37 @@ class FlappyHeroView @JvmOverloads constructor(
     private var currentDeathType = DeathType.NONE
     private val seenObstacleTypes = mutableSetOf<ObstacleType>()
     private val drawRectF = RectF()
+    private val tempPath = Path()
+    private val tempPath2 = Path()
     private val celebrationManager = CelebrationManager()
     private val animHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || gamePaused) {
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                animHandler.postDelayed(this, 33)
             }
-            animHandler.postDelayed(this, 50)
         }
+    }
+    private val strScoreLabel by lazy { context.getString(R.string.score_label) }
+    private val strBestLabel by lazy { context.getString(R.string.best_label) }
+    private val strLevelLabel by lazy { context.getString(R.string.level_label) }
+    private val strCrashedLabel by lazy { context.getString(R.string.crashed_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strGameFlappy by lazy { context.getString(R.string.game_flappy) }
+    private val strFlapHint by lazy { context.getString(R.string.flap_hint) }
+    private val strMenuHint by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strHintFlyThrough by lazy { context.getString(R.string.flappy_hint_fly_through) }
+    private val strHintAvoidBat by lazy { context.getString(R.string.flappy_hint_avoid_bat) }
+    private val strHintFlyUnder by lazy { context.getString(R.string.flappy_hint_fly_under) }
+    private val strCharNames by lazy {
+        arrayOf(
+            context.getString(R.string.flappy_char_classic),
+            context.getString(R.string.flappy_char_swift),
+            context.getString(R.string.flappy_char_heavy),
+            context.getString(R.string.flappy_char_floaty)
+        )
     }
     private var lastUpdate = 0L
     private val beakPath = Path()
@@ -137,7 +218,6 @@ class FlappyHeroView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
     }
 
     private val hillPath = Path()
@@ -149,13 +229,17 @@ class FlappyHeroView @JvmOverloads constructor(
             cachedSunsetHeight = h.toFloat()
             sunsetPaint.shader = LinearGradient(
                 0f, 0f, 0f, cachedSunsetHeight,
-                Color.parseColor("#FF5722"), Color.parseColor("#3F51B5"),
+                COLOR_SUNSET_TOP, COLOR_SUNSET_BOT,
                 Shader.TileMode.CLAMP
             )
         }
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasPaused = gamePaused
             resetGame()
             isInitialized = true
+            if (!wasPaused) {
+                resume()
+            }
         }
     }
 
@@ -168,21 +252,25 @@ class FlappyHeroView @JvmOverloads constructor(
         gamePaused = true
         handler.removeCallbacks(gameLoop)
         animHandler.removeCallbacks(animRunnable)
+        if (score > best) {
+            ScoreManager.updateHighScore(context, gameKey, score, currentDifficulty.ordinal)
+            best = score
+        }
     }
     override fun resume() {
         requestFocus()
+        if (gameOver) return
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        invalidate()
     }
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun resetGame() {
@@ -204,8 +292,10 @@ class FlappyHeroView @JvmOverloads constructor(
         trailParticles.clear()
         bgScrollX = 0f
         celebrationManager.clear()
+        animHandler.removeCallbacks(animRunnable)
         score = 0
         best = ScoreManager.getHighScore(context, gameKey, currentDifficulty.ordinal)
+        runInitialBest = best
         gameOver = false
         deathReason = ""
         currentDeathType = DeathType.NONE
@@ -242,8 +332,10 @@ class FlappyHeroView @JvmOverloads constructor(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (gameOver) {
+            if (event != null && event.repeatCount > 0) return true
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
@@ -258,11 +350,13 @@ class FlappyHeroView @JvmOverloads constructor(
 
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
             keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
             keyCode == KeyEvent.KEYCODE_DPAD_UP ||
             keyCode == KeyEvent.KEYCODE_SPACE ||
             keyCode == KeyEvent.KEYCODE_BUTTON_A ||
             keyCode == KeyEvent.KEYCODE_W
         ) {
+            if (event != null && event.repeatCount > 0) return true
             if (gamePaused) {
                 resume()
             }
@@ -322,10 +416,6 @@ class FlappyHeroView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
-
         val bgType = when (currentTheme) {
             FlappyTheme.NIGHT -> GameEnvironment.BackgroundType.STARRY
             FlappyTheme.WINTER -> GameEnvironment.BackgroundType.SOLID
@@ -337,17 +427,13 @@ class FlappyHeroView @JvmOverloads constructor(
         val isNight = currentTheme == FlappyTheme.NIGHT
         
         if (currentTheme == FlappyTheme.SUNSET) {
-            if (cachedSunsetHeight != h || sunsetPaint.shader == null) {
-                cachedSunsetHeight = h
-                sunsetPaint.shader = LinearGradient(
-                    0f, 0f, 0f, h,
-                    Color.parseColor("#FF5722"), Color.parseColor("#3F51B5"),
-                    Shader.TileMode.CLAMP
-                )
+            if (sunsetPaint.shader != null) {
+                canvas.drawRect(0f, 0f, w, h, sunsetPaint)
+            } else {
+                canvas.drawColor(COLOR_SUNSET_TOP)
             }
-            canvas.drawRect(0f, 0f, w, h, sunsetPaint)
         } else if (currentTheme == FlappyTheme.WINTER) {
-             canvas.drawColor(Color.parseColor("#E1F5FE")) // Light Blue Sky
+            canvas.drawColor(COLOR_WINTER_SKY) // Light Blue Sky
         } else {
             GameEnvironment.draw(canvas, bgType, isNight = isNight, weather = weather, paint = paint, particles = particles)
         }
@@ -356,7 +442,7 @@ class FlappyHeroView @JvmOverloads constructor(
 
         // Draw Parallax Hills / Mountains (reusing hillPath to avoid per-frame allocations)
         if (currentTheme == FlappyTheme.WINTER) {
-            paint.color = Color.parseColor("#B2DFDB")
+            paint.color = COLOR_WINTER_MTN
             hillPath.reset()
             val mScroll1 = (bgScrollX * 0.3f) % w
             hillPath.moveTo(-mScroll1, h)
@@ -393,14 +479,14 @@ class FlappyHeroView @JvmOverloads constructor(
             canvas.drawPath(hillPath, paint)
         } else {
             val hillColor1 = when (currentTheme) {
-                FlappyTheme.NIGHT -> Color.parseColor("#101525")
-                FlappyTheme.SUNSET -> Color.parseColor("#8E24AA")
-                else -> Color.parseColor("#81C784")
+                FlappyTheme.NIGHT -> COLOR_HILL_NIGHT_1
+                FlappyTheme.SUNSET -> COLOR_HILL_SUNSET_1
+                else -> COLOR_HILL_DAY_1
             }
             val hillColor2 = when (currentTheme) {
-                FlappyTheme.NIGHT -> Color.parseColor("#080A15")
-                FlappyTheme.SUNSET -> Color.parseColor("#5E35B1")
-                else -> Color.parseColor("#4CAF50")
+                FlappyTheme.NIGHT -> COLOR_HILL_NIGHT_2
+                FlappyTheme.SUNSET -> COLOR_HILL_SUNSET_2
+                else -> COLOR_HILL_DAY_2
             }
 
             // Draw Layer 1 Hills (Far, Slower Scroll)
@@ -444,17 +530,17 @@ class FlappyHeroView @JvmOverloads constructor(
             }
         }
 
-        // Draw Obstacles (10 Types)
-        val pipeColor = when(currentTheme) {
-            FlappyTheme.NIGHT -> "#455A64"
-            FlappyTheme.SUNSET -> "#795548"
-            FlappyTheme.WINTER -> "#0288D1"
-            else -> "#388E3C"
+        // Draw Obstacles (7 Types)
+        val pipeColor = when (currentTheme) {
+            FlappyTheme.NIGHT -> COLOR_PIPE_NIGHT
+            FlappyTheme.SUNSET -> COLOR_PIPE_SUNSET
+            FlappyTheme.WINTER -> COLOR_PIPE_WINTER
+            else -> COLOR_PIPE_DAY
         }
-        val pipeColorDark = when(currentTheme) {
-            FlappyTheme.NIGHT -> "#263238"
-            FlappyTheme.WINTER -> "#01579B"
-            else -> "#2E7D32"
+        val pipeColorDark = when (currentTheme) {
+            FlappyTheme.NIGHT -> COLOR_PIPE_NIGHT_DARK
+            FlappyTheme.WINTER -> COLOR_PIPE_WINTER_DARK
+            else -> COLOR_PIPE_DAY_DARK
         }
         
         for (pipe in pipes) {
@@ -466,16 +552,16 @@ class FlappyHeroView @JvmOverloads constructor(
                     val px2 = pipe.x + 90f
                     
                     // Draw Top Pipe
-                    paint.color = Color.parseColor(pipeColor)
+                    paint.color = pipeColor
                     canvas.drawRect(px1, 0f, px2, pipe.gapY, paint)
-                    paint.color = Color.parseColor("#81C784")
+                    paint.color = COLOR_HILL_DAY_1
                     canvas.drawRect(px1 + 10f, 0f, px1 + 25f, pipe.gapY, paint)
-                    paint.color = Color.parseColor(pipeColorDark)
+                    paint.color = pipeColorDark
                     canvas.drawRect(px2 - 20f, 0f, px2 - 5f, pipe.gapY, paint)
                     // Cap
-                    paint.color = Color.parseColor(pipeColor)
+                    paint.color = pipeColor
                     canvas.drawRect(pipe.x, pipe.gapY - 40f, pipe.x + 100f, pipe.gapY, paint)
-                    paint.color = Color.parseColor("#81C784")
+                    paint.color = COLOR_HILL_DAY_1
                     canvas.drawRect(pipe.x + 10f, pipe.gapY - 40f, pipe.x + 25f, pipe.gapY, paint)
                     // Cap border
                     paint.style = Paint.Style.STROKE
@@ -485,16 +571,16 @@ class FlappyHeroView @JvmOverloads constructor(
                     paint.style = Paint.Style.FILL
                     
                     // Draw Bottom Pipe
-                    paint.color = Color.parseColor(pipeColor)
+                    paint.color = pipeColor
                     canvas.drawRect(px1, pipe.gapY + pipe.gapH, px2, h, paint)
-                    paint.color = Color.parseColor("#81C784")
+                    paint.color = COLOR_HILL_DAY_1
                     canvas.drawRect(px1 + 10f, pipe.gapY + pipe.gapH, px1 + 25f, h, paint)
-                    paint.color = Color.parseColor(pipeColorDark)
+                    paint.color = pipeColorDark
                     canvas.drawRect(px2 - 20f, pipe.gapY + pipe.gapH, px2 - 5f, h, paint)
                     // Cap
-                    paint.color = Color.parseColor(pipeColor)
+                    paint.color = pipeColor
                     canvas.drawRect(pipe.x, pipe.gapY + pipe.gapH, pipe.x + 100f, pipe.gapY + pipe.gapH + 40f, paint)
-                    paint.color = Color.parseColor("#81C784")
+                    paint.color = COLOR_HILL_DAY_1
                     canvas.drawRect(pipe.x + 10f, pipe.gapY + pipe.gapH, pipe.x + 25f, pipe.gapY + pipe.gapH + 40f, paint)
                     // Cap border
                     paint.style = Paint.Style.STROKE
@@ -508,38 +594,36 @@ class FlappyHeroView @JvmOverloads constructor(
                     val cy = pipe.gapY
                     
                     // Wings
-                    paint.color = Color.parseColor("#37474F")
-                    val wingPath = Path()
+                    paint.color = COLOR_BAT_WING
                     val flapOffset = if (frameCount % 10 < 5) -20f else 20f
-                    wingPath.moveTo(cx, cy)
-                    wingPath.lineTo(cx - 40f, cy + flapOffset)
-                    wingPath.lineTo(cx - 20f, cy + 10f)
-                    wingPath.close()
-                    canvas.drawPath(wingPath, paint)
-                    wingPath.reset()
-                    wingPath.moveTo(cx, cy)
-                    wingPath.lineTo(cx + 40f, cy + flapOffset)
-                    wingPath.lineTo(cx + 20f, cy + 10f)
-                    wingPath.close()
-                    canvas.drawPath(wingPath, paint)
+                    tempPath.reset()
+                    tempPath.moveTo(cx, cy)
+                    tempPath.lineTo(cx - 40f, cy + flapOffset)
+                    tempPath.lineTo(cx - 20f, cy + 10f)
+                    tempPath.close()
+                    canvas.drawPath(tempPath, paint)
+                    tempPath.reset()
+                    tempPath.moveTo(cx, cy)
+                    tempPath.lineTo(cx + 40f, cy + flapOffset)
+                    tempPath.lineTo(cx + 20f, cy + 10f)
+                    tempPath.close()
+                    canvas.drawPath(tempPath, paint)
                     
                     // Body
-                    paint.color = Color.parseColor("#4A148C")
+                    paint.color = COLOR_BAT_BODY
                     canvas.drawCircle(cx, cy, 18f, paint)
                     
                     // Ears
-                    paint.color = Color.parseColor("#4A148C")
-                    val earPath = Path().apply {
-                        moveTo(cx - 12f, cy - 10f)
-                        lineTo(cx - 18f, cy - 25f)
-                        lineTo(cx - 6f, cy - 15f)
-                        close()
-                        moveTo(cx + 12f, cy - 10f)
-                        lineTo(cx + 18f, cy - 25f)
-                        lineTo(cx + 6f, cy - 15f)
-                        close()
-                    }
-                    canvas.drawPath(earPath, paint)
+                    tempPath.reset()
+                    tempPath.moveTo(cx - 12f, cy - 10f)
+                    tempPath.lineTo(cx - 18f, cy - 25f)
+                    tempPath.lineTo(cx - 6f, cy - 15f)
+                    tempPath.close()
+                    tempPath.moveTo(cx + 12f, cy - 10f)
+                    tempPath.lineTo(cx + 18f, cy - 25f)
+                    tempPath.lineTo(cx + 6f, cy - 15f)
+                    tempPath.close()
+                    canvas.drawPath(tempPath, paint)
                     
                     // Glowing Red Eyes
                     paint.color = Color.RED
@@ -556,7 +640,7 @@ class FlappyHeroView @JvmOverloads constructor(
                     val leftJawRight = px1 + closureWidth
                     val rightJawLeft = px2 - closureWidth
                     
-                    paint.color = Color.parseColor("#607D8B")
+                    paint.color = COLOR_GATE_STEEL
                     // Top part (static connector)
                     canvas.drawRect(px1, 0f, px2, pipe.gapY, paint)
                     // Bottom part (static connector)
@@ -568,27 +652,26 @@ class FlappyHeroView @JvmOverloads constructor(
                     canvas.drawRect(rightJawLeft, pipe.gapY, px2, pipe.gapY + pipe.gapH, paint)
                     
                     // Warning stripe band (Vertical)
-                    paint.color = Color.parseColor("#FFD54F")
+                    paint.color = COLOR_GOLD
                     canvas.drawRect(leftJawRight - 10f, pipe.gapY, leftJawRight, pipe.gapY + pipe.gapH, paint)
                     canvas.drawRect(rightJawLeft, pipe.gapY, rightJawLeft + 10f, pipe.gapY + pipe.gapH, paint)
                     
                     // Teeth (Horizontal)
-                    paint.color = Color.parseColor("#B0BEC5")
-                    val toothPath = Path()
+                    paint.color = COLOR_TOOTH
                     for (y in (pipe.gapY.toInt())..(pipe.gapY + pipe.gapH - 20).toInt() step 20) {
-                        toothPath.reset()
-                        toothPath.moveTo(leftJawRight, y.toFloat())
-                        toothPath.lineTo(leftJawRight + 15f, y + 10f)
-                        toothPath.lineTo(leftJawRight, y + 20f)
-                        toothPath.close()
-                        canvas.drawPath(toothPath, paint)
+                        tempPath.reset()
+                        tempPath.moveTo(leftJawRight, y.toFloat())
+                        tempPath.lineTo(leftJawRight + 15f, y + 10f)
+                        tempPath.lineTo(leftJawRight, y + 20f)
+                        tempPath.close()
+                        canvas.drawPath(tempPath, paint)
                         
-                        toothPath.reset()
-                        toothPath.moveTo(rightJawLeft, y.toFloat())
-                        toothPath.lineTo(rightJawLeft - 15f, y + 10f)
-                        toothPath.lineTo(rightJawLeft, y + 20f)
-                        toothPath.close()
-                        canvas.drawPath(toothPath, paint)
+                        tempPath.reset()
+                        tempPath.moveTo(rightJawLeft, y.toFloat())
+                        tempPath.lineTo(rightJawLeft - 15f, y + 10f)
+                        tempPath.lineTo(rightJawLeft, y + 20f)
+                        tempPath.close()
+                        canvas.drawPath(tempPath, paint)
                     }
                 }
                 ObstacleType.WIND_ZONE -> {
@@ -614,10 +697,10 @@ class FlappyHeroView @JvmOverloads constructor(
                         val phase = (frameCount * 8f * direction) % 150f
                         for (y in -150..(h.toInt() + 150) step 150) {
                             val lineY = y + phase
-                            val path = Path()
-                            path.moveTo(lineX, lineY)
-                            path.quadTo(lineX - 10f, lineY + 40f, lineX, lineY + 80f)
-                            canvas.drawPath(path, paint)
+                            tempPath.reset()
+                            tempPath.moveTo(lineX, lineY)
+                            tempPath.quadTo(lineX - 10f, lineY + 40f, lineX, lineY + 80f)
+                            canvas.drawPath(tempPath, paint)
                             
                             val arrowY = lineY + 40f
                             if (direction > 0) {
@@ -639,31 +722,29 @@ class FlappyHeroView @JvmOverloads constructor(
                     // Shaking effect when triggered but not yet fallen far
                     val shakeX = if (pipe.triggered && pipe.gapY < 200f) (Math.sin(frameCount * 1.5).toFloat() * 5f) else 0f
                     
-                    paint.color = Color.parseColor("#424242")
+                    paint.color = COLOR_STALACTITE_BASE
                     canvas.drawRect(px1 - 10f + shakeX, 0f, px2 + 10f + shakeX, 30f, paint)
                     
-                    paint.color = Color.parseColor("#757575")
-                    val bodyPath = Path().apply {
-                        moveTo(px1 + shakeX, 30f)
-                        lineTo(px2 + shakeX, 30f)
-                        lineTo(pipe.x + 50f + shakeX, tipY)
-                        close()
-                    }
-                    canvas.drawPath(bodyPath, paint)
+                    paint.color = COLOR_STALACTITE_BODY
+                    tempPath.reset()
+                    tempPath.moveTo(px1 + shakeX, 30f)
+                    tempPath.lineTo(px2 + shakeX, 30f)
+                    tempPath.lineTo(pipe.x + 50f + shakeX, tipY)
+                    tempPath.close()
+                    canvas.drawPath(tempPath, paint)
                     
-                    paint.color = Color.parseColor("#9E9E9E")
-                    val texPath = Path().apply {
-                        moveTo(pipe.x + 50f + shakeX, tipY)
-                        lineTo(px1 + 15f + shakeX, 30f)
-                        lineTo(pipe.x + 40f + shakeX, 30f)
-                        close()
-                    }
-                    canvas.drawPath(texPath, paint)
+                    paint.color = COLOR_STALACTITE_TEX
+                    tempPath2.reset()
+                    tempPath2.moveTo(pipe.x + 50f + shakeX, tipY)
+                    tempPath2.lineTo(px1 + 15f + shakeX, 30f)
+                    tempPath2.lineTo(pipe.x + 40f + shakeX, 30f)
+                    tempPath2.close()
+                    canvas.drawPath(tempPath2, paint)
                     
                     paint.style = Paint.Style.STROKE
                     paint.color = Color.BLACK
                     paint.strokeWidth = 4f
-                    canvas.drawPath(bodyPath, paint)
+                    canvas.drawPath(tempPath, paint)
                     paint.style = Paint.Style.FILL
                 }
                 ObstacleType.SPIKED_MINE -> {
@@ -674,7 +755,7 @@ class FlappyHeroView @JvmOverloads constructor(
                     // Pulsing spikes
                     val pulse = (Math.sin(frameCount * 0.2).toFloat() + 1f) * 6f
                     
-                    paint.color = Color.parseColor("#E53935")
+                    paint.color = COLOR_RED_ACCENT
                     paint.strokeWidth = 6f
                     for (i in 0 until 8) {
                         val angle = i * Math.PI / 4
@@ -686,16 +767,16 @@ class FlappyHeroView @JvmOverloads constructor(
                     }
                     
                     paint.style = Paint.Style.FILL
-                    paint.color = Color.parseColor("#37474F")
+                    paint.color = COLOR_BAT_WING
                     canvas.drawCircle(cx, cy, r, paint)
                     
-                    paint.color = Color.parseColor("#263238")
+                    paint.color = COLOR_PIPE_NIGHT_DARK
                     canvas.drawCircle(cx - 10f, cy - 10f, 3f, paint)
                     canvas.drawCircle(cx + 10f, cy - 10f, 3f, paint)
                     canvas.drawCircle(cx - 10f, cy + 10f, 3f, paint)
                     canvas.drawCircle(cx + 10f, cy + 10f, 3f, paint)
                     
-                    paint.color = if (frameCount % 20 < 10) Color.RED else Color.parseColor("#FFD54F")
+                    paint.color = if (frameCount % 20 < 10) Color.RED else COLOR_GOLD
                     canvas.drawCircle(cx, cy, 6f, paint)
                 }
             }
@@ -727,41 +808,38 @@ class FlappyHeroView @JvmOverloads constructor(
         // 1. Pre-body decorations (drawn behind the body)
         // Swift Falcon head crest
         if (currentCharacter == BirdCharacter.SWIFT) {
-            paint.color = Color.parseColor("#0D47A1")
-            val crestPath = Path().apply {
-                moveTo(140f, birdY - birdSize)
-                lineTo(125f, birdY - birdSize - 18f)
-                lineTo(152f, birdY - birdSize + 5f)
-                close()
-            }
-            canvas.drawPath(crestPath, paint)
+            paint.color = COLOR_BIRD_SWIFT_WING
+            tempPath.reset()
+            tempPath.moveTo(140f, birdY - birdSize)
+            tempPath.lineTo(125f, birdY - birdSize - 18f)
+            tempPath.lineTo(152f, birdY - birdSize + 5f)
+            tempPath.close()
+            canvas.drawPath(tempPath, paint)
         }
 
         // Classic Bird Scarf Tail
         if (currentCharacter == BirdCharacter.CLASSIC) {
-            paint.color = Color.parseColor("#E53935")
+            paint.color = COLOR_RED_ACCENT
             val tailOffset = if (wingFrame == 0) 6f else -6f
-            val scarfTail = Path().apply {
-                moveTo(125f, birdY + 15f)
-                lineTo(102f, birdY + 8f + tailOffset)
-                lineTo(98f, birdY + 22f + tailOffset)
-                lineTo(125f, birdY + 20f)
-                close()
-            }
-            canvas.drawPath(scarfTail, paint)
+            tempPath.reset()
+            tempPath.moveTo(125f, birdY + 15f)
+            tempPath.lineTo(102f, birdY + 8f + tailOffset)
+            tempPath.lineTo(98f, birdY + 22f + tailOffset)
+            tempPath.lineTo(125f, birdY + 20f)
+            tempPath.close()
+            canvas.drawPath(tempPath, paint)
         }
 
         // Swift Falcon Headband Fluttering Tails
         if (currentCharacter == BirdCharacter.SWIFT) {
-            paint.color = Color.parseColor("#E53935")
+            paint.color = COLOR_RED_ACCENT
             val tailOffset = if (wingFrame == 0) -4f else 4f
-            val bandTail = Path().apply {
-                moveTo(132f, birdY - 10f)
-                lineTo(108f, birdY - 22f + tailOffset)
-                lineTo(112f, birdY - 8f + tailOffset)
-                close()
-            }
-            canvas.drawPath(bandTail, paint)
+            tempPath.reset()
+            tempPath.moveTo(132f, birdY - 10f)
+            tempPath.lineTo(108f, birdY - 22f + tailOffset)
+            tempPath.lineTo(112f, birdY - 8f + tailOffset)
+            tempPath.close()
+            canvas.drawPath(tempPath, paint)
         }
 
         // 2. Draw Body
@@ -771,51 +849,50 @@ class FlappyHeroView @JvmOverloads constructor(
         // 3. Post-body / overlay decorations (drawn on top of the body)
         // Heavy Pelican Pouch
         if (currentCharacter == BirdCharacter.HEAVY) {
-            paint.color = Color.parseColor("#FFD54F")
+            paint.color = COLOR_GOLD
             canvas.drawOval(160f, birdY, 180f, birdY + 20f, paint)
         }
 
         // Classic Scarf Neck Piece
         if (currentCharacter == BirdCharacter.CLASSIC) {
-            paint.color = Color.parseColor("#E53935")
+            paint.color = COLOR_RED_ACCENT
             canvas.drawRect(128f, birdY + 10f, 144f, birdY + 22f, paint)
         }
 
         // Swift Falcon Lightning Bolt
         if (currentCharacter == BirdCharacter.SWIFT) {
-            paint.color = Color.parseColor("#FFEB3B")
-            val boltPath = Path().apply {
-                moveTo(148f, birdY - 15f)
-                lineTo(138f, birdY + 2f)
-                lineTo(144f, birdY + 4f)
-                lineTo(135f, birdY + 18f)
-                lineTo(140f, birdY + 6f)
-                lineTo(135f, birdY + 4f)
-                close()
-            }
-            canvas.drawPath(boltPath, paint)
+            paint.color = COLOR_BIRD_CLASSIC_BODY
+            tempPath.reset()
+            tempPath.moveTo(148f, birdY - 15f)
+            tempPath.lineTo(138f, birdY + 2f)
+            tempPath.lineTo(144f, birdY + 4f)
+            tempPath.lineTo(135f, birdY + 18f)
+            tempPath.lineTo(140f, birdY + 6f)
+            tempPath.lineTo(135f, birdY + 4f)
+            tempPath.close()
+            canvas.drawPath(tempPath, paint)
         }
 
         // Heavy Pelican Top Hat
         if (currentCharacter == BirdCharacter.HEAVY) {
-            paint.color = Color.parseColor("#3E2723")
+            paint.color = COLOR_HAT_BROWN
             canvas.drawRect(125f, birdY - birdSize - 2f, 168f, birdY - birdSize + 4f, paint)
             canvas.drawRect(132f, birdY - birdSize - 26f, 160f, birdY - birdSize - 2f, paint)
-            paint.color = Color.parseColor("#FFD54F")
+            paint.color = COLOR_GOLD
             canvas.drawRect(132f, birdY - birdSize - 8f, 160f, birdY - birdSize - 2f, paint)
         }
 
         // Floaty Hummingbird Flower Crown
         if (currentCharacter == BirdCharacter.FLOATY) {
-            paint.color = Color.parseColor("#FF4081")
+            paint.color = COLOR_FLOWER_PINK
             canvas.drawCircle(150f, birdY - birdSize + 2f, 7f, paint)
             paint.color = Color.WHITE
             canvas.drawCircle(150f, birdY - birdSize + 2f, 2f, paint)
-            paint.color = Color.parseColor("#E040FB")
+            paint.color = COLOR_FLOWER_PURPLE
             canvas.drawCircle(159f, birdY - birdSize + 5f, 7f, paint)
             paint.color = Color.WHITE
             canvas.drawCircle(159f, birdY - birdSize + 5f, 2f, paint)
-            paint.color = Color.parseColor("#1DE9B6")
+            paint.color = COLOR_FLOWER_MINT
             canvas.drawCircle(141f, birdY - birdSize + 5f, 6f, paint)
         }
 
@@ -829,7 +906,7 @@ class FlappyHeroView @JvmOverloads constructor(
 
         // 5. Eyes & Ninja Mask
         if (currentCharacter == BirdCharacter.SWIFT) {
-            paint.color = Color.parseColor("#E53935")
+            paint.color = COLOR_RED_ACCENT
             canvas.drawRect(144f, birdY - 18f, 178f, birdY - 2f, paint)
         }
 
@@ -869,7 +946,7 @@ class FlappyHeroView @JvmOverloads constructor(
             when (currentDeathType) {
                 DeathType.CEILING -> {
                     // Dizzy stars/halo spinning above the bird
-                    paint.color = Color.parseColor("#FFD54F")
+                    paint.color = COLOR_GOLD
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = 3f
                     canvas.drawOval(135f, birdY - birdSize - 12f, 165f, birdY - birdSize - 4f, paint)
@@ -879,23 +956,23 @@ class FlappyHeroView @JvmOverloads constructor(
                 }
                 DeathType.GROUND -> {
                     // Mud patches
-                    paint.color = Color.parseColor("#795548")
+                    paint.color = COLOR_PIPE_SUNSET
                     canvas.drawCircle(140f, birdY + 12f, 8f, paint)
                     canvas.drawCircle(152f, birdY + 16f, 6f, paint)
-                    paint.color = Color.parseColor("#4CAF50")
+                    paint.color = COLOR_HILL_DAY_2
                     paint.strokeWidth = 3f
                     canvas.drawLine(135f, birdY + 10f, 128f, birdY + 18f, paint)
                     canvas.drawLine(158f, birdY - 8f, 164f, birdY - 15f, paint)
                 }
                 DeathType.PIPE, DeathType.OVERHEAD_PIPE, DeathType.GROUND_PIPE -> {
                     // Crossed Band-aid
-                    paint.color = Color.parseColor("#FFE0B2")
+                    paint.color = COLOR_BANDAID
                     canvas.drawRect(138f, birdY - 4f, 158f, birdY + 4f, paint)
                     canvas.drawRect(145f, birdY - 11f, 151f, birdY + 11f, paint)
                 }
                 DeathType.CRATE -> {
                     // Wood splinters piercing the bird
-                    paint.color = Color.parseColor("#5D4037")
+                    paint.color = COLOR_WOOD
                     paint.strokeWidth = 4f
                     canvas.drawLine(135f, birdY - 18f, 122f, birdY - 26f, paint)
                     canvas.drawLine(158f, birdY + 18f, 170f, birdY + 28f, paint)
@@ -912,12 +989,12 @@ class FlappyHeroView @JvmOverloads constructor(
                 }
                 DeathType.SPIKES -> {
                     // Sharp metallic spikes + cuts
-                    paint.color = Color.parseColor("#90A4AE")
+                    paint.color = COLOR_SPIKE_METAL
                     paint.strokeWidth = 4f
                     canvas.drawLine(140f, birdY + 15f, 134f, birdY + 30f, paint)
                     canvas.drawLine(155f, birdY + 15f, 160f, birdY + 30f, paint)
                     
-                    paint.color = Color.parseColor("#D50000")
+                    paint.color = COLOR_CUT_RED
                     paint.strokeWidth = 3f
                     canvas.drawLine(135f, birdY - 5f, 142f, birdY, paint)
                     canvas.drawLine(142f, birdY + 5f, 149f, birdY + 10f, paint)
@@ -933,7 +1010,7 @@ class FlappyHeroView @JvmOverloads constructor(
                     // Charred / blackened soot overlay with fire sparks
                     paint.color = Color.argb(200, 33, 33, 33)
                     canvas.drawCircle(150f, birdY, birdSize, paint)
-                    paint.color = Color.parseColor("#FF9800")
+                    paint.color = COLOR_BIRD_CLASSIC_BEAK
                     canvas.drawCircle(138f, birdY - 8f, 5f, paint)
                     canvas.drawCircle(162f, birdY + 8f, 4f, paint)
                 }
@@ -946,14 +1023,14 @@ class FlappyHeroView @JvmOverloads constructor(
         // 7. Draw Ground Line at bottom (inspired by T-Rex)
         paint.style = Paint.Style.FILL
         paint.color = when (currentTheme) {
-            FlappyTheme.NIGHT -> Color.parseColor("#1B5E20")
+            FlappyTheme.NIGHT -> COLOR_GROUND_NIGHT
             FlappyTheme.WINTER -> Color.WHITE
-            else -> Color.parseColor("#8D6E63")
+            else -> COLOR_GROUND_DAY
         }
         canvas.drawRect(0f, h - 80f, w, h, paint)
 
         if (currentTheme != FlappyTheme.WINTER) {
-            paint.color = Color.parseColor("#4CAF50")
+            paint.color = COLOR_HILL_DAY_2
             canvas.drawRect(0f, h - 80f, w, h - 70f, paint)
         }
 
@@ -968,31 +1045,26 @@ class FlappyHeroView @JvmOverloads constructor(
         val rightX = min(w - 45f, w * 0.96f)
 
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("${context.getString(R.string.score_label)}: $score", leftX, hudY, paint)
+        canvas.drawText("$strScoreLabel: $score", leftX, hudY, paint)
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${context.getString(R.string.best_label)}: $best", rightX, hudY, paint)
+        canvas.drawText("$strBestLabel: ${max(best, score)}", rightX, hudY, paint)
 
-        val charName = context.getString(when (currentCharacter) {
-            BirdCharacter.SWIFT -> R.string.flappy_char_swift
-            BirdCharacter.HEAVY -> R.string.flappy_char_heavy
-            BirdCharacter.FLOATY -> R.string.flappy_char_floaty
-            else -> R.string.flappy_char_classic
-        })
+        val charName = strCharNames[currentCharacter.ordinal]
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.LTGRAY
-        canvas.drawText("${context.getString(R.string.level_label)}: ${currentDifficulty.ordinal + 1} | $charName", w / 2f, hudY, paint)
+        canvas.drawText("$strLevelLabel: ${currentDifficulty.ordinal + 1} | $charName", w / 2f, hudY, paint)
 
         if (gameOver) {
             celebrationManager.draw(canvas)
-            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else context.getString(R.string.crashed_label)
+            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else strCrashedLabel
             val subtext = if (deathReason.isNotEmpty()) {
-                "$deathReason\n${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}"
+                "$deathReason\n$strScoreLabel: $score\n$strRestartHint"
             } else {
-                "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}"
+                "$strScoreLabel: $score\n$strRestartHint"
             }
             drawOverlay(canvas, title, subtext)
         } else if (gamePaused) {
-            drawOverlay(canvas, context.getString(R.string.game_flappy), context.getString(R.string.flap_hint))
+            drawOverlay(canvas, strGameFlappy, strFlapHint)
         }
 
         // Quick Hint (Top/Left)
@@ -1003,19 +1075,17 @@ class FlappyHeroView @JvmOverloads constructor(
             paint.textSize = 28f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), 40f, 100f, paint)
+            canvas.drawText(strMenuHint, leftX, hudY + 45f, paint)
             paint.alpha = 255
-        }
-
-        if (!gamePaused && !gameOver) {
-            celebrationManager.update()
         }
     }
 
     private fun update() {
         if (gamePaused || gameOver) return
+        if (hintShowFrames > 0) hintShowFrames--
         val w = width.toFloat()
         val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
         val now = System.currentTimeMillis()
         if (lastUpdate == 0L) lastUpdate = now
         lastUpdate = now
@@ -1041,12 +1111,12 @@ class FlappyHeroView @JvmOverloads constructor(
         bgScrollX = (bgScrollX + pipeSpeed * 0.4f) % w
 
         // Spawn trail particles
-        if (frameCount % 2 == 0) {
+        if (frameCount % 2 == 0 && trailParticles.size < MAX_TRAIL_PARTICLES) {
             val color = when (currentCharacter) {
-                BirdCharacter.SWIFT -> Color.parseColor("#80D8FF")
-                BirdCharacter.HEAVY -> Color.parseColor("#BCAAA4")
-                BirdCharacter.FLOATY -> Color.parseColor("#F8BBD0")
-                else -> Color.parseColor("#FFF59D")
+                BirdCharacter.SWIFT -> COLOR_TRAIL_SWIFT
+                BirdCharacter.HEAVY -> COLOR_TRAIL_HEAVY
+                BirdCharacter.FLOATY -> COLOR_TRAIL_FLOATY
+                else -> COLOR_TRAIL_CLASSIC
             }
             trailParticles.add(
                 TrailParticle(
@@ -1143,10 +1213,11 @@ class FlappyHeroView @JvmOverloads constructor(
             // Obstacle updates
             when (p.type) {
                 ObstacleType.MOVING -> {
-                    p.gapY += p.movingDirection * 2f
-                    if (p.gapY > p.initialGapY + 80f) {
+                    val maxGapY = (h - p.gapH - 120f).coerceAtLeast(80f)
+                    p.gapY = (p.gapY + p.movingDirection * 2f).coerceIn(80f, maxGapY)
+                    if (p.gapY >= p.initialGapY + 80f || p.gapY >= maxGapY) {
                         p.movingDirection = -1
-                    } else if (p.gapY < p.initialGapY - 80f) {
+                    } else if (p.gapY <= p.initialGapY - 80f || p.gapY <= 80f) {
                         p.movingDirection = 1
                     }
                 }
@@ -1159,7 +1230,7 @@ class FlappyHeroView @JvmOverloads constructor(
                     }
                     if (p.triggered) {
                         // Slower fall (7f instead of 10f) and stop much earlier (380px gap) for fairness
-                        p.gapY = (p.gapY + 7f).coerceAtMost(h - 380f)
+                        p.gapY = (p.gapY + 7f).coerceAtMost((h - 380f).coerceAtLeast(150f))
                     }
                 }
                 ObstacleType.WIND_ZONE -> {
@@ -1272,7 +1343,6 @@ class FlappyHeroView @JvmOverloads constructor(
 
                 if (score > best) {
                     best = score
-                    ScoreManager.updateHighScore(context, gameKey, best, currentDifficulty.ordinal)
                 }
             }
         }
@@ -1284,15 +1354,21 @@ class FlappyHeroView @JvmOverloads constructor(
         gamePaused = true
         deathReason = reason
         currentDeathType = type
-        val oldBest = best
-        val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, currentDifficulty.ordinal)
+        val oldBest = runInitialBest
+        val isNewHigh = score > oldBest
+        ScoreManager.updateHighScore(context, gameKey, score, currentDifficulty.ordinal)
         if (isNewHigh) {
             best = score
+            runInitialBest = score
             currentVictoryWord = celebrationManager.getRandomVictoryWord(context, "win_highscore")
         } else {
             currentVictoryWord = ""
         }
         celebrationManager.startOutcome(width.toFloat(), height.toFloat(), isWin = false, isNewHigh = isNewHigh, score = score, highScore = oldBest)
+        animHandler.removeCallbacks(animRunnable)
+        if (celebrationManager.isActive()) {
+            animHandler.post(animRunnable)
+        }
         SoundManager.playError()
         onGameOver?.invoke(score)
     }
@@ -1317,7 +1393,7 @@ class FlappyHeroView @JvmOverloads constructor(
         
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 5f
-        paint.color = Color.parseColor("#00E676") // Neon green
+        paint.color = COLOR_GUIDE_GREEN // Neon green
         paint.pathEffect = guideDashEffect
         
         guidePath.reset()
@@ -1326,14 +1402,14 @@ class FlappyHeroView @JvmOverloads constructor(
         
         when (p.type) {
             ObstacleType.STANDARD, ObstacleType.MOVING -> {
-                textHint = context.getString(R.string.flappy_hint_fly_through)
+                textHint = strHintFlyThrough
                 val targetY = p.gapY + p.gapH / 2f
                 textY = targetY - 45f
                 guidePath.moveTo(150f, birdY)
                 guidePath.quadTo((150f + p.x) / 2f, targetY, p.x + 50f, targetY)
             }
             ObstacleType.BAT -> {
-                textHint = context.getString(R.string.flappy_hint_avoid_bat)
+                textHint = strHintAvoidBat
                 val targetY = p.gapY
                 textY = targetY - 45f
                 guidePath.moveTo(150f, birdY)
@@ -1356,7 +1432,7 @@ class FlappyHeroView @JvmOverloads constructor(
                 guidePath.quadTo((150f + p.x) / 2f, h / 2f + guideOffset, p.x + 50f, h / 2f + guideOffset)
             }
             ObstacleType.FALLING_STALACTITE -> {
-                textHint = context.getString(R.string.flappy_hint_fly_under)
+                textHint = strHintFlyUnder
                 val targetY = h - 220f
                 textY = targetY - 45f
                 guidePath.moveTo(150f, birdY)
@@ -1382,7 +1458,7 @@ class FlappyHeroView @JvmOverloads constructor(
             it.reset()
             it.isAntiAlias = true
             it.style = Paint.Style.FILL
-            it.color = Color.parseColor("#00E676")
+            it.color = COLOR_GUIDE_GREEN
             it.textSize = 26f
             it.typeface = Typeface.DEFAULT_BOLD
             it.textAlign = Paint.Align.CENTER
@@ -1402,7 +1478,7 @@ class FlappyHeroView @JvmOverloads constructor(
         canvas.drawRoundRect(drawRectF, 8f, 8f, paint)
         
         // Draw text
-        paint.color = Color.parseColor("#00E676")
+        paint.color = COLOR_GUIDE_GREEN
         canvas.drawText(textHint, (150f + p.x) / 2f, textY, paint)
     }
 }

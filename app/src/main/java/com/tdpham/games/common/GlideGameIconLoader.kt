@@ -1,6 +1,8 @@
 package com.tdpham.games.common
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -25,6 +27,16 @@ object GlideGameIconLoader {
         .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
         .skipMemoryCache(false)
 
+    private fun isActivityDestroyed(ctx: Context): Boolean {
+        var current: Context? = ctx
+        while (current is ContextWrapper) {
+            if (current is Activity) return current.isFinishing || current.isDestroyed
+            current = current.baseContext
+        }
+        val act = current as? Activity
+        return act != null && (act.isFinishing || act.isDestroyed)
+    }
+
     fun loadButtonTopIcon(
         context: Context,
         button: Button,
@@ -32,8 +44,7 @@ object GlideGameIconLoader {
         targetWidthDp: Int = 96,
         targetHeightDp: Int = 96
     ) {
-        val activity = (button.context as? android.app.Activity) ?: (context as? android.app.Activity)
-        if (activity != null && (activity.isFinishing || activity.isDestroyed)) return
+        if (isActivityDestroyed(button.context) || isActivityDestroyed(context)) return
 
         val density = context.resources.displayMetrics.density
         val targetWidthPx = (targetWidthDp * density).toInt().coerceAtLeast(1)
@@ -45,11 +56,12 @@ object GlideGameIconLoader {
                 .apply(baseOptions)
                 .load(iconResId)
                 .override(targetWidthPx, targetHeightPx)
-                .into(object : CustomTarget<Bitmap>() {
+                .into(object : CustomTarget<Bitmap>(targetWidthPx, targetHeightPx) {
                     override fun onResourceReady(
                         resource: Bitmap,
                         transition: Transition<in Bitmap>?
                     ) {
+                        if (resource.isRecycled || isActivityDestroyed(button.context)) return
                         val drawable = BitmapDrawable(button.resources, resource)
                         button.setCompoundDrawablesWithIntrinsicBounds(null, drawable, null, null)
                     }
@@ -70,8 +82,7 @@ object GlideGameIconLoader {
         targetWidthDp: Int = 96,
         targetHeightDp: Int = 96
     ) {
-        val activity = (imageView.context as? android.app.Activity) ?: (context as? android.app.Activity)
-        if (activity != null && (activity.isFinishing || activity.isDestroyed)) return
+        if (isActivityDestroyed(imageView.context) || isActivityDestroyed(context)) return
 
         val density = context.resources.displayMetrics.density
         val targetWidthPx = (targetWidthDp * density).toInt().coerceAtLeast(1)

@@ -5,14 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.os.Handler
-import android.os.Looper
 import android.util.AttributeSet
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
-import androidx.core.graphics.toColorInt
 import androidx.core.graphics.withSave
 import com.tdpham.games.R
 import com.tdpham.games.common.CelebrationManager
@@ -53,9 +50,22 @@ class SnakeGameView @JvmOverloads constructor(
     private val PREFS_NAME = "snake_settings"
     private val KEY_DIFFICULTY = "difficulty_index"
 
+    private val monoBoldTypeface: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        typeface = monoBoldTypeface
     }
+
+    private val strScoreLabel by lazy { context.getString(R.string.score_label) + ": " }
+    private val strBestLabel by lazy { context.getString(R.string.best_label) }
+    private val strLevelLabel by lazy { context.getString(R.string.level_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strExitHint by lazy { context.getString(R.string.exit_hint) }
+    private val strResumeHint by lazy { context.getString(R.string.resume_hint) }
+    private val strSnakeTitle by lazy { context.getString(R.string.snake) }
+    private val strPaused by lazy { context.getString(R.string.paused) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strHitWall by lazy { context.getString(R.string.hit_wall_label) }
+    private val strBitSelf by lazy { context.getString(R.string.bit_self_label) }
 
     private val snake = mutableListOf<Point>()
     private var food: Point = Point(5, 5)
@@ -112,9 +122,28 @@ class SnakeGameView @JvmOverloads constructor(
             }
 
             animationFrame++
+            if (hintShowFrames > 0) hintShowFrames--
+            if (headScale > 1.01f) {
+                headScale *= 0.92f
+                if (headScale <= 1.01f) headScale = 1.0f
+            }
+            if (scorePopScale > 1.01f) {
+                scorePopScale *= 0.92f
+                if (scorePopScale <= 1.01f) scorePopScale = 1.0f
+            }
+            if (particles.isNotEmpty()) {
+                val iterator = particles.iterator()
+                while (iterator.hasNext()) {
+                    val p = iterator.next()
+                    p.x += p.vx
+                    p.y += (random.nextFloat() - 0.5f) * 0.08f
+                    p.speed *= 0.88f
+                    if (p.speed < 0.04f) iterator.remove()
+                }
+            }
             if (isGameOver) {
-                if (celebrationManager.isActive()) {
-                    celebrationManager.update()
+                if (celebrationManager.isActive() || particles.isNotEmpty()) {
+                    if (celebrationManager.isActive()) celebrationManager.update()
                 } else {
                     isRunning = false
                     invalidate()
@@ -137,7 +166,7 @@ class SnakeGameView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (windowVisibility == View.VISIBLE && (!isPaused || isGameOver)) {
+        if (windowVisibility == View.VISIBLE && (!isPaused || (isGameOver && celebrationManager.isActive()))) {
             isRunning = true
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             Choreographer.getInstance().postFrameCallback(frameCallback)
@@ -183,6 +212,14 @@ class SnakeGameView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
+        if (isGameOver) {
+            if (celebrationManager.isActive() && !isRunning && isAttachedToWindow && windowVisibility == View.VISIBLE) {
+                isRunning = true
+                Choreographer.getInstance().removeFrameCallback(frameCallback)
+                Choreographer.getInstance().postFrameCallback(frameCallback)
+            }
+            return
+        }
         isPaused = false
         lastLogicTickTime = System.currentTimeMillis()
         if (!isRunning && isAttachedToWindow && windowVisibility == View.VISIBLE) {
@@ -211,11 +248,12 @@ class SnakeGameView @JvmOverloads constructor(
         snake.add(Point(safeX, safeY))
         snake.add(Point((safeX - 1).coerceAtLeast(0), safeY))
         snake.add(Point((safeX - 2).coerceAtLeast(0), safeY))
+        if (snake.contains(food)) spawnFood()
         currentDirection = Direction.RIGHT
         inputQueue.clear()
-        isPaused = false
-        lastLogicTickTime = System.currentTimeMillis() + 350L
         celebrationManager.clear()
+        resume()
+        lastLogicTickTime = System.currentTimeMillis() + 350L
         SoundManager.playSuccess()
         invalidate()
         return true
@@ -224,6 +262,8 @@ class SnakeGameView @JvmOverloads constructor(
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
+        isRunning = false
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
         snake.clear()
         inputQueue.clear()
         celebrationManager.clear()
@@ -242,34 +282,33 @@ class SnakeGameView @JvmOverloads constructor(
         gameOverReason = ""
         isPaused = true // Start in ready state
         score = 0
+        headScale = 1.0f
+        scorePopScale = 1.0f
         highScore = ScoreManager.getHighScore(context, gameKey, currentDifficulty.ordinal)
 
         spawnFood()
         hintShowFrames = 90
         lastLogicTickTime = System.currentTimeMillis()
 
-        bgType = listOf(
-            GameEnvironment.BackgroundType.CHECKERBOARD,
-            GameEnvironment.BackgroundType.GRID,
-            GameEnvironment.BackgroundType.DOTS
-        ).random()
+        bgType = when (random.nextInt(3)) {
+            0 -> GameEnvironment.BackgroundType.CHECKERBOARD
+            1 -> GameEnvironment.BackgroundType.GRID
+            else -> GameEnvironment.BackgroundType.DOTS
+        }
         isNight = random.nextBoolean()
 
         SoundManager.playProfileSound(SoundManager.SoundProfile.RETRO_ARCADE, SoundManager.GameSoundEvent.START)
+        invalidate()
     }
 
     /**
      * Enqueues a new direction with instant validation to ensure zero input lag.
      */
     fun enqueueDirection(newDir: Direction) {
-        if (isGameOver) {
-            resetGame()
-            return
-        }
+        if (isGameOver) return
 
         if (isPaused) {
-            isPaused = false
-            lastLogicTickTime = System.currentTimeMillis()
+            resume()
         }
 
         // Determine what direction we are comparing against
@@ -313,7 +352,7 @@ class SnakeGameView @JvmOverloads constructor(
         if (nx !in 0 until gridSize || ny !in 0 until gridSize) {
             if (currentDifficulty.wallsLethal) {
                 isGameOver = true
-                gameOverReason = context.getString(R.string.hit_wall_label)
+                gameOverReason = strHitWall
                 handleGameOver()
                 return
             } else {
@@ -328,7 +367,7 @@ class SnakeGameView @JvmOverloads constructor(
         for (i in 0 until snake.size - 1) {
             if (snake[i] == newHead) {
                 isGameOver = true
-                gameOverReason = context.getString(R.string.bit_self_label)
+                gameOverReason = strBitSelf
                 handleGameOver()
                 return
             }
@@ -377,16 +416,40 @@ class SnakeGameView @JvmOverloads constructor(
     }
 
     private fun spawnFood() {
-        if (snake.size >= gridSize * gridSize) return
-        do {
-            food = Point(random.nextInt(gridSize), random.nextInt(gridSize))
-        } while (snake.contains(food))
+        val totalCells = gridSize * gridSize
+        if (snake.size >= totalCells) return
+        repeat(64) {
+            val candidate = Point(random.nextInt(gridSize), random.nextInt(gridSize))
+            if (!snake.contains(candidate)) {
+                food = candidate
+                return
+            }
+        }
+        val occupied = BooleanArray(totalCells)
+        for (pt in snake) {
+            if (pt.x in 0 until gridSize && pt.y in 0 until gridSize) {
+                occupied[pt.y * gridSize + pt.x] = true
+            }
+        }
+        val freeCount = totalCells - occupied.count { it }
+        if (freeCount <= 0) return
+        var target = random.nextInt(freeCount)
+        for (idx in 0 until totalCells) {
+            if (!occupied[idx]) {
+                if (target == 0) {
+                    food = Point(idx % gridSize, idx / gridSize)
+                    return
+                }
+                target--
+            }
+        }
     }
 
     private fun spawnBiteParticles(head: Point) {
         val cx = head.x.toFloat()
         val cy = head.y.toFloat()
         repeat(14) {
+            if (particles.size >= 60) return
             val angle = random.nextDouble() * 2.0 * Math.PI
             val speed = random.nextFloat() * 0.6f + 0.2f
             particles.add(
@@ -396,7 +459,7 @@ class SnakeGameView @JvmOverloads constructor(
                     speed,
                     cos(angle).toFloat() * speed,
                     random.nextFloat() * 5f + 3f,
-                    "#FFD700".toColorInt()
+                    COLOR_GOLD_PARTICLE
                 )
             )
         }
@@ -405,15 +468,24 @@ class SnakeGameView @JvmOverloads constructor(
     // --- Low-Latency TV Controller Key Handling ---
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (isGameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
+                resume()
                 return true
             }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+            ) {
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
@@ -433,16 +505,16 @@ class SnakeGameView @JvmOverloads constructor(
                 enqueueDirection(Direction.RIGHT)
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                togglePause()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress) togglePause()
                 return true
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                toggleSound()
+                if (isInitialPress) toggleSound()
                 return true
             }
         }
@@ -452,9 +524,11 @@ class SnakeGameView @JvmOverloads constructor(
     fun togglePause() {
         if (isGameOver) {
             resetGame()
+            resume()
+        } else if (isPaused) {
+            resume()
         } else {
-            isPaused = !isPaused
-            if (!isPaused) resume()
+            pause()
         }
         invalidate()
     }
@@ -507,8 +581,6 @@ class SnakeGameView @JvmOverloads constructor(
         val needsInvalidate = screenShake.apply(canvas)
         super.onDraw(canvas)
 
-        if (hintShowFrames > 0) hintShowFrames--
-
         // TV Safe Area Margins
         cellSize = width.coerceAtMost(height).toFloat() / (gridSize + 7.5f)
         val offsetX = (width - cellSize * gridSize) / 2f
@@ -519,9 +591,8 @@ class SnakeGameView @JvmOverloads constructor(
 
         // 2. Bite Particles
         paint.style = Paint.Style.FILL
-        val iterator = particles.iterator()
-        while (iterator.hasNext()) {
-            val p = iterator.next()
+        for (i in particles.indices) {
+            val p = particles[i]
             paint.color = p.color
             paint.alpha = (p.speed * 450).toInt().coerceIn(0, 255)
             canvas.drawCircle(
@@ -530,24 +601,33 @@ class SnakeGameView @JvmOverloads constructor(
                 p.size,
                 paint
             )
-            p.x += p.vx
-            p.y += (random.nextFloat() - 0.5f) * 0.08f
-            p.speed *= 0.88f
-            if (p.speed < 0.04f) iterator.remove()
         }
         paint.alpha = 255
 
         if (needsInvalidate) invalidate()
 
-        // 3. Grid Border
-        paint.color = Color.parseColor("#33FFFFFF")
+        // 3. Grid Border (subtle neon arcade frame)
+        paint.color = COLOR_GRID_GLOW
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 4f
-        canvas.drawRect(
-            offsetX - 2,
-            offsetY - 2,
-            offsetX + cellSize * gridSize + 2,
-            offsetY + cellSize * gridSize + 2,
+        paint.strokeWidth = 8f
+        canvas.drawRoundRect(
+            offsetX - 4f,
+            offsetY - 4f,
+            offsetX + cellSize * gridSize + 4f,
+            offsetY + cellSize * gridSize + 4f,
+            10f,
+            10f,
+            paint
+        )
+        paint.color = COLOR_GRID_BORDER
+        paint.strokeWidth = 3f
+        canvas.drawRoundRect(
+            offsetX - 2f,
+            offsetY - 2f,
+            offsetX + cellSize * gridSize + 2f,
+            offsetY + cellSize * gridSize + 2f,
+            8f,
+            8f,
             paint
         )
         paint.style = Paint.Style.FILL
@@ -557,8 +637,8 @@ class SnakeGameView @JvmOverloads constructor(
             val pt = snake[i]
             paint.color = when {
                 i == 0 && isGameOver -> Color.RED
-                i == 0 -> Color.parseColor("#4CAF50")
-                else -> Color.parseColor("#81C784")
+                i == 0 -> COLOR_SNAKE_HEAD
+                else -> COLOR_SNAKE_BODY
             }
 
             val rLeft = offsetX + pt.x * cellSize + 1f
@@ -575,7 +655,6 @@ class SnakeGameView @JvmOverloads constructor(
                     canvas.drawRoundRect(rLeft, rTop, rRight, rBottom, radius, radius, paint)
                     drawSnakeEyes(canvas, rLeft, rTop, rRight, rBottom)
                 }
-                headScale *= 0.92f
             } else {
                 val radius = if (i == 0) cellSize / 2f else 7f
                 canvas.drawRoundRect(rLeft, rTop, rRight, rBottom, radius, radius, paint)
@@ -585,28 +664,27 @@ class SnakeGameView @JvmOverloads constructor(
             }
         }
 
-        // 5. Pulsing Food
-        paint.color = GamePalette.WARNING
+        // 5. Pulsing Food with subtle radial glow
         val foodCx = offsetX + food.x * cellSize + cellSize / 2f
         val foodCy = offsetY + food.y * cellSize + cellSize / 2f
         val pulse = (sin(animationFrame * 0.35) * 2.2f).toFloat()
         val foodR = (cellSize / 2f - 2f) + pulse
 
+        paint.color = GamePalette.WARNING
+        paint.alpha = 55
+        canvas.drawCircle(foodCx, foodCy, foodR * 1.55f, paint)
+        paint.alpha = 255
         canvas.drawCircle(foodCx, foodCy, foodR, paint)
         paint.color = Color.WHITE
         canvas.drawCircle(foodCx - cellSize / 5f, foodCy - cellSize / 5f, cellSize / 7f, paint)
 
         // 6. Overlays
         if (isGameOver) {
-            val restartHint = context.getString(R.string.restart_hint)
-            val exitHint = context.getString(R.string.exit_hint)
             celebrationManager.draw(canvas)
-            drawOverlay(canvas, gameOverReason, "$restartHint\n$exitHint")
+            drawOverlay(canvas, gameOverReason, "$strRestartHint\n$strExitHint")
         } else if (isPaused) {
-            val resumeHint = context.getString(R.string.resume_hint)
-            val exitHint = context.getString(R.string.exit_hint)
-            val title = if (score == 0) context.getString(R.string.snake) else context.getString(R.string.paused)
-            drawOverlay(canvas, title, "$resumeHint\n$exitHint")
+            val title = if (score == 0) strSnakeTitle else strPaused
+            drawOverlay(canvas, title, "$strResumeHint\n$strExitHint")
         }
 
         // 7. Header Stats
@@ -645,18 +723,17 @@ class SnakeGameView @JvmOverloads constructor(
         val labelSize = cellSize * 1.05f
         paint.reset()
         paint.isAntiAlias = true
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        paint.typeface = monoBoldTypeface
         paint.textSize = labelSize
         paint.textAlign = Paint.Align.LEFT
         paint.color = GamePalette.TEXT_SECONDARY
         paint.style = Paint.Style.FILL
 
-        val scoreLabel = context.getString(R.string.score_label) + ": "
         val labelX = offsetX
         val labelY = offsetY - cellSize * 1.15f
-        canvas.drawText(scoreLabel, labelX, labelY, paint)
+        canvas.drawText(strScoreLabel, labelX, labelY, paint)
 
-        val scoreWidth = paint.measureText(scoreLabel)
+        val scoreWidth = paint.measureText(strScoreLabel)
         val scoreStr = score.toString()
         val scoreNumX = labelX + scoreWidth
 
@@ -668,11 +745,9 @@ class SnakeGameView @JvmOverloads constructor(
                 paint.color = GamePalette.SCORE
                 canvas.drawText(scoreStr, scoreNumX, labelY, paint)
             }
-            scorePopScale *= 0.92f
         } else {
             paint.color = GamePalette.SCORE
             canvas.drawText(scoreStr, scoreNumX, labelY, paint)
-            scorePopScale = 1.0f
         }
 
         // Best Score Right
@@ -680,21 +755,22 @@ class SnakeGameView @JvmOverloads constructor(
         paint.textAlign = Paint.Align.RIGHT
         paint.color = GamePalette.TEXT_SECONDARY
         val bestX = offsetX + gridSize * cellSize
-        canvas.drawText("${context.getString(R.string.best_label)}: $highScore", bestX, labelY, paint)
+        canvas.drawText("$strBestLabel: $highScore", bestX, labelY, paint)
 
         // Difficulty Center
         paint.textSize = labelSize * 0.72f
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.LTGRAY
-        canvas.drawText("${context.getString(R.string.level_label)} ${currentDifficulty.ordinal + 1}", width / 2f, labelY, paint)
+        canvas.drawText("$strLevelLabel ${currentDifficulty.ordinal + 1}", width / 2f, labelY, paint)
 
-        // Hint
+        // Hint cleanly centered below the playfield so it never overlaps the top border
         if (hintShowFrames > 0) {
-            paint.textAlign = Paint.Align.LEFT
-            paint.textSize = labelSize * 0.62f
+            paint.textAlign = Paint.Align.CENTER
+            paint.textSize = labelSize * 0.58f
             paint.color = Color.WHITE
-            paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), offsetX, labelY + cellSize * 1.5f, paint)
+            paint.alpha = (hintShowFrames * 3).coerceAtMost(210)
+            val footerY = (offsetY + gridSize * cellSize + cellSize * 1.25f).coerceAtMost(height - 18f)
+            canvas.drawText(strMenuOptions, width / 2f, footerY, paint)
             paint.alpha = 255
         }
     }
@@ -704,7 +780,7 @@ class SnakeGameView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
 
         paint.textAlign = Paint.Align.CENTER
-        paint.color = Color.parseColor("#333333")
+        paint.color = COLOR_OVERLAY_SHADOW
         paint.textSize = width / 12f
         canvas.drawText(title, width / 2f + 5, height / 2f - 15, paint)
 
@@ -722,4 +798,13 @@ class SnakeGameView @JvmOverloads constructor(
     }
 
     data class Point(val x: Int, val y: Int)
+
+    companion object {
+        private val COLOR_GRID_BORDER = Color.parseColor("#6600E5FF")
+        private val COLOR_GRID_GLOW = Color.parseColor("#2200E5FF")
+        private val COLOR_SNAKE_HEAD = Color.parseColor("#4CAF50")
+        private val COLOR_SNAKE_BODY = Color.parseColor("#81C784")
+        private val COLOR_OVERLAY_SHADOW = Color.parseColor("#333333")
+        private val COLOR_GOLD_PARTICLE = Color.parseColor("#FFD700")
+    }
 }

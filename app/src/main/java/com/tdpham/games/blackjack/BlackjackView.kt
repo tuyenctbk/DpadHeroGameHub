@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -20,7 +19,6 @@ import com.tdpham.games.common.ScoreManager
 import com.tdpham.games.common.SoundManager
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.random.Random
 
 class BlackjackView @JvmOverloads constructor(
     context: Context,
@@ -52,9 +50,17 @@ class BlackjackView @JvmOverloads constructor(
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val reusableRect = RectF()
+    private val shadowRect = RectF()
     private val deck = mutableListOf<Card>()
     private val playerHand = mutableListOf<Card>()
     private val dealerHand = mutableListOf<Card>()
+
+    private val strTableTitle by lazy { context.getString(R.string.blackjack_table_title) }
+    private val strTableRules by lazy { context.getString(R.string.blackjack_table_rules) }
+    private val strDealer by lazy { context.getString(R.string.blackjack_dealer) }
+    private val strNextRound by lazy { context.getString(R.string.blackjack_next_round) }
+    private val strPressEnterNext by lazy { context.getString(R.string.press_enter_next_round) }
 
     private var currentBet = 50
     private var chipBalance = 500
@@ -73,6 +79,7 @@ class BlackjackView @JvmOverloads constructor(
 
     // Settings
     private var deckCount = 6
+    private var lastBuiltDeckCount = -1
     private var standSoft17 = true
     private var tableTheme = 0
 
@@ -84,9 +91,14 @@ class BlackjackView @JvmOverloads constructor(
 
     private val loopRunnable = object : Runnable {
         override fun run() {
-            if (isEndCelebration) celebrationManager.update()
-            invalidate()
-            gameHandler.postDelayed(this, 30)
+            if (isEndCelebration && celebrationManager.isActive()) {
+                celebrationManager.update()
+                invalidate()
+                gameHandler.postDelayed(this, 33)
+            } else {
+                isEndCelebration = false
+                invalidate()
+            }
         }
     }
 
@@ -96,7 +108,6 @@ class BlackjackView @JvmOverloads constructor(
         loadSettings()
         syncCoins()
         resetGame()
-        gameHandler.post(loopRunnable)
     }
 
     private fun loadSettings() {
@@ -129,15 +140,17 @@ class BlackjackView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        gameHandler.removeCallbacks(loopRunnable)
-        gameHandler.removeCallbacks(dealerStepRunnable)
+        gameHandler.removeCallbacksAndMessages(null)
         celebrationManager.clear()
     }
 
     override fun startGame() {
         requestFocus()
-        gameHandler.removeCallbacks(loopRunnable)
-        gameHandler.post(loopRunnable)
+        if (isEndCelebration && celebrationManager.isActive()) {
+            gameHandler.removeCallbacks(loopRunnable)
+            gameHandler.post(loopRunnable)
+        }
+        invalidate()
     }
 
     override fun pause() {
@@ -149,20 +162,27 @@ class BlackjackView @JvmOverloads constructor(
         requestFocus()
         loadSettings()
         syncCoins()
-        gameHandler.removeCallbacks(loopRunnable)
-        gameHandler.post(loopRunnable)
+        if (isEndCelebration && celebrationManager.isActive()) {
+            gameHandler.removeCallbacks(loopRunnable)
+            gameHandler.post(loopRunnable)
+        }
         if (gameState == GameState.DEALER_TURN) {
             gameHandler.removeCallbacks(dealerStepRunnable)
             gameHandler.postDelayed(dealerStepRunnable, 500)
         }
+        invalidate()
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
+        gameHandler.removeCallbacks(dealerStepRunnable)
+        gameHandler.removeCallbacks(loopRunnable)
         loadSettings()
         syncCoins()
-        buildShoe()
+        if (deck.size < 15 || lastBuiltDeckCount != deckCount) {
+            buildShoe()
+        }
         playerHand.clear()
         dealerHand.clear()
         gameState = GameState.BETTING
@@ -171,14 +191,17 @@ class BlackjackView @JvmOverloads constructor(
         statusMessage = "PLACE YOUR BET TO DEAL"
         subStatus = "Use D-Pad to select chips, press DEAL"
         isEndCelebration = false
+        celebrationManager.clear()
         invalidate()
     }
 
     private fun buildShoe() {
         deck.clear()
-        for (d in 0 until deckCount) {
-            for (s in Suit.values()) {
-                for (r in Rank.values()) {
+        lastBuiltDeckCount = deckCount
+        val safeDecks = deckCount.coerceIn(1, 8)
+        for (d in 0 until safeDecks) {
+            for (s in Suit.entries) {
+                for (r in Rank.entries) {
                     deck.add(Card(s, r))
                 }
             }
@@ -225,6 +248,10 @@ class BlackjackView @JvmOverloads constructor(
             } else {
                 sum += c.rank.value
             }
+        }
+        while (sum > 21 && aces > 0) {
+            sum -= 10
+            aces--
         }
         return sum == 17 && aces > 0
     }
@@ -286,6 +313,7 @@ class BlackjackView @JvmOverloads constructor(
         HapticManager.vibrateClick(context)
 
         val total = calculateHandValue(playerHand)
+        if (actionFocusIndex > 1) actionFocusIndex = 0
         if (total > 21) {
             // Bust
             dealerHand[1].isFaceUp = true
@@ -332,6 +360,7 @@ class BlackjackView @JvmOverloads constructor(
         HapticManager.vibrateClick(context)
 
         val total = calculateHandValue(playerHand)
+        if (actionFocusIndex > 1) actionFocusIndex = 0
         if (total > 21) {
             dealerHand[1].isFaceUp = true
             endRound("BUST ON DOUBLE! (${total}) 💥", 0, isBust = true)
@@ -398,6 +427,8 @@ class BlackjackView @JvmOverloads constructor(
                 val w = width.toFloat()
                 val h = height.toFloat()
                 celebrationManager.startOutcome(w, h, isWin = true, isNewHigh = chipBalance > highestBalance, score = chipBalance, highScore = highestBalance)
+                gameHandler.removeCallbacks(loopRunnable)
+                gameHandler.post(loopRunnable)
             }
         } else if (isPush) {
             SoundManager.playClick()
@@ -413,16 +444,17 @@ class BlackjackView @JvmOverloads constructor(
             ScoreManager.updateHighScore(context, gameKey, highestBalance)
         }
 
-        subStatus = context.getString(R.string.press_enter_next_round)
+        subStatus = strPressEnterNext
         onGameOver?.invoke(chipBalance)
         invalidate()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         when (gameState) {
             GameState.BETTING -> {
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> {
                         if (betFocusIndex > 0) {
                             betFocusIndex--
                             SoundManager.playClick()
@@ -431,7 +463,7 @@ class BlackjackView @JvmOverloads constructor(
                         }
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
                         if (betFocusIndex < 5) {
                             betFocusIndex++
                             SoundManager.playClick()
@@ -440,25 +472,25 @@ class BlackjackView @JvmOverloads constructor(
                         }
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W -> {
                         // Rapid bet increase
                         adjustBet(50)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> {
                         // Rapid bet decrease
                         adjustBet(-50)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                        triggerBetAction()
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                        if (isInitialPress) triggerBetAction()
                         return true
                     }
                 }
             }
             GameState.PLAYER_TURN -> {
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> {
                         if (actionFocusIndex > 0) {
                             actionFocusIndex--
                             SoundManager.playClick()
@@ -467,7 +499,7 @@ class BlackjackView @JvmOverloads constructor(
                         }
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
                         val maxAction = if (playerHand.size == 2 && chipBalance >= currentBet) 2 else 1
                         if (actionFocusIndex < maxAction) {
                             actionFocusIndex++
@@ -477,18 +509,20 @@ class BlackjackView @JvmOverloads constructor(
                         }
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                        when (actionFocusIndex) {
-                            0 -> hitPlayer()
-                            1 -> standPlayer()
-                            2 -> doubleDownPlayer()
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                        if (isInitialPress) {
+                            when (actionFocusIndex) {
+                                0 -> hitPlayer()
+                                1 -> standPlayer()
+                                2 -> doubleDownPlayer()
+                            }
                         }
                         return true
                     }
                 }
             }
             GameState.ROUND_OVER -> {
-                if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+                if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
                     resetGame()
                     return true
                 }
@@ -496,6 +530,70 @@ class BlackjackView @JvmOverloads constructor(
             else -> {}
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.action == MotionEvent.ACTION_DOWN) {
+            performClick()
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return true
+            val bottomY = h * 0.855f
+            val btnH = (h * 0.072f).coerceIn(52f, 76f)
+            when (gameState) {
+                GameState.ROUND_OVER -> {
+                    resetGame()
+                    return true
+                }
+                GameState.BETTING -> {
+                    val btnW = w * 0.135f
+                    val spacing = w * 0.015f
+                    val totalW = 6 * btnW + 5 * spacing
+                    val startX = (w - totalW) / 2f
+                    if (event.y in (bottomY - 12f)..(bottomY + btnH + 12f)) {
+                        for (i in 0 until 6) {
+                            val bx = startX + i * (btnW + spacing)
+                            if (event.x in bx..(bx + btnW)) {
+                                betFocusIndex = i
+                                triggerBetAction()
+                                invalidate()
+                                return true
+                            }
+                        }
+                    }
+                }
+                GameState.PLAYER_TURN -> {
+                    val canDouble = (playerHand.size == 2 && chipBalance >= currentBet)
+                    val count = if (canDouble) 3 else 2
+                    val btnW = w * 0.23f
+                    val spacing = w * 0.035f
+                    val totalW = count * btnW + (count - 1) * spacing
+                    val startX = (w - totalW) / 2f
+                    if (event.y in (bottomY - 12f)..(bottomY + btnH + 12f)) {
+                        for (i in 0 until count) {
+                            val bx = startX + i * (btnW + spacing)
+                            if (event.x in bx..(bx + btnW)) {
+                                actionFocusIndex = i
+                                when (i) {
+                                    0 -> hitPlayer()
+                                    1 -> standPlayer()
+                                    2 -> doubleDownPlayer()
+                                }
+                                return true
+                            }
+                        }
+                    }
+                }
+                else -> {}
+            }
+            return true
+        }
+        return super.onTouchEvent(event)
     }
 
     private fun adjustBet(delta: Int) {
@@ -531,22 +629,27 @@ class BlackjackView @JvmOverloads constructor(
         if (w <= 0 || h <= 0) return
 
         // 1. Casino Felt Background
-        val (feltColor, feltDark) = when (tableTheme) {
-            1 -> Pair(Color.parseColor("#0D254C"), Color.parseColor("#06132A")) // Sapphire
-            2 -> Pair(Color.parseColor("#4A0E17"), Color.parseColor("#26050A")) // Crimson
-            3 -> Pair(Color.parseColor("#2B210B"), Color.parseColor("#140F04")) // Gold/Black
-            else -> Pair(Color.parseColor("#0E472A"), Color.parseColor("#062415")) // Emerald
+        val feltColor = when (tableTheme) {
+            1 -> COLOR_FELT_SAPPHIRE
+            2 -> COLOR_FELT_CRIMSON
+            3 -> COLOR_FELT_GOLD
+            else -> COLOR_FELT_EMERALD
         }
 
+        paint.style = Paint.Style.FILL
         paint.color = feltColor
         canvas.drawRect(0f, 0f, w, h, paint)
 
-        // Oval Table Border Ring
-        paint.color = Color.parseColor("#FFD700")
+        // Casino Table Felt Frame (cleanly inset below top HUD and above bottom buttons)
+        paint.color = COLOR_GOLD
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 6f
-        val tableRect = RectF(w * 0.04f, h * 0.08f, w * 0.96f, h * 0.88f)
-        canvas.drawRoundRect(tableRect, 40f, 40f, paint)
+        paint.strokeWidth = 5f
+        reusableRect.set(w * 0.035f, h * 0.13f, w * 0.965f, h * 0.815f)
+        canvas.drawRoundRect(reusableRect, 36f, 36f, paint)
+        paint.color = Color.argb(65, 255, 215, 0)
+        paint.strokeWidth = 2f
+        reusableRect.set(w * 0.043f, h * 0.142f, w * 0.957f, h * 0.803f)
+        canvas.drawRoundRect(reusableRect, 28f, 28f, paint)
 
         paint.style = Paint.Style.FILL
 
@@ -572,68 +675,71 @@ class BlackjackView @JvmOverloads constructor(
     }
 
     private fun drawCasinoHeader(canvas: Canvas, w: Float, h: Float) {
-        val hudTop = max(50f, h * 0.06f)
-        val hudSub = hudTop + 24f
-        val leftX = max(40f, w * 0.05f)
-        val rightX = min(w - 40f, w * 0.95f)
+        val scale = (h / 720f).coerceIn(0.85f, 1.65f)
+        val hudTop = max(46f, h * 0.052f)
+        val hudSub = hudTop + 26f * scale
+        val leftX = max(44f, w * 0.045f)
+        val rightX = min(w - 44f, w * 0.955f)
 
         paint.textAlign = Paint.Align.LEFT
-        paint.textSize = 20f
+        paint.textSize = 21f * scale
         paint.isFakeBoldText = true
 
         // Balance & Chips
-        paint.color = Color.parseColor("#FFD700")
+        paint.color = COLOR_GOLD
         canvas.drawText(context.getString(R.string.blackjack_chips_format, chipBalance), leftX, hudTop, paint)
 
-        paint.textSize = 15f
-        paint.color = Color.parseColor("#00E5FF")
+        paint.textSize = 15f * scale
+        paint.color = COLOR_CYAN
         canvas.drawText(context.getString(R.string.blackjack_streak_format, winStreak), leftX, hudSub, paint)
 
         // Title Center
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 22f
+        paint.textSize = 23f * scale
         paint.color = Color.WHITE
-        canvas.drawText(context.getString(R.string.blackjack_table_title), w * 0.5f, hudTop, paint)
+        canvas.drawText(strTableTitle, w * 0.5f, hudTop, paint)
 
-        paint.textSize = 14f
-        paint.color = Color.parseColor("#B0BEC5")
-        canvas.drawText(context.getString(R.string.blackjack_table_rules), w * 0.5f, hudSub, paint)
+        paint.textSize = 14f * scale
+        paint.color = COLOR_RULE_SUB
+        canvas.drawText(strTableRules, w * 0.5f, hudSub, paint)
 
         // High Score Right
         paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 18f
-        paint.color = Color.parseColor("#FFD700")
+        paint.textSize = 20f * scale
+        paint.color = COLOR_GOLD
         canvas.drawText(context.getString(R.string.blackjack_best_format, highestBalance), rightX, hudTop, paint)
 
-        paint.textSize = 14f
+        paint.textSize = 14f * scale
         paint.color = Color.WHITE
         canvas.drawText(context.getString(R.string.blackjack_shoe_format, deck.size), rightX, hudSub, paint)
     }
 
     private fun drawDealerArea(canvas: Canvas, w: Float, h: Float) {
-        val areaY = max(h * 0.16f, 100f)
+        val scale = (h / 720f).coerceIn(0.85f, 1.65f)
+        val areaY = h * 0.185f
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 18f
+        paint.textSize = 19f * scale
         paint.color = Color.WHITE
         paint.isFakeBoldText = true
 
         val dealerTotal = calculateHandValue(dealerHand)
         val dealerLabel = if (dealerHand.any { !it.isFaceUp }) {
-            context.getString(R.string.blackjack_dealer)
+            strDealer
         } else {
             context.getString(R.string.blackjack_dealer_total, dealerTotal)
         }
         canvas.drawText(dealerLabel, w * 0.5f, areaY, paint)
 
         // Draw Dealer Cards
-        drawCardRow(canvas, dealerHand, w * 0.5f, areaY + 16f, w, h)
+        drawCardRow(canvas, dealerHand, w * 0.5f, areaY + 14f * scale, w, h)
     }
 
     private fun drawPlayerArea(canvas: Canvas, w: Float, h: Float) {
-        val areaY = h * 0.44f
+        val scale = (h / 720f).coerceIn(0.85f, 1.65f)
+        val areaY = h * 0.455f
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 18f
-        paint.color = Color.parseColor("#00E5FF")
+        paint.textSize = 19f * scale
+        paint.color = COLOR_CYAN
         paint.isFakeBoldText = true
 
         val playerTotal = calculateHandValue(playerHand)
@@ -641,14 +747,14 @@ class BlackjackView @JvmOverloads constructor(
         canvas.drawText(playerLabel, w * 0.5f, areaY, paint)
 
         // Draw Player Cards
-        drawCardRow(canvas, playerHand, w * 0.5f, areaY + 16f, w, h)
+        drawCardRow(canvas, playerHand, w * 0.5f, areaY + 14f * scale, w, h)
     }
 
     private fun drawCardRow(canvas: Canvas, hand: List<Card>, centerX: Float, topY: Float, w: Float, h: Float) {
         if (hand.isEmpty()) return
-        val cardW = min(w * 0.10f, 90f)
-        val cardH = cardW * 1.45f
-        val spacing = cardW * 0.38f
+        val cardW = min(w * 0.088f, h * 0.142f).coerceIn(92f, 154f)
+        val cardH = cardW * 1.40f
+        val spacing = cardW * 0.46f
         val totalRowW = cardW + (hand.size - 1) * spacing
         var startX = centerX - totalRowW / 2f
 
@@ -659,40 +765,42 @@ class BlackjackView @JvmOverloads constructor(
     }
 
     private fun drawSingleCard(canvas: Canvas, card: Card, x: Float, y: Float, cardW: Float, cardH: Float) {
-        val cardRect = RectF(x, y, x + cardW, y + cardH)
+        reusableRect.set(x, y, x + cardW, y + cardH)
 
         // Card Drop Shadow
-        paint.color = Color.parseColor("#55000000")
-        canvas.drawRoundRect(RectF(x + 4f, y + 4f, x + cardW + 4f, y + cardH + 4f), 10f, 10f, paint)
+        paint.color = COLOR_CARD_SHADOW
+        shadowRect.set(x + 4f, y + 4f, x + cardW + 4f, y + cardH + 4f)
+        canvas.drawRoundRect(shadowRect, 10f, 10f, paint)
 
         if (!card.isFaceUp) {
             // Face-down card back
-            paint.color = Color.parseColor("#B71C1C") // Crimson card back
-            canvas.drawRoundRect(cardRect, 10f, 10f, paint)
+            paint.color = COLOR_CARD_BACK
+            canvas.drawRoundRect(reusableRect, 10f, 10f, paint)
 
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 3f
             paint.color = Color.WHITE
-            canvas.drawRoundRect(RectF(x + 5f, y + 5f, x + cardW - 5f, y + cardH - 5f), 6f, 6f, paint)
+            shadowRect.set(x + 5f, y + 5f, x + cardW - 5f, y + cardH - 5f)
+            canvas.drawRoundRect(shadowRect, 6f, 6f, paint)
             paint.style = Paint.Style.FILL
 
             // Diamond pattern center
-            paint.color = Color.parseColor("#D32F2F")
+            paint.color = COLOR_CARD_BACK_ACCENT
             canvas.drawCircle(x + cardW / 2f, y + cardH / 2f, cardW * 0.22f, paint)
             return
         }
 
         // Face-up card
         paint.color = Color.WHITE
-        canvas.drawRoundRect(cardRect, 10f, 10f, paint)
+        canvas.drawRoundRect(reusableRect, 10f, 10f, paint)
 
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1.5f
-        paint.color = Color.parseColor("#CFD8DC")
-        canvas.drawRoundRect(cardRect, 10f, 10f, paint)
+        paint.color = COLOR_CARD_BORDER
+        canvas.drawRoundRect(reusableRect, 10f, 10f, paint)
         paint.style = Paint.Style.FILL
 
-        val suitColor = if (card.isRed) Color.parseColor("#D50000") else Color.parseColor("#212121")
+        val suitColor = if (card.isRed) COLOR_SUIT_RED else COLOR_SUIT_BLACK
         val suitSymbol = when (card.suit) {
             Suit.SPADES -> "♠"
             Suit.HEARTS -> "♥"
@@ -717,118 +825,149 @@ class BlackjackView @JvmOverloads constructor(
     }
 
     private fun drawCenterStatus(canvas: Canvas, w: Float, h: Float) {
-        val bannerY = h * 0.72f
+        val scale = (h / 720f).coerceIn(0.85f, 1.65f)
+        val bannerY = h * 0.74f
         paint.textAlign = Paint.Align.CENTER
         paint.isFakeBoldText = true
 
-        paint.textSize = 22f
+        paint.textSize = 23f * scale
         paint.color = when {
-            statusMessage.contains("WIN") || statusMessage.contains("BLACKJACK") -> Color.parseColor("#00E676")
-            statusMessage.contains("BUST") || statusMessage.contains("DEALER WINS") -> Color.parseColor("#FF5252")
-            statusMessage.contains("PUSH") -> Color.parseColor("#FFD700")
+            statusMessage.contains("WIN") || statusMessage.contains("BLACKJACK") -> COLOR_WIN_GREEN
+            statusMessage.contains("BUST") || statusMessage.contains("DEALER WINS") -> COLOR_LOSS_RED
+            statusMessage.contains("PUSH") -> COLOR_GOLD
             else -> Color.WHITE
         }
         canvas.drawText(statusMessage, w * 0.5f, bannerY, paint)
 
         if (subStatus.isNotEmpty()) {
-            paint.textSize = 15f
-            paint.color = Color.parseColor("#E0E0E0")
-            canvas.drawText(subStatus, w * 0.5f, bannerY + 26f, paint)
+            paint.textSize = 16f * scale
+            paint.color = COLOR_SUB_TEXT
+            canvas.drawText(subStatus, w * 0.5f, bannerY + 26f * scale, paint)
         }
     }
 
     private fun drawBottomActionControls(canvas: Canvas, w: Float, h: Float) {
-        val bottomY = h * 0.84f
+        val scale = (h / 720f).coerceIn(0.85f, 1.65f)
+        val bottomY = h * 0.855f
+        val btnH = (h * 0.072f).coerceIn(52f, 76f)
 
         if (gameState == GameState.BETTING) {
-            val buttons = listOf("+$10", "+$25", "+$100", "+$500", "CLEAR", "DEAL ($$currentBet)")
-            val btnW = w * 0.13f
-            val btnH = 46f
-            val spacing = w * 0.016f
-            val totalW = buttons.size * btnW + (buttons.size - 1) * spacing
+            val btnW = w * 0.135f
+            val spacing = w * 0.015f
+            val totalW = 6 * btnW + 5 * spacing
             var startX = (w - totalW) / 2f
 
-            for (i in buttons.indices) {
+            for (i in 0 until 6) {
                 val isFocused = (i == betFocusIndex)
-                val rect = RectF(startX, bottomY, startX + btnW, bottomY + btnH)
+                reusableRect.set(startX, bottomY, startX + btnW, bottomY + btnH)
 
-                // Background
                 paint.color = when {
-                    i == 5 -> Color.parseColor("#00C853") // Green DEAL button
-                    i == 4 -> Color.parseColor("#D32F2F") // Red CLEAR
-                    else -> Color.parseColor("#1E293B")
+                    i == 5 -> COLOR_BTN_DEAL
+                    i == 4 -> COLOR_BTN_CLEAR
+                    else -> COLOR_BTN_CHIP
                 }
-                canvas.drawRoundRect(rect, 14f, 14f, paint)
+                canvas.drawRoundRect(reusableRect, 16f, 16f, paint)
 
                 if (isFocused) {
                     paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = 4f
-                    paint.color = Color.parseColor("#FFD700")
-                    canvas.drawRoundRect(rect, 14f, 14f, paint)
+                    paint.strokeWidth = 5f
+                    paint.color = COLOR_GOLD
+                    canvas.drawRoundRect(reusableRect, 16f, 16f, paint)
                     paint.style = Paint.Style.FILL
                 }
 
-                // Text
+                val label = if (i < BET_CHIP_LABELS.size) BET_CHIP_LABELS[i] else "DEAL ($$currentBet)"
                 paint.textAlign = Paint.Align.CENTER
-                paint.textSize = if (i == 5) 15f else 14f
+                paint.textSize = (if (i == 5) 17f else 16f) * scale
                 paint.color = Color.WHITE
                 paint.isFakeBoldText = true
-                canvas.drawText(buttons[i], startX + btnW / 2f, bottomY + 28f, paint)
+                val fm = paint.fontMetrics
+                val textY = bottomY + btnH / 2f - (fm.ascent + fm.descent) / 2f
+                canvas.drawText(label, startX + btnW / 2f, textY, paint)
 
                 startX += btnW + spacing
             }
         } else if (gameState == GameState.PLAYER_TURN) {
             val canDouble = (playerHand.size == 2 && chipBalance >= currentBet)
-            val buttons = if (canDouble) listOf("HIT 🃏", "STAND ✋", "DOUBLE 2X 💰") else listOf("HIT 🃏", "STAND ✋")
+            val count = if (canDouble) 3 else 2
 
-            val btnW = w * 0.22f
-            val btnH = 50f
-            val spacing = w * 0.04f
-            val totalW = buttons.size * btnW + (buttons.size - 1) * spacing
+            val btnW = w * 0.23f
+            val spacing = w * 0.035f
+            val totalW = count * btnW + (count - 1) * spacing
             var startX = (w - totalW) / 2f
 
-            for (i in buttons.indices) {
+            for (i in 0 until count) {
                 val isFocused = (i == actionFocusIndex)
-                val rect = RectF(startX, bottomY, startX + btnW, bottomY + btnH)
+                reusableRect.set(startX, bottomY, startX + btnW, bottomY + btnH)
 
                 paint.color = when (i) {
-                    0 -> Color.parseColor("#0288D1") // HIT Blue
-                    1 -> Color.parseColor("#E65100") // STAND Orange
-                    else -> Color.parseColor("#7B1FA2") // DOUBLE Purple
+                    0 -> COLOR_BTN_HIT
+                    1 -> COLOR_BTN_STAND
+                    else -> COLOR_BTN_DOUBLE
                 }
-                canvas.drawRoundRect(rect, 16f, 16f, paint)
+                canvas.drawRoundRect(reusableRect, 18f, 18f, paint)
 
                 if (isFocused) {
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = 5f
-                    paint.color = Color.parseColor("#FFD700")
-                    canvas.drawRoundRect(rect, 16f, 16f, paint)
+                    paint.color = COLOR_GOLD
+                    canvas.drawRoundRect(reusableRect, 18f, 18f, paint)
                     paint.style = Paint.Style.FILL
                 }
 
                 paint.textAlign = Paint.Align.CENTER
-                paint.textSize = 17f
+                paint.textSize = 19f * scale
                 paint.color = Color.WHITE
                 paint.isFakeBoldText = true
-                canvas.drawText(buttons[i], startX + btnW / 2f, bottomY + 31f, paint)
+                val fm = paint.fontMetrics
+                val textY = bottomY + btnH / 2f - (fm.ascent + fm.descent) / 2f
+                canvas.drawText(ACTION_LABELS[i], startX + btnW / 2f, textY, paint)
 
                 startX += btnW + spacing
             }
         } else if (gameState == GameState.ROUND_OVER) {
-            // Next Round prompt
-            val btnW = 280f
-            val btnH = 50f
+            val btnW = (320f * scale).coerceAtMost(w * 0.5f)
             val btnL = (w - btnW) / 2f
-            val rect = RectF(btnL, bottomY, btnL + btnW, bottomY + btnH)
+            reusableRect.set(btnL, bottomY, btnL + btnW, bottomY + btnH)
 
-            paint.color = Color.parseColor("#00E676")
-            canvas.drawRoundRect(rect, 25f, 25f, paint)
+            paint.color = COLOR_WIN_GREEN
+            canvas.drawRoundRect(reusableRect, 28f, 28f, paint)
 
             paint.color = Color.BLACK
             paint.textAlign = Paint.Align.CENTER
-            paint.textSize = 19f
+            paint.textSize = 20f * scale
             paint.isFakeBoldText = true
-            canvas.drawText(context.getString(R.string.blackjack_next_round), w / 2f, bottomY + 32f, paint)
+            val fm = paint.fontMetrics
+            val textY = bottomY + btnH / 2f - (fm.ascent + fm.descent) / 2f
+            canvas.drawText(strNextRound, w / 2f, textY, paint)
         }
+    }
+
+    companion object {
+        private val BET_CHIP_LABELS = arrayOf("+$10", "+$25", "+$100", "+$500", "CLEAR")
+        private val ACTION_LABELS = arrayOf("HIT 🃏", "STAND ✋", "DOUBLE 2X 💰")
+
+        private val COLOR_FELT_SAPPHIRE = Color.parseColor("#0D254C")
+        private val COLOR_FELT_CRIMSON = Color.parseColor("#4A0E17")
+        private val COLOR_FELT_GOLD = Color.parseColor("#2B210B")
+        private val COLOR_FELT_EMERALD = Color.parseColor("#0E472A")
+        private val COLOR_GOLD = Color.parseColor("#FFD700")
+        private val COLOR_CYAN = Color.parseColor("#00E5FF")
+        private val COLOR_RULE_SUB = Color.parseColor("#B0BEC5")
+        private val COLOR_CARD_SHADOW = Color.parseColor("#55000000")
+        private val COLOR_CARD_BACK = Color.parseColor("#B71C1C")
+        private val COLOR_CARD_BACK_ACCENT = Color.parseColor("#D32F2F")
+        private val COLOR_CARD_BORDER = Color.parseColor("#CFD8DC")
+        private val COLOR_SUIT_RED = Color.parseColor("#D50000")
+        private val COLOR_SUIT_BLACK = Color.parseColor("#212121")
+        private val COLOR_WIN_GREEN = Color.parseColor("#00E676")
+        private val COLOR_LOSS_RED = Color.parseColor("#FF5252")
+        private val COLOR_SUB_TEXT = Color.parseColor("#E0E0E0")
+        private val COLOR_BTN_DEAL = Color.parseColor("#00C853")
+        private val COLOR_BTN_CLEAR = Color.parseColor("#D32F2F")
+        private val COLOR_BTN_CHIP = Color.parseColor("#1E293B")
+        private val COLOR_BTN_HIT = Color.parseColor("#0288D1")
+        private val COLOR_BTN_STAND = Color.parseColor("#E65100")
+        private val COLOR_BTN_DOUBLE = Color.parseColor("#7B1FA2")
     }
 }

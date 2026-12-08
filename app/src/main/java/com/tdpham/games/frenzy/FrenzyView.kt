@@ -4,18 +4,25 @@ import android.content.Context
 import android.graphics.*
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import com.tdpham.games.R
+import com.tdpham.games.common.CelebrationManager
 import com.tdpham.games.common.GameView
 import com.tdpham.games.common.ScoreManager
+import com.tdpham.games.common.SettingsManager
 import com.tdpham.games.common.SoundManager
-import com.tdpham.games.common.CelebrationManager
-import com.tdpham.games.R
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class FrenzyView @JvmOverloads constructor(
@@ -23,6 +30,120 @@ class FrenzyView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
+
+    companion object {
+        // Entity & particle caps to keep 60 FPS rock-solid on Android TV
+        private const val MAX_AI_FISH = 45
+        private const val MAX_BUBBLES = 120
+        private const val MAX_SAND_PARTICLES = 120
+        private const val MAX_MINE_PARTICLES = 180
+        private const val MAX_MINE_EXPLOSIONS = 12
+        private const val MAX_FLOATING_MEATS = 40
+
+        private const val INV_SQRT2 = 0.70710678f
+        private const val TOUCH_RESTART_COOLDOWN_MS = 450L
+
+        // Species spawn tables (hoisted to avoid per-spawn array allocations)
+        private val SWIMMING_TINY_INDICES = intArrayOf(0, 1, 2, 3, 4, 5)
+        private val BOTTOM_INDICES = intArrayOf(6, 7, 8, 28, 29, 30, 31, 34, 35)
+        private val SMALL_INDICES = intArrayOf(9, 10, 11, 12, 33)
+        private val MEDIUM_INDICES = intArrayOf(13, 14, 15, 16, 17)
+        private val LARGE_INDICES = intArrayOf(18, 19, 20, 21)
+        private val APEX_INDICES = intArrayOf(22, 23, 24, 25, 26)
+
+        // Hoisted color palette (zero runtime Color.parseColor allocations)
+        private const val COLOR_DEEP_TEAL: Int = 0xFF004D40.toInt()
+        private const val COLOR_ATLANTIS_SAND: Int = 0xFF00695C.toInt()
+        private const val COLOR_ATLANTIS_PUFF: Int = 0xFF00897B.toInt()
+        private const val COLOR_DOLPHIN_CYAN: Int = 0xFF00ACC1.toInt()
+        private const val COLOR_MANTIS_BLUE: Int = 0xFF00B0FF.toInt()
+        private const val COLOR_SQUID_TEAL: Int = 0xFF00BCD4.toInt()
+        private const val COLOR_CYAN: Int = 0xFF00E5FF.toInt()
+        private const val COLOR_EMERALD: Int = 0xFF00E676.toInt()
+        private const val COLOR_REEF_BG: Int = 0xFF01579B.toInt()
+        private const val COLOR_WHALE_BLUE: Int = 0xFF0288D1.toInt()
+        private const val COLOR_EEL_NAVY: Int = 0xFF0B1B2B.toInt()
+        private const val COLOR_WRECK_BG: Int = 0xFF0D47A1.toInt()
+        private const val COLOR_ORCA_JET: Int = 0xFF121212.toInt()
+        private const val COLOR_VOLCANIC_BG: Int = 0xFF1A237E.toInt()
+        private const val COLOR_KELP_DARK: Int = 0xFF1B5E20.toInt()
+        private const val COLOR_TANG_BLUE: Int = 0xFF1E88E5.toInt()
+        private const val COLOR_DARK_CHARCOAL: Int = 0xFF212121.toInt()
+        private const val COLOR_TIGER_DARK: Int = 0xFF263238.toInt()
+        private const val COLOR_ROYAL_BLUE: Int = 0xFF2979FF.toInt()
+        private const val COLOR_DAMSEL_CYAN: Int = 0xFF29B6F6.toInt()
+        private const val COLOR_KELP_GREEN: Int = 0xFF2E7D32.toInt()
+        private const val COLOR_SLATE_DARK: Int = 0xFF37474F.toInt()
+        private const val COLOR_TURTLE_SHELL_DARK: Int = 0xFF388E3C.toInt()
+        private const val COLOR_VOLCANIC_PUFF: Int = 0xFF424242.toInt()
+        private const val COLOR_RAY_TAIL: Int = 0xFF455A64.toInt()
+        private const val COLOR_GREEN: Int = 0xFF4CAF50.toInt()
+        private const val COLOR_LIGHT_BLUE: Int = 0xFF4FC3F7.toInt()
+        private const val COLOR_SHARK_GREY: Int = 0xFF546E7A.toInt()
+        private const val COLOR_BROWN_DARK: Int = 0xFF5D4037.toInt()
+        private const val COLOR_BARRACUDA_SILVER: Int = 0xFF607D8B.toInt()
+        private const val COLOR_SMOKE_GREY: Int = 0xFF757575.toInt()
+        private const val COLOR_BLUE_GREY: Int = 0xFF78909C.toInt()
+        private const val COLOR_FLOUNDER_SPECK: Int = 0xFF795548.toInt()
+        private const val COLOR_TURTLE_GREEN: Int = 0xFF81C784.toInt()
+        private const val COLOR_BROWN: Int = 0xFF8D6E63.toInt()
+        private const val COLOR_LOBSTER_JOINT: Int = 0xFF8E0000.toInt()
+        private const val COLOR_ISOPOD_SLATE: Int = 0xFF90A4AE.toInt()
+        private const val COLOR_DOLPHIN_LIGHT: Int = 0xFF90CAF9.toInt()
+        private const val COLOR_TAN_BROWN: Int = 0xFFA1887F.toInt()
+        private const val COLOR_STEEL_SILVER: Int = 0xFFB0BEC5.toInt()
+        private const val COLOR_SAND_BEIGE: Int = 0xFFBCAAA4.toInt()
+        private const val COLOR_PUFFER_SPIKE_LIGHT: Int = 0xFFC5E1A5.toInt()
+        private const val COLOR_LOBSTER_RED: Int = 0xFFC62828.toInt()
+        private const val COLOR_SARDINE_SILVER: Int = 0xFFCFD8DC.toInt()
+        private const val COLOR_PUFFER_BODY: Int = 0xFFD4E157.toInt()
+        private const val COLOR_NEON_PURPLE: Int = 0xFFD500F9.toInt()
+        private const val COLOR_REEF_SAND: Int = 0xFFD7CCC8.toInt()
+        private const val COLOR_PURPLE_GLOW: Int = 0xFFE040FB.toInt()
+        private const val COLOR_RIPPLE_CYAN: Int = 0xFFE0F7FA.toInt()
+        private const val COLOR_CRIMSON_RED: Int = 0xFFE53935.toInt()
+        private const val COLOR_PUFFER_SPIKE: Int = 0xFFE6EE9C.toInt()
+        private const val COLOR_WARNING_RED: Int = 0xFFFF1744.toInt()
+        private const val COLOR_FIRE_RED: Int = 0xFFFF3D00.toInt()
+        private const val COLOR_SLUG_PINK: Int = 0xFFFF4081.toInt()
+        private const val COLOR_SALMON_RED: Int = 0xFFFF5252.toInt()
+        private const val COLOR_LIONFISH_SPINE: Int = 0xFFFF5722.toInt()
+        private const val COLOR_MANTIS_ARM: Int = 0xFFFF6D00.toInt()
+        private const val COLOR_CORAL_ORANGE: Int = 0xFFFF6E40.toInt()
+        private const val COLOR_CLOWN_ORANGE: Int = 0xFFFF7043.toInt()
+        private const val COLOR_TENDER_PINK: Int = 0xFFFF8A80.toInt()
+        private const val COLOR_SHRIMP_PINK: Int = 0xFFFFAB91.toInt()
+        private const val COLOR_SEAHORSE_CORAL: Int = 0xFFFFB74D.toInt()
+        private const val COLOR_AMBER_GOLD: Int = 0xFFFFC107.toInt()
+        private const val COLOR_GOLD_YELLOW: Int = 0xFFFFD54F.toInt()
+        private const val COLOR_BRIGHT_GOLD: Int = 0xFFFFD600.toInt()
+        private const val COLOR_PURE_GOLD: Int = 0xFFFFD700.toInt()
+        private const val COLOR_TENDER_FLESH: Int = 0xFFFFE0B2.toInt()
+        private const val COLOR_SPARK_YELLOW: Int = 0xFFFFEA00.toInt()
+        private const val COLOR_BUTTERFLY_YELLOW: Int = 0xFFFFEE58.toInt()
+        private const val COLOR_EEL_AURA_YELLOW: Int = 0xFFFFF176.toInt()
+        private const val COLOR_LIONFISH_CREAM: Int = 0xFFFFF3E0.toInt()
+        private const val COLOR_SEAHORSE_FIN: Int = 0xFFFFF59D.toInt()
+        private const val COLOR_PEARL_CREAM: Int = 0xFFFFF9C4.toInt()
+
+        // Alpha colors
+        private const val COLOR_WARNING_LINE_DIM: Int = 0x15FF1744
+        private const val COLOR_SAND_CONTOUR: Int = 0x25000000
+        private const val COLOR_BUBBLE_STROKE: Int = 0x33FFFFFF
+        private const val COLOR_ORCA_AURA: Int = 0x35FFD700
+        private const val COLOR_FIN_HIGHLIGHT: Int = 0x35FFFFFF
+        private const val COLOR_EEL_CHEVRON: Int = 0x4000E5FF
+        private const val COLOR_MEAT_AURA: Int = 0x40FF8A80
+        private const val COLOR_HUD_BAR_BG: Int = 0x55FFFFFF
+        private const val COLOR_EEL_FIN_NORMAL: Int = 0x7000B0FF
+        private const val COLOR_EEL_SURGE_RING: Int = 0x8000E5FF.toInt()
+        private const val COLOR_WARNING_LINE_BRIGHT: Int = 0x80FF1744.toInt()
+        private const val COLOR_EEL_CHEVRON_SURGE: Int = 0x80FFFFFF.toInt()
+        private const val COLOR_BANNER_BG: Int = 0x99000000.toInt()
+        private const val COLOR_EEL_FIN_SURGE: Int = 0x9900E5FF.toInt()
+        private const val COLOR_EEL_SURGE_INNER: Int = 0xD0FFFFFF.toInt()
+        private const val COLOR_OVERLAY_BG: Int = 0xD9000000.toInt()
+    }
 
     override var gameKey: String = "frenzy"
     override var onGameOver: ((Int) -> Unit)? = null
@@ -32,13 +153,16 @@ class FrenzyView @JvmOverloads constructor(
     private var gameOver = false
     private var gamePaused = true
     private var gameWon = false
+    private var gameEndTime = 0L
+    private var pausedAtTime = 0L
 
     private var score = 0
     private var best = 0
     private var lives = 3
-    private var playerSize = 1 // 1: Guppy, 2: Tang, 3: Angelfish, 4: Lionfish, 5: Barracuda, 6: Shark, 7: Dolphin, 8: Orca Apex
+    private var playerSize = 1 // 1: Guppy, 2: Tang, 3: Angelfish, 4: Lionfish, 5: Barracuda, 6: Dolphin, 7: Shark, 8: Orca Apex
     private var fishEatenCount = 0
     private var stageEatenCount = 0
+    private var difficultyIndex = 1 // 0: Easy, 1: Normal, 2: Hard
 
     private fun getStageRequiredFood(stage: Int): Int = when (stage) {
         1 -> 16   // Level 1: Guppy -> Blue Tang (Doubled)
@@ -51,11 +175,77 @@ class FrenzyView @JvmOverloads constructor(
         else -> 160 // Level 8: Orca Apex -> Total Ocean Domination Victory! (Doubled)
     }
 
-    private fun addFoodProgress(amount: Int = 1) {
+    private fun getMineSpawnIntervalMs(): Long = when (difficultyIndex) {
+        0 -> 11500L
+        2 -> 5500L
+        else -> 8000L
+    }
+
+    private fun getMaxActiveMines(): Int = when (difficultyIndex) {
+        0 -> 2
+        2 -> 4
+        else -> 3
+    }
+
+    private fun getDifficultySpeedMultiplier(): Float = when (difficultyIndex) {
+        0 -> 0.80f
+        2 -> 1.25f
+        else -> 1.0f
+    }
+
+    private fun triggerGameOver(now: Long) {
+        if (gameOver || gameWon) return
+        gameOver = true
+        gameEndTime = now
+        clearInputState()
+        val prevBest = best
+        val isNewHigh = score > prevBest
+        if (isNewHigh) {
+            ScoreManager.updateHighScore(context, gameKey, score)
+            best = score
+        }
+        refreshCachedOverlayText()
+        celebrationManager.startOutcome(
+            width.toFloat(),
+            height.toFloat(),
+            isWin = false,
+            isNewHigh = isNewHigh,
+            score = score,
+            highScore = prevBest
+        )
+        startCelebrationLoopIfNeeded()
+        onGameOver?.invoke(score)
+    }
+
+    private fun triggerGameWon(now: Long) {
+        if (gameOver || gameWon) return
+        gameWon = true
+        gameEndTime = now
+        clearInputState()
+        val prevBest = best
+        val isNewHigh = score > prevBest
+        if (isNewHigh) {
+            ScoreManager.updateHighScore(context, gameKey, score)
+            best = score
+        }
+        refreshCachedOverlayText()
+        celebrationManager.startOutcome(
+            width.toFloat(),
+            height.toFloat(),
+            isWin = true,
+            isNewHigh = isNewHigh,
+            score = score,
+            highScore = prevBest
+        )
+        startCelebrationLoopIfNeeded()
+        onGameOver?.invoke(score)
+    }
+
+    private fun addFoodProgress(amount: Int = 1, now: Long = SystemClock.uptimeMillis()) {
+        if (gameOver || gameWon || amount <= 0) return
         fishEatenCount += amount
         stageEatenCount += amount
         val req = getStageRequiredFood(playerSize)
-        val now = System.currentTimeMillis()
 
         if (stageEatenCount >= req) {
             if (playerSize < 8) {
@@ -63,28 +253,28 @@ class FrenzyView @JvmOverloads constructor(
                 playerSize++
                 lastIndicatorTriggerTime = now
                 SoundManager.playSuccess()
-                playerShieldUntil = now + 2500L // Brief invulnerability flourish on growth
+                playerShieldUntil = max(playerShieldUntil, now + 2500L) // Brief invulnerability flourish on growth
             } else {
                 // Completed Stage 8 (Apex Orca) -> Win Game!
-                gameWon = true
-                val isNewHigh = score > best
-                if (isNewHigh) {
-                    ScoreManager.updateHighScore(context, gameKey, score)
-                    best = score
-                }
-                celebrationManager.start(width / 2f, height / 2f)
-                onGameOver?.invoke(score)
+                triggerGameWon(now)
             }
         }
     }
 
-    // Player position
+    // Player position & movement
     private var playerX = 0f
     private var playerY = 0f
-    private val playerSpeed = 39f // Increased by 30% (from 30f to 39f) for agile, responsive player controls
+    private val playerSpeed = 39f // Tap/touch responsiveness step
+    private val playerHoldSpeed = 13f // Smooth 60 FPS hold speed (~780 px/s, matches 20Hz * 39px)
     private var playerFacingRight = true
     private var playerIsEating = false
     private var playerEatStartTime = 0L
+
+    // Continuous D-pad / Gamepad input state
+    private val pressedKeys = HashSet<Int>()
+    private var analogX = 0f
+    private var analogY = 0f
+    private var controllerDeadzone = 0.25f
 
     // Aquatic simulation
     private val otherFish = mutableListOf<AIFish>()
@@ -112,6 +302,7 @@ class FrenzyView @JvmOverloads constructor(
     private var oceanTheme = 0 // 0: Sandy Reef, 1: Shipwreck, 2: Volcanic Vents, 3: Lost Atlantis
     private var themeProgress = 0f
 
+    // Reusable draw & update buffers (zero per-frame allocations)
     private val drawPath = Path()
     private val drawPath2 = Path()
     private val drawPath3 = Path()
@@ -120,10 +311,16 @@ class FrenzyView @JvmOverloads constructor(
     private val drawRectF = RectF()
     private val drawRectF2 = RectF()
     private val drawRectF3 = RectF()
-    private val warningDashEffect = android.graphics.DashPathEffect(floatArrayOf(15f, 15f), 0f)
+    private val warningDashEffect = DashPathEffect(floatArrayOf(15f, 15f), 0f)
+    private val eelNodeX = FloatArray(14)
+    private val eelNodeY = FloatArray(14)
+    private val eelNodeR = FloatArray(14)
+    private val hsvTemp = FloatArray(3)
+    private val deadFishIndices = HashSet<Int>()
 
     private val celebrationManager = CelebrationManager()
 
+    // Cached string resources (avoid per-frame context.getString allocations)
     private val sizeNames by lazy {
         arrayOf(
             context.getString(R.string.frenzy_guppy),
@@ -136,27 +333,123 @@ class FrenzyView @JvmOverloads constructor(
             context.getString(R.string.frenzy_apex)
         )
     }
+    private val stageLabels by lazy {
+        Array(sizeNames.size) { i -> context.getString(R.string.frenzy_stage, sizeNames[i]) }
+    }
+    private val bestLabel by lazy { context.getString(R.string.best_label) }
+    private val scoreLabel by lazy { context.getString(R.string.score_label) }
+    private val victoryTitleStr by lazy { context.getString(R.string.frenzy_victory_title) }
+    private val gameOverTitleStr by lazy { context.getString(R.string.game_over) }
+    private val finalScoreLabelStr by lazy { context.getString(R.string.final_score_label) }
+    private val restartHintStr by lazy { context.getString(R.string.restart_hint) }
+    private val gameFrenzyTitleStr by lazy { context.getString(R.string.game_frenzy) }
+    private val pausedSubtitleStr by lazy {
+        "${context.getString(R.string.frenzy_resume_desc)}\n${context.getString(R.string.resume_hint)}"
+    }
+    private val deathPufferfishStr by lazy { context.getString(R.string.frenzy_death_pufferfish) }
+    private val deathEelStr by lazy { context.getString(R.string.frenzy_death_eel) }
+    private val deathLionfishStr by lazy { context.getString(R.string.frenzy_death_lionfish) }
+    private val deathClamStr by lazy { context.getString(R.string.frenzy_death_clam) }
+    private val deathMineStr by lazy { context.getString(R.string.frenzy_death_mine) }
+    private val speciesNames by lazy {
+        arrayOf(
+            context.getString(R.string.frenzy_guppy),     // 0
+            "Neon Tetra",                                  // 1
+            "Sardine",                                     // 2
+            "Anchovy",                                     // 3
+            "Cardinal Fish",                               // 4
+            "Shrimp",                                      // 5
+            "Starfish",                                    // 6
+            "Hermit Crab",                                 // 7
+            "Clam",                                        // 8
+            "Clownfish",                                   // 9
+            "Butterflyfish",                               // 10
+            "Damselfish",                                  // 11
+            "Seahorse",                                    // 12
+            context.getString(R.string.frenzy_angelfish),  // 13
+            "Blue Tang",                                   // 14
+            context.getString(R.string.frenzy_lionfish),   // 15
+            "Squid",                                       // 16
+            "Octopus",                                     // 17
+            context.getString(R.string.frenzy_dolphin),    // 18
+            "Sea Turtle",                                  // 19
+            "Stingray",                                    // 20
+            "Swordfish",                                   // 21
+            "Great White Shark",                           // 22
+            "Orca",                                        // 23
+            "Blue Whale",                                  // 24
+            "Giant Squid",                                 // 25
+            "Sea Monster",                                 // 26
+            "Electric Eel",                                // 27
+            "Lobster",                                     // 28
+            "Sea Snail",                                   // 29
+            "Sea Slug",                                    // 30
+            "Giant Isopod",                                // 31
+            "Golden Rainbow Fish",                         // 32
+            "Pufferfish",                                  // 33
+            "Sea Mantis",                                  // 34
+            "Sand Flounder"                                // 35
+        )
+    }
+
+    // Cached dynamic strings for HUD & game-end overlays
+    private var cachedHudScore = -1
+    private var cachedHudBest = -1
+    private var cachedHudScoreText = ""
+    private var cachedVictorySubtitle = ""
+    private var cachedGameOverSubtitle = ""
+
+    private fun refreshCachedOverlayText() {
+        cachedVictorySubtitle = "${context.getString(R.string.frenzy_victory_desc, score)}\n$restartHintStr"
+        cachedGameOverSubtitle = "$finalScoreLabelStr: $score\n$restartHintStr"
+    }
+
+    private fun getHudScoreText(): String {
+        val displayBest = max(best, score)
+        if (score != cachedHudScore || displayBest != cachedHudBest) {
+            cachedHudScore = score
+            cachedHudBest = displayBest
+            cachedHudScoreText = "$bestLabel: $displayBest  $scoreLabel: $score"
+        }
+        return cachedHudScoreText
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val gameLoop = object : Runnable {
         override fun run() {
-            if (!gamePaused && !gameOver && !gameWon) {
+            if (!gamePaused && !gameOver && !gameWon && isInitialized && width > 0 && height > 0) {
                 update()
                 invalidate()
-                handler.postDelayed(this, 16)
+                if (!gamePaused && !gameOver && !gameWon) {
+                    handler.postDelayed(this, 16)
+                }
             }
         }
     }
 
-    private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || gamePaused || gameWon) {
+            if ((gameOver || gameWon) && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                if (celebrationManager.isActive()) {
+                    handler.postDelayed(this, 50)
+                }
             }
-            animHandler.postDelayed(this, 50)
         }
+    }
+
+    private fun startCelebrationLoopIfNeeded() {
+        handler.removeCallbacks(animRunnable)
+        if ((gameOver || gameWon) && celebrationManager.isActive()) {
+            handler.post(animRunnable)
+        }
+    }
+
+    private fun clearInputState() {
+        pressedKeys.clear()
+        analogX = 0f
+        analogY = 0f
     }
 
     data class AIFish(
@@ -167,7 +460,7 @@ class FrenzyView @JvmOverloads constructor(
         var facingRight: Boolean,
         val color: Int,
         val speciesIndex: Int,
-        val behavior: Int, // 0: Straight, 1: Schooling, 2: Bobbing, 3: Floor crawl, 4: Clam static, 5: Jellyfish pulse, 6: Stingray glide, 7: Bursty, 8: Darts shrimp, 19: Sand camouflage
+        val behavior: Int, // 0: Straight, 1: Schooling, 2: Bobbing, 3: Floor crawl, 4: Clam static, 5: Squid pulse, 6: Stingray glide, 7: Bursty, 8: Darts shrimp, 19: Sand camouflage
         var isStartled: Boolean = false,
         var startleTime: Long = 0L,
         var swimCycle: Float = Random.nextFloat() * 10f,
@@ -185,7 +478,7 @@ class FrenzyView @JvmOverloads constructor(
     )
 
     data class SandParticle(var x: Float, var y: Float, var vx: Float, var vy: Float, var size: Float, var color: Int, var alpha: Int)
-    data class MineWarning(val x: Float, val startTime: Long, val duration: Long = 2000L)
+    data class MineWarning(val x: Float, var startTime: Long, val duration: Long = 2000L)
     data class Bubble(var x: Float, var y: Float, val radius: Float, val speed: Float)
     data class Mine(var x: Float, var y: Float, val targetY: Float, var radius: Float, val speedY: Float, var isDropping: Boolean, var swimCycle: Float)
     data class MineExplosion(val x: Float, val y: Float, var radius: Float, val maxRadius: Float, var alpha: Int)
@@ -196,10 +489,10 @@ class FrenzyView @JvmOverloads constructor(
         var vx: Float,
         var vy: Float,
         var radius: Float = 14f,
-        val spawnTime: Long = System.currentTimeMillis(),
+        var spawnTime: Long = SystemClock.uptimeMillis(),
         val duration: Long = 14000L,
         var bobPhase: Float = Random.nextFloat() * 6.28f,
-        var color: Int = Color.parseColor("#FF5252"),
+        var color: Int = COLOR_SALMON_RED,
         var rotation: Float = Random.nextFloat() * 360f,
         var rotSpeed: Float = (Random.nextFloat() - 0.5f) * 3f,
         var points: Int = 50,
@@ -211,21 +504,41 @@ class FrenzyView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0 && !isInitialized) {
-            resetGame()
-            isInitialized = true
+        if (w > 0 && h > 0) {
+            if (!isInitialized) {
+                val shouldAutoStart = !gamePaused
+                isInitialized = true
+                resetGame()
+                if (shouldAutoStart) {
+                    startGame()
+                }
+            } else {
+                val minX = 50f.coerceAtMost(w / 2f)
+                val maxX = (w - 50f).coerceAtLeast(minX)
+                val minY = 50f.coerceAtMost(h / 2f)
+                val maxY = (h - 50f).coerceAtLeast(minY)
+                playerX = playerX.coerceIn(minX, maxX)
+                playerY = playerY.coerceIn(minY, maxY)
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            clearInputState()
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        clearInputState()
         handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacks(animRunnable)
         celebrationManager.clear()
     }
 
@@ -234,72 +547,168 @@ class FrenzyView @JvmOverloads constructor(
 
     override fun reviveGame(): Boolean {
         if (!gameOver || gameWon) return false
-        val now = System.currentTimeMillis()
+        val now = SystemClock.uptimeMillis()
         gameOver = false
         gamePaused = false
+        gameEndTime = 0L
+        pausedAtTime = 0L
         lives = 2
         playerX = width / 2f
         playerY = height / 2f
+        playerIsEating = false
+        playerEatStartTime = 0L
         playerStunUntil = 0L
         playerShieldUntil = now + 4000L
+        lastIndicatorTriggerTime = now
+        lastMineSpawnTime = now
         deathReason = null
         deathReasonDisplayUntil = 0L
+        clearInputState()
         mines.clear()
         mineWarnings.clear()
-        otherFish.removeAll { it.size > playerSize }
+        mineExplosions.clear()
+        // Clear predators and hazardous creatures near respawn center so revive is never immediately lethal
+        val centerX = playerX
+        val centerY = playerY
+        val it = otherFish.iterator()
+        while (it.hasNext()) {
+            val f = it.next()
+            val dx = f.x - centerX
+            val dy = f.y - centerY
+            val nearCenter = (dx * dx + dy * dy) < (240f * 240f)
+            if (f.size > playerSize || (nearCenter && (f.speciesIndex == 27 || f.speciesIndex == 15 || (f.speciesIndex == 33 && f.isStartled)))) {
+                it.remove()
+            }
+        }
         celebrationManager.clear()
         SoundManager.playSuccess()
+        handler.removeCallbacks(animRunnable)
         handler.removeCallbacks(gameLoop)
-        handler.post(gameLoop)
+        if (isInitialized && width > 0 && height > 0) {
+            handler.post(gameLoop)
+        }
         invalidate()
         return true
     }
 
     override fun startGame() {
         requestFocus()
+        val now = SystemClock.uptimeMillis()
         gamePaused = false
-        gameStartTime = System.currentTimeMillis()
+        pausedAtTime = 0L
+        controllerDeadzone = SettingsManager.getControllerDeadzone(context)
+        gameStartTime = now
+        lastSpawnTime = now
+        lastMineSpawnTime = now
+        lastIndicatorTriggerTime = now
+        playerShieldUntil = now + 4000L
         handler.removeCallbacks(gameLoop)
-        handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        handler.removeCallbacks(animRunnable)
+        if (isInitialized && width > 0 && height > 0 && !gameOver && !gameWon) {
+            handler.post(gameLoop)
+        }
         invalidate()
     }
 
     override fun pause() {
+        if (!gamePaused && !gameOver && !gameWon && pausedAtTime == 0L) {
+            pausedAtTime = SystemClock.uptimeMillis()
+        }
         gamePaused = true
+        clearInputState()
         handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacks(animRunnable)
     }
 
     override fun resume() {
+        controllerDeadzone = SettingsManager.getControllerDeadzone(context)
+        if (gameOver || gameWon) {
+            gamePaused = false
+            pausedAtTime = 0L
+            startCelebrationLoopIfNeeded()
+            invalidate()
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        if (pausedAtTime > 0L) {
+            val delta = (now - pausedAtTime).coerceAtLeast(0L)
+            if (delta > 0L) {
+                shiftTimersBy(delta, pausedAtTime)
+            }
+            pausedAtTime = 0L
+        }
         gamePaused = false
         handler.removeCallbacks(gameLoop)
-        handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        handler.removeCallbacks(animRunnable)
+        if (isInitialized && width > 0 && height > 0) {
+            handler.post(gameLoop)
+        }
+        invalidate()
+    }
+
+    private fun shiftTimersBy(delta: Long, pauseMark: Long) {
+        gameStartTime += delta
+        lastSpawnTime += delta
+        lastMineSpawnTime += delta
+        lastIndicatorTriggerTime += delta
+        if (playerShieldUntil > pauseMark) playerShieldUntil += delta
+        if (playerStunUntil > pauseMark) playerStunUntil += delta
+        if (deathReasonDisplayUntil > pauseMark) deathReasonDisplayUntil += delta
+        if (lastWarningTime > 0L) lastWarningTime += delta
+        if (playerEatStartTime > 0L) playerEatStartTime += delta
+        for (i in 0 until mineWarnings.size) {
+            mineWarnings[i].startTime += delta
+        }
+        for (i in 0 until floatingMeats.size) {
+            floatingMeats[i].spawnTime += delta
+        }
+        for (i in 0 until otherFish.size) {
+            val f = otherFish[i]
+            if (f.startleTime > 0L) f.startleTime += delta
+            if (f.eatStartTime > 0L) f.eatStartTime += delta
+            if (f.burrowStartTime > 0L) f.burrowStartTime += delta
+            if (f.unburrowTime > 0L) f.unburrowTime += delta
+        }
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
-        val prefs = context.getSharedPreferences("frenzy_settings", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(FrenzyOptionsDialog.PREFS_NAME, Context.MODE_PRIVATE)
+        val now = SystemClock.uptimeMillis()
+        handler.removeCallbacks(gameLoop)
+        handler.removeCallbacks(animRunnable)
+        clearInputState()
+
+        difficultyIndex = prefs.getInt(FrenzyOptionsDialog.KEY_DIFFICULTY, 1).coerceIn(0, 2)
+        controllerDeadzone = SettingsManager.getControllerDeadzone(context)
         score = 0
         lives = 3
-        playerSize = prefs.getInt("starting_size", 1).coerceIn(1, 2)
+        playerSize = prefs.getInt(FrenzyOptionsDialog.KEY_STARTING_SIZE, 1).coerceIn(1, 2)
         fishEatenCount = 0
         stageEatenCount = 0
         playerX = width / 2f
         playerY = height / 2f
         playerFacingRight = true
+        playerIsEating = false
+        playerEatStartTime = 0L
         otherFish.clear()
         bubbles.clear()
         best = ScoreManager.getHighScore(context, gameKey)
+        cachedHudScore = -1
+        cachedHudBest = -1
         gameOver = false
         gameWon = false
         gamePaused = true
-        gameStartTime = System.currentTimeMillis()
-        lastIndicatorTriggerTime = System.currentTimeMillis()
+        gameEndTime = 0L
+        pausedAtTime = 0L
+        gameStartTime = now
+        lastSpawnTime = now
+        lastMineSpawnTime = now
+        lastIndicatorTriggerTime = now
+        lastWarningTime = 0L
+        deathReason = null
+        deathReasonDisplayUntil = 0L
         mines.clear()
         mineWarnings.clear()
         mineExplosions.clear()
@@ -307,36 +716,63 @@ class FrenzyView @JvmOverloads constructor(
         sandParticles.clear()
         floatingMeats.clear()
         playerStunUntil = 0L
-        playerShieldUntil = System.currentTimeMillis() + 4000L
+        playerShieldUntil = now + 4000L
         oceanTheme = 0
         themeProgress = 0f
         celebrationManager.clear()
 
         // Spawn initial bubbles
-        repeat(20) {
-            bubbles.add(Bubble(Random.nextFloat() * width, Random.nextFloat() * height, Random.nextFloat() * 8f + 4f, Random.nextFloat() * 3f + 1f))
-        }
+        if (width > 0 && height > 0) {
+            repeat(20) {
+                bubbles.add(Bubble(Random.nextFloat() * width, Random.nextFloat() * height, Random.nextFloat() * 8f + 4f, Random.nextFloat() * 3f + 1f))
+            }
 
-        // Spawn initial Sand Flounder (Master of sand camouflage)
-        otherFish.add(AIFish(
-            x = (width * 0.35f).coerceAtLeast(150f),
-            y = (height - 58f).coerceAtLeast(100f),
-            size = 1,
-            speed = 1.8f,
-            facingRight = true,
-            color = Color.parseColor("#BCAAA4"),
-            speciesIndex = 35,
-            behavior = 19
-        ))
+            // Spawn initial Sand Flounder (Master of sand camouflage)
+            otherFish.add(AIFish(
+                x = (width * 0.35f).coerceAtLeast(150f).coerceAtMost((width - 50f).coerceAtLeast(50f)),
+                y = (height - 58f).coerceAtLeast(100f),
+                size = 1,
+                speed = 1.6f,
+                facingRight = true,
+                color = COLOR_SAND_BEIGE,
+                speciesIndex = 35,
+                behavior = 19
+            ))
+        }
         invalidate()
     }
 
+    private fun isBottomBehavior(behavior: Int): Boolean {
+        return behavior == 3 || behavior == 4 || behavior in 12..16 || behavior == 18 || behavior == 19
+    }
+
+    private fun isBottomSpecies(speciesIndex: Int): Boolean = when (speciesIndex) {
+        6, 7, 8, 28, 29, 30, 31, 34, 35 -> true
+        else -> false
+    }
+
+    private fun isBurrowableFish(fish: AIFish): Boolean {
+        return when (fish.behavior) {
+            3, 12, 13, 15, 18, 19 -> true
+            else -> when (fish.speciesIndex) {
+                7, 20, 28, 29, 31, 34, 35 -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun isSlowFloorSpecies(speciesIndex: Int): Boolean = when (speciesIndex) {
+        6, 7, 8, 12, 28, 29, 30, 31, 34 -> true
+        else -> false
+    }
+
     private fun spawnGroup(speciesIndex: Int, size: Int, behavior: Int, color: Int, speed: Float) {
-        val count = Random.nextInt(4, 7)
+        val count = Random.nextInt(4, 7).coerceAtMost((MAX_AI_FISH - otherFish.size).coerceAtLeast(0))
+        if (count <= 0) return
         val facingRight = Random.nextBoolean()
         val startX = if (facingRight) -150f else width + 150f
         val startY = Random.nextFloat() * (height - 280f).coerceAtLeast(1f) + 120f
-        
+
         for (i in 0 until count) {
             // Spawn school in close alignment
             val offsetMultiplier = 50f
@@ -359,8 +795,9 @@ class FrenzyView @JvmOverloads constructor(
     }
 
     private fun spawnSingleFish() {
+        if (otherFish.size >= MAX_AI_FISH || width <= 0 || height <= 0) return
         val rand = Random.nextFloat()
-        
+
         // Electric Eel is FORBIDDEN at Level 1 (playerSize == 1) per game design rules.
         val eelChance = when (playerSize) {
             1 -> 0.00f // No eels at Level 1
@@ -368,23 +805,23 @@ class FrenzyView @JvmOverloads constructor(
             3 -> 0.16f
             else -> 0.20f
         }
-        
-        val swimmingTinyIndices = intArrayOf(0, 1, 2, 3, 4, 5)
-        val bottomIndices = intArrayOf(6, 7, 8, 28, 29, 30, 31, 34, 35) // Starfish, Crab, Clam, Lobster, Snail, Slug, Isopod, Sea Mantis, Sand Flounder
-        val smallIndices = intArrayOf(9, 10, 11, 12, 33)
-        val mediumIndices = intArrayOf(13, 14, 15, 16, 17)
-        val largeIndices = intArrayOf(18, 19, 20, 21)
-        val apexIndices = intArrayOf(22, 23, 24, 25, 26)
 
-        // Limit active floor creatures to max 2 on screen
-        val currentBottomCount = otherFish.count {
-            it.speciesIndex in bottomIndices || it.behavior == 3 || it.behavior == 4 || it.behavior in 12..16 || it.behavior == 18 || it.behavior == 19
+        // Count active floor creatures & electric eels in a single zero-alloc pass
+        var currentBottomCount = 0
+        var currentEelCount = 0
+        for (i in 0 until otherFish.size) {
+            val f = otherFish[i]
+            if (isBottomSpecies(f.speciesIndex) || isBottomBehavior(f.behavior)) {
+                currentBottomCount++
+            }
+            if (f.speciesIndex == 27) {
+                currentEelCount++
+            }
         }
         val isBottomSpawn = (currentBottomCount < 2) && (Random.nextFloat() < 0.15f)
 
         // Limit active Electric Eels on screen simultaneously (Max 1 when player is small; Max 2 when player grows larger)
         val maxEelsAllowed = if (playerSize < 3) 1 else 2
-        val currentEelCount = otherFish.count { it.speciesIndex == 27 }
         val canSpawnEel = (currentEelCount < maxEelsAllowed) && (Random.nextFloat() < eelChance)
 
         val isGoldenSpawn = Random.nextFloat() < 0.03f // 3% chance
@@ -394,77 +831,77 @@ class FrenzyView @JvmOverloads constructor(
             27 // Electric Eel (Strictly max 2 on screen at the same time)
         } else if (isBottomSpawn) {
             // Select from bottom creatures
-            bottomIndices.random()
+            BOTTOM_INDICES[Random.nextInt(BOTTOM_INDICES.size)]
         } else {
             val idx = when (playerSize) {
                 1 -> { // Stage 1 (Guppy): 80% tiny, 15% small, 5% medium
                     when {
-                        rand < 0.80f -> swimmingTinyIndices
-                        rand < 0.95f -> smallIndices
-                        else -> mediumIndices
+                        rand < 0.80f -> SWIMMING_TINY_INDICES
+                        rand < 0.95f -> SMALL_INDICES
+                        else -> MEDIUM_INDICES
                     }
                 }
                 2 -> { // Stage 2 (Tang): 60% tiny, 30% small, 10% medium
                     when {
-                        rand < 0.60f -> swimmingTinyIndices
-                        rand < 0.90f -> smallIndices
-                        else -> mediumIndices
+                        rand < 0.60f -> SWIMMING_TINY_INDICES
+                        rand < 0.90f -> SMALL_INDICES
+                        else -> MEDIUM_INDICES
                     }
                 }
                 3 -> { // Stage 3 (Angelfish): 40% tiny, 30% small, 20% medium, 10% large
                     when {
-                        rand < 0.40f -> swimmingTinyIndices
-                        rand < 0.70f -> smallIndices
-                        rand < 0.90f -> mediumIndices
-                        else -> largeIndices
+                        rand < 0.40f -> SWIMMING_TINY_INDICES
+                        rand < 0.70f -> SMALL_INDICES
+                        rand < 0.90f -> MEDIUM_INDICES
+                        else -> LARGE_INDICES
                     }
                 }
                 4 -> { // Stage 4 (Lionfish): 25% tiny, 25% small, 35% medium, 15% large
                     when {
-                        rand < 0.25f -> swimmingTinyIndices
-                        rand < 0.50f -> smallIndices
-                        rand < 0.85f -> mediumIndices
-                        else -> largeIndices
+                        rand < 0.25f -> SWIMMING_TINY_INDICES
+                        rand < 0.50f -> SMALL_INDICES
+                        rand < 0.85f -> MEDIUM_INDICES
+                        else -> LARGE_INDICES
                     }
                 }
                 5 -> { // Stage 5 (Barracuda): 15% tiny, 20% small, 35% medium, 25% large, 5% apex
                     when {
-                        rand < 0.15f -> swimmingTinyIndices
-                        rand < 0.35f -> smallIndices
-                        rand < 0.70f -> mediumIndices
-                        rand < 0.95f -> largeIndices
-                        else -> apexIndices
+                        rand < 0.15f -> SWIMMING_TINY_INDICES
+                        rand < 0.35f -> SMALL_INDICES
+                        rand < 0.70f -> MEDIUM_INDICES
+                        rand < 0.95f -> LARGE_INDICES
+                        else -> APEX_INDICES
                     }
                 }
-                6 -> { // Stage 6 (Shark): 10% tiny, 15% small, 30% medium, 30% large, 15% apex
+                6 -> { // Stage 6 (Dolphin): 10% tiny, 15% small, 30% medium, 30% large, 15% apex
                     when {
-                        rand < 0.10f -> swimmingTinyIndices
-                        rand < 0.25f -> smallIndices
-                        rand < 0.55f -> mediumIndices
-                        rand < 0.85f -> largeIndices
-                        else -> apexIndices
+                        rand < 0.10f -> SWIMMING_TINY_INDICES
+                        rand < 0.25f -> SMALL_INDICES
+                        rand < 0.55f -> MEDIUM_INDICES
+                        rand < 0.85f -> LARGE_INDICES
+                        else -> APEX_INDICES
                     }
                 }
-                7 -> { // Stage 7 (Dolphin): 10% tiny, 15% small, 25% medium, 30% large, 20% apex
+                7 -> { // Stage 7 (Shark): 10% tiny, 15% small, 25% medium, 30% large, 20% apex
                     when {
-                        rand < 0.10f -> swimmingTinyIndices
-                        rand < 0.25f -> smallIndices
-                        rand < 0.50f -> mediumIndices
-                        rand < 0.80f -> largeIndices
-                        else -> apexIndices
+                        rand < 0.10f -> SWIMMING_TINY_INDICES
+                        rand < 0.25f -> SMALL_INDICES
+                        rand < 0.50f -> MEDIUM_INDICES
+                        rand < 0.80f -> LARGE_INDICES
+                        else -> APEX_INDICES
                     }
                 }
                 else -> { // Stage 8 (Orca Apex): Ocean full of huge prey!
                     when {
-                        rand < 0.05f -> swimmingTinyIndices
-                        rand < 0.20f -> smallIndices
-                        rand < 0.55f -> mediumIndices
-                        rand < 0.80f -> largeIndices
-                        else -> apexIndices
+                        rand < 0.05f -> SWIMMING_TINY_INDICES
+                        rand < 0.20f -> SMALL_INDICES
+                        rand < 0.55f -> MEDIUM_INDICES
+                        rand < 0.80f -> LARGE_INDICES
+                        else -> APEX_INDICES
                     }
                 }
             }
-            idx.random()
+            idx[Random.nextInt(idx.size)]
         }
 
         // Determine size: Lobster (28) and Sea Mantis (34) have multiple sizes!
@@ -480,7 +917,9 @@ class FrenzyView @JvmOverloads constructor(
 
         val behavior = getSpeciesBehavior(speciesIndex)
         val color = getSpeciesColor(speciesIndex)
-        val baseSpeed = getSpeciesSpeed(speciesIndex)
+        // Apply difficulty speed scaling to predators larger than the player (Normal = 1.0x identical)
+        val speedMult = if (size > playerSize) getDifficultySpeedMultiplier() else 1.0f
+        val baseSpeed = getSpeciesSpeed(speciesIndex) * speedMult
 
         // Schooling spawn
         if (behavior == 1) {
@@ -492,16 +931,19 @@ class FrenzyView @JvmOverloads constructor(
         var x = if (facingRight) -100f else width + 100f
         var y = Random.nextFloat() * (height - 260f).coerceAtLeast(1f) + 100f
 
-        if (behavior == 3 || behavior == 4 || behavior in 12..16 || behavior == 18 || behavior == 19) { // Floor Dwellers
+        if (isBottomBehavior(behavior)) { // Floor Dwellers
             y = (height - 60f).coerceAtLeast(100f) - Random.nextFloat() * 15f
-            x = Random.nextFloat() * (width - 200f).coerceAtLeast(1f) + 100f // spawn directly on bottom
+            val minSpawnX = 100f.coerceAtMost(width / 2f)
+            x = Random.nextFloat() * (width - 200f).coerceAtLeast(1f) + minSpawnX // spawn directly on bottom
         }
 
         otherFish.add(AIFish(x, y, size, baseSpeed, facingRight, color, speciesIndex, behavior))
     }
 
     private fun spawnBiteBubbles(x: Float, y: Float) {
-        repeat(6) {
+        val allowed = (MAX_BUBBLES - bubbles.size).coerceAtMost(6)
+        if (allowed <= 0) return
+        repeat(allowed) {
             val bx = x + Random.nextFloat() * 20f - 10f
             val by = y + Random.nextFloat() * 20f - 10f
             val radius = Random.nextFloat() * 4.5f + 2.5f
@@ -510,14 +952,21 @@ class FrenzyView @JvmOverloads constructor(
         }
     }
 
+    private fun addMineParticle(x: Float, y: Float, vx: Float, vy: Float, size: Float, color: Int, alpha: Int) {
+        if (mineParticles.size >= MAX_MINE_PARTICLES) return
+        mineParticles.add(MineParticle(x, y, vx, vy, size, color, alpha))
+    }
+
     private fun spawnSandPuff(x: Float, y: Float, count: Int = 10) {
+        val allowed = (MAX_SAND_PARTICLES - sandParticles.size).coerceAtMost(count)
+        if (allowed <= 0) return
         val sandColor = when (oceanTheme) {
-            0 -> Color.parseColor("#D7CCC8")
-            1 -> Color.parseColor("#8D6E63")
-            2 -> Color.parseColor("#424242")
-            else -> Color.parseColor("#00897B")
+            0 -> COLOR_REEF_SAND
+            1 -> COLOR_BROWN
+            2 -> COLOR_VOLCANIC_PUFF
+            else -> COLOR_ATLANTIS_PUFF
         }
-        repeat(count) {
+        repeat(allowed) {
             val angle = Random.nextFloat() * Math.PI.toFloat() + Math.PI.toFloat()
             val speed = Random.nextFloat() * 2.5f + 0.8f
             sandParticles.add(
@@ -561,7 +1010,7 @@ class FrenzyView @JvmOverloads constructor(
             12 -> 2             // Seahorse bobbing
             6, 7 -> 3           // Bottom crawling (Starfish, Hermit Crab)
             8 -> 4              // Static clam
-            14, 16, 25 -> 5     // Jellyfish / Squid / Giant Squid pulsing
+            16, 25 -> 5         // Squid / Giant Squid pulsing (Blue Tang 14 swims horizontally via behavior 0)
             17 -> 16            // Octopus crawling + jet flee
             20 -> 6             // Stingray gliding
             21 -> 7             // Bursty Swordfish
@@ -582,42 +1031,42 @@ class FrenzyView @JvmOverloads constructor(
 
     private fun getSpeciesColor(index: Int): Int {
         return when (index) {
-            0 -> Color.parseColor("#FFD54F") // Guppy yellow-gold
-            1 -> Color.parseColor("#4FC3F7") // Neon Tetra Blue
-            2, 3 -> Color.parseColor("#CFD8DC") // Sardine/Anchovy Silver
-            4 -> Color.parseColor("#FF8A80") // Cardinal Red
-            5 -> Color.parseColor("#FFAB91") // Shrimp Pink
-            6 -> Color.parseColor("#FF5252") // Starfish Red
-            7 -> Color.parseColor("#8D6E63") // Hermit Crab Brown
-            8 -> Color.parseColor("#D7CCC8") // Clam shell
-            9 -> Color.parseColor("#FF7043") // Clownfish Orange
-            10 -> Color.parseColor("#FFEE58") // Butterfly yellow
-            11 -> Color.parseColor("#29B6F6") // Damselfish Cyan
-            12 -> Color.parseColor("#FFB74D") // Seahorse Coral
-            13 -> Color.parseColor("#00E5FF") // Neon Angelfish
-            14 -> Color.parseColor("#2979FF") // Blue Tang
-            15 -> Color.parseColor("#FFF3E0") // Lionfish striped
-            16 -> Color.parseColor("#00BCD4") // Squid Teal
-            17 -> Color.parseColor("#E040FB") // Octopus Purple
-            18 -> Color.parseColor("#90CAF9") // Dolphin Blue-Grey
-            19 -> Color.parseColor("#81C784") // Sea Turtle Green
-            20 -> Color.parseColor("#78909C") // Ray grey
-            21 -> Color.parseColor("#B0BEC5") // Swordfish Steel
-            22 -> Color.parseColor("#546E7A") // Shark Dark Grey
-            23 -> Color.parseColor("#212121") // Orca Black
-            24 -> Color.parseColor("#0288D1") // Whale Blue
-            25 -> Color.parseColor("#E040FB") // Giant Squid Purple
-            26 -> Color.parseColor("#004D40") // Sea Monster Deep Green
-            27 -> Color.parseColor("#FFD54F") // Electric Eel Bright Yellow
-            28 -> Color.parseColor("#C62828") // Lobster Red
-            29 -> Color.parseColor("#D7CCC8") // Sea Snail Beige Shell
-            30 -> Color.parseColor("#FF4081") // Sea Slug Pink Nudibranch
-            31 -> Color.parseColor("#90A4AE") // Giant Isopod Slate Grey
-            32 -> Color.parseColor("#FFD700") // Golden Reward Fish Gold
-            33 -> Color.parseColor("#D4E157") // Pufferfish Coral Yellow-Green
-            34 -> Color.parseColor("#00E676") // Sea Mantis Emerald Green
-            35 -> Color.parseColor("#BCAAA4") // Sand Flounder Speckled Beige
-            else -> Color.parseColor("#4CAF50")
+            0 -> COLOR_GOLD_YELLOW       // Guppy yellow-gold
+            1 -> COLOR_LIGHT_BLUE        // Neon Tetra Blue
+            2, 3 -> COLOR_SARDINE_SILVER // Sardine/Anchovy Silver
+            4 -> COLOR_TENDER_PINK       // Cardinal Red
+            5 -> COLOR_SHRIMP_PINK       // Shrimp Pink
+            6 -> COLOR_SALMON_RED        // Starfish Red
+            7 -> COLOR_BROWN             // Hermit Crab Brown
+            8 -> COLOR_REEF_SAND         // Clam shell
+            9 -> COLOR_CLOWN_ORANGE      // Clownfish Orange
+            10 -> COLOR_BUTTERFLY_YELLOW // Butterfly yellow
+            11 -> COLOR_DAMSEL_CYAN      // Damselfish Cyan
+            12 -> COLOR_SEAHORSE_CORAL   // Seahorse Coral
+            13 -> COLOR_CYAN             // Neon Angelfish
+            14 -> COLOR_ROYAL_BLUE       // Blue Tang
+            15 -> COLOR_LIONFISH_CREAM   // Lionfish striped
+            16 -> COLOR_SQUID_TEAL       // Squid Teal
+            17 -> COLOR_PURPLE_GLOW      // Octopus Purple
+            18 -> COLOR_DOLPHIN_LIGHT    // Dolphin Blue-Grey
+            19 -> COLOR_TURTLE_GREEN     // Sea Turtle Green
+            20 -> COLOR_BLUE_GREY        // Ray grey
+            21 -> COLOR_STEEL_SILVER     // Swordfish Steel
+            22 -> COLOR_SHARK_GREY       // Shark Dark Grey
+            23 -> COLOR_DARK_CHARCOAL    // Orca Black
+            24 -> COLOR_WHALE_BLUE       // Whale Blue
+            25 -> COLOR_PURPLE_GLOW      // Giant Squid Purple
+            26 -> COLOR_DEEP_TEAL        // Sea Monster Deep Green
+            27 -> COLOR_GOLD_YELLOW      // Electric Eel Bright Yellow
+            28 -> COLOR_LOBSTER_RED      // Lobster Red
+            29 -> COLOR_REEF_SAND        // Sea Snail Beige Shell
+            30 -> COLOR_SLUG_PINK        // Sea Slug Pink Nudibranch
+            31 -> COLOR_ISOPOD_SLATE     // Giant Isopod Slate Grey
+            32 -> COLOR_PURE_GOLD        // Golden Reward Fish Gold
+            33 -> COLOR_PUFFER_BODY      // Pufferfish Coral Yellow-Green
+            34 -> COLOR_EMERALD          // Sea Mantis Emerald Green
+            35 -> COLOR_SAND_BEIGE       // Sand Flounder Speckled Beige
+            else -> COLOR_GREEN
         }
     }
 
@@ -647,11 +1096,58 @@ class FrenzyView @JvmOverloads constructor(
         }
     }
 
-    private fun update() {
-        val now = System.currentTimeMillis()
+    private fun applyDirectionalStep(dx: Float, dy: Float, step: Float, isStunned: Boolean) {
+        if (width <= 0 || height <= 0) return
+        val minBoundX = 50f.coerceAtMost(width / 2f)
+        val maxBoundX = (width - 50f).coerceAtLeast(minBoundX)
+        val minBoundY = 50f.coerceAtMost(height / 2f)
+        val maxBoundY = (height - 50f).coerceAtLeast(minBoundY)
 
-        // 1. Spawning bubbles
-        if (Random.nextFloat() < 0.06f) {
+        val effDx = if (isStunned) -dx else dx
+        val effDy = if (isStunned) -dy else dy
+
+        playerX = (playerX + effDx * step).coerceIn(minBoundX, maxBoundX)
+        playerY = (playerY + effDy * step).coerceIn(minBoundY, maxBoundY)
+
+        if (effDx > 0.1f) {
+            playerFacingRight = !isStunned
+        } else if (effDx < -0.1f) {
+            playerFacingRight = isStunned
+        }
+    }
+
+    private fun updatePlayerInput(now: Long) {
+        var moveDx = 0f
+        var moveDy = 0f
+        if (pressedKeys.contains(KeyEvent.KEYCODE_DPAD_LEFT)) moveDx -= 1f
+        if (pressedKeys.contains(KeyEvent.KEYCODE_DPAD_RIGHT)) moveDx += 1f
+        if (pressedKeys.contains(KeyEvent.KEYCODE_DPAD_UP)) moveDy -= 1f
+        if (pressedKeys.contains(KeyEvent.KEYCODE_DPAD_DOWN)) moveDy += 1f
+
+        if (moveDx != 0f && moveDy != 0f) {
+            moveDx *= INV_SQRT2
+            moveDy *= INV_SQRT2
+        } else if (moveDx == 0f && moveDy == 0f && (analogX != 0f || analogY != 0f)) {
+            moveDx = analogX
+            moveDy = analogY
+        }
+
+        if (moveDx != 0f || moveDy != 0f) {
+            val isStunned = now < playerStunUntil
+            val speedMult = if (isStunned) 0.35f else 1.0f
+            applyDirectionalStep(moveDx, moveDy, playerHoldSpeed * speedMult, isStunned)
+        }
+    }
+
+    private fun update() {
+        if (width <= 0 || height <= 0 || gameOver || gameWon) return
+        val now = SystemClock.uptimeMillis()
+
+        // 0. Smooth continuous D-pad / Gamepad / Analog Stick movement
+        updatePlayerInput(now)
+
+        // 1. Spawning bubbles (capped for steady 60 FPS)
+        if (bubbles.size < MAX_BUBBLES && Random.nextFloat() < 0.06f) {
             bubbles.add(Bubble(Random.nextFloat() * width, height + 10f, Random.nextFloat() * 8f + 4f, Random.nextFloat() * 2.5f + 1f))
         }
 
@@ -677,7 +1173,7 @@ class FrenzyView @JvmOverloads constructor(
         }
 
         // 2. Ocean Floor seasons (60 seconds per theme)
-        val elapsed = now - gameStartTime
+        val elapsed = (now - gameStartTime).coerceAtLeast(0L)
         val themeLength = 60000L
         oceanTheme = ((elapsed / themeLength) % 4).toInt()
         val rem = elapsed % themeLength
@@ -694,26 +1190,26 @@ class FrenzyView @JvmOverloads constructor(
         }
 
         // AI-to-AI Eating Logic (Rigid Size Hierarchy: larger eats strictly smaller)
-        val deadFishIndices = mutableSetOf<Int>()
-        for (i in 0 until otherFish.size) {
+        deadFishIndices.clear()
+        val fishCount = otherFish.size
+        for (i in 0 until fishCount) {
             val f1 = otherFish[i]
             if (f1.behavior == 4) continue // Clams don't hunt
-            if (i in deadFishIndices) continue
+            if (deadFishIndices.contains(i)) continue
+            val r1 = getFishRadius(f1.size)
 
-            for (j in 0 until otherFish.size) {
+            for (j in 0 until fishCount) {
                 if (i == j) continue
+                if (deadFishIndices.contains(j)) continue
                 val f2 = otherFish[j]
-                if (j in deadFishIndices) continue
                 if (f2.isBuried && f2.burrowProgress > 0.4f) continue // Protected under bottom sand!
 
                 if (f1.size > f2.size) {
                     val dx = f2.x - f1.x
                     val dy = f2.y - f1.y
-                    val dist = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                    val r1 = getFishRadius(f1.size)
                     val r2 = getFishRadius(f2.size)
-
-                    if (dist < r1 + r2 - 12f) {
+                    val hitThresh = r1 + r2 - 12f
+                    if (hitThresh > 0f && (dx * dx + dy * dy) < hitThresh * hitThresh) {
                         // Check if prey is an inflated defending pufferfish
                         if (f2.speciesIndex == 33 && f2.isStartled) {
                             // Bigger hunter gets deflected / pricked by defensive spikes!
@@ -723,8 +1219,7 @@ class FrenzyView @JvmOverloads constructor(
                         }
 
                         // Check mouth direction of hunter (f1)
-                        val f1FacingRight = f1.facingRight
-                        val f1CanEat = if (f1FacingRight) dx > -12f else dx < 12f
+                        val f1CanEat = if (f1.facingRight) dx > -12f else dx < 12f
                         if (f1CanEat) {
                             f1.isEating = true
                             f1.eatStartTime = now
@@ -733,8 +1228,8 @@ class FrenzyView @JvmOverloads constructor(
                                 repeat(10) {
                                     val vx = Random.nextFloat() * 10f - 5f
                                     val vy = Random.nextFloat() * 10f - 5f
-                                    val sparkColor = if (Random.nextBoolean()) Color.parseColor("#00E5FF") else Color.parseColor("#FFEA00")
-                                    mineParticles.add(MineParticle(f2.x, f2.y, vx, vy, Random.nextFloat() * 4f + 2f, sparkColor, 255))
+                                    val sparkColor = if (Random.nextBoolean()) COLOR_CYAN else COLOR_SPARK_YELLOW
+                                    addMineParticle(f2.x, f2.y, vx, vy, Random.nextFloat() * 4f + 2f, sparkColor, 255)
                                 }
                             }
                             // AI growth: fish grows when it eats another fish.
@@ -758,30 +1253,51 @@ class FrenzyView @JvmOverloads constructor(
             }
         }
         if (deadFishIndices.isNotEmpty()) {
-            val temp = otherFish.filterIndexed { index, _ -> !deadFishIndices.contains(index) }
-            otherFish.clear()
-            otherFish.addAll(temp)
+            var writeIdx = 0
+            for (i in 0 until otherFish.size) {
+                if (!deadFishIndices.contains(i)) {
+                    if (writeIdx != i) {
+                        otherFish[writeIdx] = otherFish[i]
+                    }
+                    writeIdx++
+                }
+            }
+            while (otherFish.size > writeIdx) {
+                otherFish.removeAt(otherFish.size - 1)
+            }
         }
 
         // 4. Update AI Fish & Collision Logic
         val fIterator = otherFish.iterator()
         val playerRadius = getFishRadius(playerSize)
+        val minBoundX = 50f.coerceAtMost(width / 2f)
+        val maxBoundX = (width - 50f).coerceAtLeast(minBoundX)
+        val maxSwimY = (height - 80f).coerceAtLeast(80f)
 
         while (fIterator.hasNext()) {
             val fish = fIterator.next()
             fish.swimCycle += 0.08f
 
             // Threat detection & sand burrowing state machine for bottom camouflage creatures
-            val canBurrow = (fish.behavior in intArrayOf(3, 12, 13, 15, 18, 19) || fish.speciesIndex in intArrayOf(7, 20, 28, 29, 31, 34, 35)) && fish.y > height - 150f
+            val canBurrow = isBurrowableFish(fish) && fish.y > height - 150f
             if (canBurrow) {
                 val dxP = playerX - fish.x
                 val dyP = playerY - fish.y
-                val distP = Math.hypot(dxP.toDouble(), dyP.toDouble()).toFloat()
-                val playerThreat = (playerSize > fish.size) && (distP < 240f) && (playerY > height - 200f)
-                
-                // Check if any larger AI predator is hunting nearby
-                val aiThreat = otherFish.any { other ->
-                    other !== fish && other.size > fish.size && Math.hypot((other.x - fish.x).toDouble(), (other.y - fish.y).toDouble()) < 210.0 && other.y > height - 180f
+                val distPSq = dxP * dxP + dyP * dyP
+                val playerThreat = (playerSize > fish.size) && (distPSq < 240f * 240f) && (playerY > height - 200f)
+
+                // Check if any larger AI predator is hunting nearby (zero-alloc loop)
+                var aiThreat = false
+                for (k in 0 until otherFish.size) {
+                    val other = otherFish[k]
+                    if (other !== fish && other.size > fish.size && other.y > height - 180f) {
+                        val odx = other.x - fish.x
+                        val ody = other.y - fish.y
+                        if (odx * odx + ody * ody < 210f * 210f) {
+                            aiThreat = true
+                            break
+                        }
+                    }
                 }
 
                 if (playerThreat || aiThreat) {
@@ -792,7 +1308,7 @@ class FrenzyView @JvmOverloads constructor(
                     }
                 } else {
                     // Safe! If buried for at least 2.2s and threat is far away, emerge!
-                    if (fish.isBuried && (now - fish.burrowStartTime > 2200L) && (distP > 280f)) {
+                    if (fish.isBuried && (now - fish.burrowStartTime > 2200L) && (distPSq > 280f * 280f)) {
                         fish.isBuried = false
                         fish.unburrowTime = now
                         spawnSandPuff(fish.x, fish.y, 8)
@@ -817,14 +1333,14 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 1 -> { // Schooling group
                     val schoolYOffset = sin(fish.swimCycle.toDouble() + fish.groupOffset).toFloat() * 1.5f
-                    fish.y += schoolYOffset
+                    fish.y = (fish.y + schoolYOffset).coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
                     fish.x += if (fish.facingRight) fish.speed else -fish.speed
                 }
                 2 -> { // Seahorse Bobbing vertically
-                    fish.y += sin(fish.swimCycle.toDouble()).toFloat() * 2f
+                    fish.y = (fish.y + sin(fish.swimCycle.toDouble()).toFloat() * 2f).coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
                     fish.x += (if (fish.facingRight) fish.speed else -fish.speed) * 0.3f
                 }
-                3 -> { // Floor Crawl (Hermit Crab)
+                3 -> { // Floor Crawl (Starfish, Hermit Crab)
                     if (fish.isStartled && now - fish.startleTime < 2000L) {
                         // Startled: Retracted in shell, does not move
                     } else {
@@ -837,20 +1353,22 @@ class FrenzyView @JvmOverloads constructor(
                     val cycleIndex = (fish.swimCycle / 3f).toInt() % 3
                     fish.clamsOpen = (cycleIndex == 1) // Opens shell in middle of cycle
                 }
-                5 -> { // Jellyfish / Squid pulsing upwards/diagonally
+                5 -> { // Squid / Giant Squid pulsing diagonally across the ocean
                     val pulse = sin(fish.swimCycle.toDouble()).toFloat()
                     if (pulse > 0f) {
-                        fish.y -= fish.speed * pulse
-                        if (fish.speciesIndex == 16) { // Squid pulses horizontally
+                        fish.y = (fish.y - fish.speed * pulse).coerceAtLeast(80f)
+                        if (fish.speciesIndex == 16 || fish.speciesIndex == 25) {
                             fish.x += (if (fish.facingRight) fish.speed * 1.5f else -fish.speed * 1.5f) * pulse
+                        } else {
+                            fish.x += (if (fish.facingRight) fish.speed else -fish.speed) * pulse
                         }
                     } else {
-                        fish.y += fish.speed * 0.3f // slow sinking
+                        fish.y = (fish.y + fish.speed * 0.3f).coerceAtMost(maxSwimY) // slow sinking
                     }
                 }
                 6 -> { // Stingray gliding along sea bed
                     fish.x += if (fish.facingRight) fish.speed else -fish.speed
-                    fish.y = height - 100f + sin(fish.swimCycle.toDouble()).toFloat() * 12f
+                    fish.y = (height - 100f + sin(fish.swimCycle.toDouble()).toFloat() * 12f).coerceAtLeast(80f)
                 }
                 7 -> { // Bursty Barracuda / Swordfish
                     val cycle = (fish.swimCycle % 8f)
@@ -860,44 +1378,44 @@ class FrenzyView @JvmOverloads constructor(
                 8 -> { // Shrimp darting away from player
                     val dxP = playerX - fish.x
                     val dyP = playerY - fish.y
-                    val dP = Math.sqrt((dxP * dxP + dyP * dyP).toDouble()).toFloat()
-                    if (dP < 220f) { // Dart backwards
+                    if (dxP * dxP + dyP * dyP < 220f * 220f) { // Dart backwards
                         fish.facingRight = dxP < 0f
                         fish.x += if (fish.facingRight) fish.speed * 2.5f else -fish.speed * 2.5f
-                        fish.y += (if (dyP < 0f) fish.speed else -fish.speed) * 1.2f
+                        fish.y = (fish.y + (if (dyP < 0f) fish.speed else -fish.speed) * 1.2f)
+                            .coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
                     } else {
                         fish.x += if (fish.facingRight) fish.speed * 0.3f else -fish.speed * 0.3f
                     }
                 }
                 9 -> { // Sea Turtle: Slow gentle straight swim
                     fish.x += if (fish.facingRight) fish.speed else -fish.speed
-                    fish.y += sin(fish.swimCycle.toDouble() * 0.4).toFloat() * 0.8f
+                    fish.y = (fish.y + sin(fish.swimCycle.toDouble() * 0.4).toFloat() * 0.8f).coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
                 }
                 10 -> { // Sea Monster: Serpentine heavy bobbing
                     fish.x += if (fish.facingRight) fish.speed else -fish.speed
-                    fish.y += sin(fish.swimCycle.toDouble() * 0.5).toFloat() * 3.5f
+                    fish.y = (fish.y + sin(fish.swimCycle.toDouble() * 0.5).toFloat() * 3.5f).coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
                 }
                 11 -> { // Electric Eel serpentine movement
                     fish.x += if (fish.facingRight) fish.speed else -fish.speed
-                    fish.y += sin(fish.swimCycle.toDouble() * 0.8).toFloat() * 1.5f
+                    fish.y = (fish.y + sin(fish.swimCycle.toDouble() * 0.8).toFloat() * 1.5f).coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
                 }
                 12 -> { // Lobster crawling + aggression / tail flip flee
                     val dxP = playerX - fish.x
                     val dyP = playerY - fish.y
-                    val distP = Math.hypot(dxP.toDouble(), dyP.toDouble()).toFloat()
+                    val distPSq = dxP * dxP + dyP * dyP
 
-                    if (fish.size > playerSize && distP < 190f && playerY > height - 150f) {
+                    if (fish.size > playerSize && distPSq < 190f * 190f && playerY > height - 150f) {
                         // Large predatory lobster advances towards small player fish!
                         fish.facingRight = dxP > 0
                         fish.x += if (fish.facingRight) fish.speed * 2.2f else -fish.speed * 2.2f
-                        fish.y = height - 60f
+                        fish.y = (height - 60f).coerceAtLeast(60f)
                     } else if (fish.isStartled && now - fish.startleTime < 1200L) {
                         // Dart backwards horizontally and rise slightly
                         fish.x += (if (fish.facingRight) -fish.speed else fish.speed) * 3.2f
-                        fish.y = (fish.y - 4f).coerceAtLeast(height - 180f)
+                        fish.y = (fish.y - 4f).coerceAtLeast((height - 180f).coerceAtLeast(60f))
                     } else {
                         // Crawl on bottom
-                        fish.y = height - 60f
+                        fish.y = (height - 60f).coerceAtLeast(60f)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                         if (fish.x < 50f) fish.facingRight = true
                         if (fish.x > width - 50f) fish.facingRight = false
@@ -907,7 +1425,7 @@ class FrenzyView @JvmOverloads constructor(
                     if (fish.isStartled && now - fish.startleTime < 2500L) {
                         // Retreat inside shell, no movement
                     } else {
-                        fish.y = height - 55f
+                        fish.y = (height - 55f).coerceAtLeast(60f)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                         if (fish.x < 50f) fish.facingRight = true
                         if (fish.x > width - 50f) fish.facingRight = false
@@ -916,10 +1434,10 @@ class FrenzyView @JvmOverloads constructor(
                 14 -> { // Sea Slug slow crawl
                     if (fish.isStartled && now - fish.startleTime < 2500L) {
                         // Startled: contracts and crawls extremely slowly
-                        fish.y = height - 55f
+                        fish.y = (height - 55f).coerceAtLeast(60f)
                         fish.x += (if (fish.facingRight) fish.speed else -fish.speed) * 0.2f
                     } else {
-                        fish.y = height - 55f + sin(fish.swimCycle.toDouble() * 0.4).toFloat() * 2f
+                        fish.y = (height - 55f + sin(fish.swimCycle.toDouble() * 0.4).toFloat() * 2f).coerceAtLeast(60f)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                         if (fish.x < 50f) fish.facingRight = true
                         if (fish.x > width - 50f) fish.facingRight = false
@@ -929,7 +1447,7 @@ class FrenzyView @JvmOverloads constructor(
                     if (fish.isStartled && now - fish.startleTime < 2500L) {
                         // Rolled in a ball, stops moving
                     } else {
-                        fish.y = height - 60f
+                        fish.y = (height - 60f).coerceAtLeast(60f)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                         if (fish.x < 50f) fish.facingRight = true
                         if (fish.x > width - 50f) fish.facingRight = false
@@ -940,14 +1458,14 @@ class FrenzyView @JvmOverloads constructor(
                         // Jet pulsing away from threat
                         val pulse = sin(fish.swimCycle.toDouble() * 1.5).toFloat()
                         if (pulse > 0f) {
-                            fish.y -= fish.speed * 1.3f * pulse
+                            fish.y = (fish.y - fish.speed * 1.3f * pulse).coerceAtLeast(80f)
                             fish.x += (if (fish.facingRight) fish.speed * 1.2f else -fish.speed * 1.2f) * pulse
                         } else {
-                            fish.y = (fish.y + fish.speed * 0.4f).coerceAtMost(height - 60f)
+                            fish.y = (fish.y + fish.speed * 0.4f).coerceAtMost((height - 60f).coerceAtLeast(60f))
                         }
                     } else {
                         // Crawl on bottom
-                        fish.y = height - 60f
+                        fish.y = (height - 60f).coerceAtLeast(60f)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                         if (fish.x < 50f) fish.facingRight = true
                         if (fish.x > width - 50f) fish.facingRight = false
@@ -956,21 +1474,23 @@ class FrenzyView @JvmOverloads constructor(
                 17 -> { // Pufferfish / Blowfish: only defends (inflates) against BIGGER creatures
                     val dxP = playerX - fish.x
                     val dyP = playerY - fish.y
-                    val dP = Math.sqrt((dxP * dxP + dyP * dyP).toDouble()).toFloat()
-                    val isPlayerBiggerThreat = (playerSize > fish.size) && (dP < 220f)
+                    val dPSq = dxP * dxP + dyP * dyP
+                    val isPlayerBiggerThreat = (playerSize > fish.size) && (dPSq < 220f * 220f)
 
                     // Check if any nearby AI fish is larger than this pufferfish
                     var isAIBiggerThreat = false
-                    for (other in otherFish) {
+                    for (k in 0 until otherFish.size) {
+                        val other = otherFish[k]
                         if (other !== fish && other.size > fish.size) {
-                            val dAI = Math.hypot((other.x - fish.x).toDouble(), (other.y - fish.y).toDouble()).toFloat()
-                            if (dAI < 180f) {
+                            val odx = other.x - fish.x
+                            val ody = other.y - fish.y
+                            if (odx * odx + ody * ody < 180f * 180f) {
                                 isAIBiggerThreat = true
                                 break
                             }
                         }
                     }
-                    
+
                     if (isPlayerBiggerThreat || isAIBiggerThreat) {
                         // Threat from bigger creature: Inflate defensively!
                         if (!fish.isStartled) {
@@ -978,11 +1498,11 @@ class FrenzyView @JvmOverloads constructor(
                             fish.startleTime = now
                         }
                         // Don't run away: drift slowly
-                        fish.y += sin(fish.swimCycle.toDouble() * 0.5).toFloat() * 0.2f
-                    } else if (dP > 300f) {
+                        fish.y = (fish.y + sin(fish.swimCycle.toDouble() * 0.5).toFloat() * 0.2f).coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
+                    } else if (dPSq > 300f * 300f) {
                         // Safe: Deflate!
                         fish.isStartled = false
-                        fish.y += sin(fish.swimCycle.toDouble() * 0.3).toFloat() * 0.4f
+                        fish.y = (fish.y + sin(fish.swimCycle.toDouble() * 0.3).toFloat() * 0.4f).coerceIn(70f.coerceAtMost(maxSwimY), maxSwimY)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                     } else {
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
@@ -991,17 +1511,19 @@ class FrenzyView @JvmOverloads constructor(
                 18 -> { // Sea Mantis (Stomatopod): Floor stalking + explosive raptorial strike
                     val dxP = playerX - fish.x
                     val dyP = playerY - fish.y
-                    val distP = Math.hypot(dxP.toDouble(), dyP.toDouble()).toFloat()
+                    val distPSq = dxP * dxP + dyP * dyP
 
-                    if (distP < 210f && playerY > height - 150f && !fish.isBuried) {
+                    if (distPSq < 210f * 210f && playerY > height - 150f && !fish.isBuried) {
                         // Target is within strike range! Turn and lunge with speed
                         fish.facingRight = dxP > 0
-                        val lungeSpeed = if (fish.size > playerSize) 6.8f else 4.2f
+                        val lungeSpeed = if (fish.size > playerSize) 6.8f * getDifficultySpeedMultiplier() else 4.2f
                         fish.x += if (fish.facingRight) lungeSpeed else -lungeSpeed
-                        fish.y = (height - 60f + sin(fish.swimCycle.toDouble() * 3.0).toFloat() * 4f).coerceIn(height - 120f, height - 45f)
+                        val minMantisY = (height - 120f).coerceAtLeast(40f)
+                        val maxMantisY = (height - 45f).coerceAtLeast(minMantisY)
+                        fish.y = (height - 60f + sin(fish.swimCycle.toDouble() * 3.0).toFloat() * 4f).coerceIn(minMantisY, maxMantisY)
                     } else if (!fish.isBuried) {
                         // Floor crawl
-                        fish.y = height - 58f
+                        fish.y = (height - 58f).coerceAtLeast(60f)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                         if (fish.x < 50f) fish.facingRight = true
                         if (fish.x > width - 50f) fish.facingRight = false
@@ -1009,7 +1531,7 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 19 -> { // Sand Flounder / Flatfish: Undulating floor glide + sand camouflage
                     if (!fish.isBuried) {
-                        fish.y = height - 58f + sin(fish.swimCycle.toDouble() * 0.6).toFloat() * 1.5f
+                        fish.y = (height - 58f + sin(fish.swimCycle.toDouble() * 0.6).toFloat() * 1.5f).coerceAtLeast(60f)
                         fish.x += if (fish.facingRight) fish.speed else -fish.speed
                         if (fish.x < 50f) fish.facingRight = true
                         if (fish.x > width - 50f) fish.facingRight = false
@@ -1017,15 +1539,14 @@ class FrenzyView @JvmOverloads constructor(
                 }
             }
 
-            // AI Vision & Reaction (Flee / Chase) - only when not buried in sand
+            // AI Vision & Reaction (Flee / Chase) - zero-alloc inline scan (no capturing local function)
             if (fish.behavior != 4 && fish.behavior != 5 && fish.behavior != 17 && (!fish.isBuried || fish.burrowProgress < 0.4f)) {
-                // Size-scaled AI Vision: Smaller creatures have reduced vision; larger and apex predators have sharp, far-reaching vision
                 val maxVisionDist = when (fish.size) {
-                    0 -> 75f   // Tiny prey (Guppy, Shrimp, Sardine, Snail, Slug): nearsighted (75px)
-                    1 -> 120f  // Small fish (Clownfish, Flounder, Butterflyfish): 120px
-                    2 -> 180f  // Medium predators (Angelfish, Tang, Lionfish, Squid): 180px
-                    3 -> 260f  // Large hunters (Dolphin, Stingray, Swordfish, Eel): 260px
-                    else -> 360f // Apex giants (Shark, Orca, Whale, Sea Monster): 360px far-reaching hawk vision!
+                    0 -> 75f   // Tiny prey: nearsighted (75px)
+                    1 -> 120f  // Small fish: 120px
+                    2 -> 180f  // Medium predators: 180px
+                    3 -> 260f  // Large hunters: 260px
+                    else -> 360f // Apex giants: 360px far-reaching hawk vision
                 }
                 val maxVisionDepth = when (fish.size) {
                     0 -> 30f
@@ -1034,73 +1555,70 @@ class FrenzyView @JvmOverloads constructor(
                     3 -> 110f
                     else -> 150f
                 }
-                
+                val behindVisionDist = maxVisionDist / 3.0f
+                val maxVisionDistSq = maxVisionDist * maxVisionDist
+                val behindVisionDistSq = behindVisionDist * behindVisionDist
+
                 var threatOnLeft = false
                 var threatOnRight = false
-
-                var closestThreatLeftX = 0f
                 var closestThreatLeftY = 0f
-                var minThreatLeftDist = Float.MAX_VALUE
-
-                var closestThreatRightX = 0f
+                var minThreatLeftDistSq = Float.MAX_VALUE
                 var closestThreatRightY = 0f
-                var minThreatRightDist = Float.MAX_VALUE
-                
+                var minThreatRightDistSq = Float.MAX_VALUE
                 var closestPreyX = 0f
                 var closestPreyY = 0f
-                var minPreyDist = Float.MAX_VALUE
+                var minPreyDistSq = Float.MAX_VALUE
 
-                fun checkVision(tx: Float, ty: Float, tSize: Int) {
+                val startIdx = if (!gameOver && !gameWon) -1 else 0
+                for (vIdx in startIdx until otherFish.size) {
+                    val tx: Float
+                    val ty: Float
+                    val tSize: Int
+                    if (vIdx == -1) {
+                        tx = playerX
+                        ty = playerY
+                        tSize = playerSize
+                    } else {
+                        val other = otherFish[vIdx]
+                        if (other === fish) continue
+                        if (other.isBuried && other.burrowProgress > 0.4f) continue
+                        tx = other.x
+                        ty = other.y
+                        tSize = other.size
+                    }
+
                     val dx = tx - fish.x
                     val dy = ty - fish.y
-                    val dist = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                    
-                    // Directional Vision: Fish vision is directed toward front, up, and down.
-                    // A target is in primary visual field if it is in front or vertically aligned (up/down).
                     val isAhead = if (fish.facingRight) dx >= -10f else dx <= 10f
-                    val isInDepth = Math.abs(dy) < maxVisionDepth
+                    val isInDepth = abs(dy) < maxVisionDepth
+                    val effectiveMaxDistSq = if (isAhead || isInDepth) maxVisionDistSq else behindVisionDistSq
+                    val distSq = dx * dx + dy * dy
+                    if (distSq > effectiveMaxDistSq) continue
 
-                    // Ability to detect/feel creatures behind is worse: strictly limited to less than 1/3 of vision range!
-                    val effectiveMaxDist = if (isAhead || isInDepth) maxVisionDist else (maxVisionDist / 3.0f)
-
-                    if (dist > effectiveMaxDist) return
-
-                    if (tSize > fish.size) { // Threat detection (can sense large threats behind if within 1/3 distance)
+                    if (tSize > fish.size) {
                         if (dx < 0f) {
                             threatOnLeft = true
-                            if (dist < minThreatLeftDist) {
-                                minThreatLeftDist = dist
-                                closestThreatLeftX = tx
+                            if (distSq < minThreatLeftDistSq) {
+                                minThreatLeftDistSq = distSq
                                 closestThreatLeftY = ty
                             }
                         } else if (dx > 0f) {
                             threatOnRight = true
-                            if (dist < minThreatRightDist) {
-                                minThreatRightDist = dist
-                                closestThreatRightX = tx
+                            if (distSq < minThreatRightDistSq) {
+                                minThreatRightDistSq = distSq
                                 closestThreatRightY = ty
                             }
                         }
-                    } else if (isAhead && isInDepth && tSize < fish.size) { // Prey chase detection (chases prey ahead in field of view)
-                        if (dist < minPreyDist) {
-                            minPreyDist = dist
+                    } else if (isAhead && isInDepth && tSize < fish.size) {
+                        if (distSq < minPreyDistSq) {
+                            minPreyDistSq = distSq
                             closestPreyX = tx
                             closestPreyY = ty
                         }
                     }
                 }
 
-                // Check Player
-                if (!gameOver && !gameWon) {
-                    checkVision(playerX, playerY, playerSize)
-                }
-                
-                // Check other AI fish
-                for (other in otherFish) {
-                    if (other === fish) continue
-                    if (other.isBuried && other.burrowProgress > 0.4f) continue // Ignore buried fish
-                    checkVision(other.x, other.y, other.size)
-                }
+                val isFloorDweller = isBottomBehavior(fish.behavior)
 
                 // React to Threat (Flee)
                 if (threatOnLeft || threatOnRight) {
@@ -1108,28 +1626,24 @@ class FrenzyView @JvmOverloads constructor(
                     fish.startleTime = now
 
                     if (threatOnLeft && threatOnRight) {
-                        // Cornered! Swim up or down depending on average threat vertical position
-                        if (fish.behavior != 3 && fish.behavior !in 12..16 && fish.behavior !in 18..19) {
+                        if (!isFloorDweller) {
                             val avgThreatY = (closestThreatLeftY + closestThreatRightY) / 2f
                             if (avgThreatY > fish.y) {
                                 fish.y = (fish.y - fish.speed * 1.5f).coerceAtLeast(80f)
                             } else {
-                                fish.y = (fish.y + fish.speed * 1.5f).coerceAtMost(height - 80f)
+                                fish.y = (fish.y + fish.speed * 1.5f).coerceAtMost(maxSwimY)
                             }
                         } else {
-                            // Floor dwellers cornered!
                             when (fish.behavior) {
                                 12 -> { // Lobster: sudden vertical tail-flip jump to clear threats
-                                    fish.y = (fish.y - fish.speed * 4.2f).coerceAtLeast(height - 220f)
+                                    fish.y = (fish.y - fish.speed * 4.2f).coerceAtLeast((height - 220f).coerceAtLeast(60f))
                                 }
                                 16 -> { // Octopus: jet propulsion straight up to escape
-                                    fish.y = (fish.y - fish.speed * 3.5f).coerceAtLeast(height - 260f)
+                                    fish.y = (fish.y - fish.speed * 3.5f).coerceAtLeast((height - 260f).coerceAtLeast(60f))
                                 }
-                                // Snails (13), Slugs (14), Isopods (15), Hermit Crabs (3), Mantis (18), Flounder (19) shelter in-place in sand
                             }
                         }
                     } else if (threatOnLeft) {
-                        // Flee to the right
                         fish.facingRight = true
                         if (fish.x < 65f) {
                             fish.facingRight = true
@@ -1137,16 +1651,15 @@ class FrenzyView @JvmOverloads constructor(
                             fish.facingRight = false
                         }
 
-                        if (fish.behavior != 3 && fish.behavior !in 12..16 && fish.behavior !in 18..19) {
+                        if (!isFloorDweller) {
                             if (closestThreatLeftY < fish.y) {
-                                fish.y = (fish.y + fish.speed * 0.6f).coerceAtMost(height - 80f)
+                                fish.y = (fish.y + fish.speed * 0.6f).coerceAtMost(maxSwimY)
                             } else {
                                 fish.y = (fish.y - fish.speed * 0.6f).coerceAtLeast(80f)
                             }
                         }
                         fish.x += if (fish.facingRight) fish.speed * 0.8f else -fish.speed * 0.8f
                     } else { // threatOnRight
-                        // Flee to the left
                         fish.facingRight = false
                         if (fish.x < 65f) {
                             fish.facingRight = true
@@ -1154,20 +1667,20 @@ class FrenzyView @JvmOverloads constructor(
                             fish.facingRight = false
                         }
 
-                        if (fish.behavior != 3 && fish.behavior !in 12..16 && fish.behavior !in 18..19) {
+                        if (!isFloorDweller) {
                             if (closestThreatRightY < fish.y) {
-                                fish.y = (fish.y + fish.speed * 0.6f).coerceAtMost(height - 80f)
+                                fish.y = (fish.y + fish.speed * 0.6f).coerceAtMost(maxSwimY)
                             } else {
                                 fish.y = (fish.y - fish.speed * 0.6f).coerceAtLeast(80f)
                             }
                         }
                         fish.x += if (fish.facingRight) fish.speed * 0.8f else -fish.speed * 0.8f
                     }
-                } 
+                }
                 // React to Prey (Chase) - only if not fleeing
-                else if (minPreyDist != Float.MAX_VALUE) {
+                else if (minPreyDistSq != Float.MAX_VALUE) {
                     fish.facingRight = closestPreyX > fish.x
-                    
+
                     // Enforce boundary constraint to prevent edge jittering
                     if (fish.x < 65f) {
                         fish.facingRight = true
@@ -1183,9 +1696,9 @@ class FrenzyView @JvmOverloads constructor(
                         else -> 0.8f // Apex predators close in swiftly
                     }
 
-                    if (fish.behavior != 3 && fish.behavior !in 12..16 && fish.behavior !in 18..19) {
+                    if (!isFloorDweller) {
                         if (closestPreyY > fish.y) {
-                            fish.y = (fish.y + fish.speed * pursuitSpeedMult).coerceAtMost(height - 80f)
+                            fish.y = (fish.y + fish.speed * pursuitSpeedMult).coerceAtMost(maxSwimY)
                         } else {
                             fish.y = (fish.y - fish.speed * pursuitSpeedMult).coerceAtLeast(80f)
                         }
@@ -1194,29 +1707,34 @@ class FrenzyView @JvmOverloads constructor(
                 }
             }
 
-            // Boundary cleanups
-            if (fish.behavior != 3 && fish.behavior != 4 && fish.behavior !in 12..16 && fish.behavior != 18 && fish.behavior != 19) {
-                if ((fish.facingRight && fish.x > width + 250f) || (!fish.facingRight && fish.x < -250f)) {
+            // Boundary cleanups (both horizontal and vertical so no fish ever leaks off-screen)
+            if (!isBottomBehavior(fish.behavior)) {
+                if ((fish.facingRight && fish.x > width + 250f) ||
+                    (!fish.facingRight && fish.x < -250f) ||
+                    fish.y < -250f ||
+                    fish.y > height + 250f
+                ) {
                     fIterator.remove()
                     continue
                 }
             }
 
             // Collision check
+            if (gameOver || gameWon) continue
             if (fish.isBuried && fish.burrowProgress > 0.4f) {
-                // Creature is safely concealed under bottom sand! Enemies cannot eat or harm it!
+                // Creature is safely concealed under bottom sand!
                 continue
             }
 
             val dx = fish.x - playerX
             val dy = fish.y - playerY
-            val dist = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
             var aiRadius = getFishRadius(fish.size)
             if (fish.speciesIndex == 33 && fish.isStartled) {
                 aiRadius *= 1.7f
             }
+            val hitThresh = playerRadius + aiRadius - 12f
 
-            if (dist < playerRadius + aiRadius - 12f) {
+            if (hitThresh > 0f && (dx * dx + dy * dy) < hitThresh * hitThresh) {
                 if (fish.speciesIndex == 33) { // Pufferfish / Blowfish
                     if (playerSize > fish.size) {
                         if (fish.isStartled) {
@@ -1224,30 +1742,22 @@ class FrenzyView @JvmOverloads constructor(
                             if (now >= playerShieldUntil) {
                                 lives--
                                 stageEatenCount = 0 // Reset level food progress — player was hurt by puffer spikes!
-                                deathReason = context.getString(R.string.frenzy_death_pufferfish)
+                                deathReason = deathPufferfishStr
                                 deathReasonDisplayUntil = now + 1800L
                                 playerShieldUntil = now + 4000L // 4 seconds invulnerable shield
                                 SoundManager.playError()
-                                
+
                                 if (lives <= 0) {
-                                    gameOver = true
-                                    val isNewHigh = score > best
-                                    if (isNewHigh) {
-                                        ScoreManager.updateHighScore(context, gameKey, score)
-                                        best = score
-                                    }
-                                    celebrationManager.start(width / 2f, height / 2f)
-                                    onGameOver?.invoke(score)
+                                    triggerGameOver(now)
+                                    break
                                 }
                             }
-                            // bounce player away
-                            playerX += if (playerFacingRight) -65f else 65f
+                            // Bounce player away (safely clamped within ocean bounds)
+                            playerX = (playerX + if (playerFacingRight) -65f else 65f).coerceIn(minBoundX, maxBoundX)
                             continue
                         }
                         // If not startled, player can eat pufferfish (falls through to eating loop below)!
                     }
-                    // If player is smaller than pufferfish, pufferfish does not defend against player;
-                    // instead falls through to predator loop where bigger pufferfish eats smaller player!
                 }
 
                 if (fish.speciesIndex == 27) { // Electric Eel
@@ -1268,19 +1778,13 @@ class FrenzyView @JvmOverloads constructor(
                             repeat(16) {
                                 val vx = Random.nextFloat() * 14f - 7f
                                 val vy = Random.nextFloat() * 14f - 7f
-                                val sparkColor = if (Random.nextBoolean()) Color.parseColor("#00E5FF") else Color.parseColor("#FFEA00")
-                                mineParticles.add(MineParticle(playerX, playerY, vx, vy, Random.nextFloat() * 6f + 3f, sparkColor, 255))
+                                val sparkColor = if (Random.nextBoolean()) COLOR_CYAN else COLOR_SPARK_YELLOW
+                                addMineParticle(playerX, playerY, vx, vy, Random.nextFloat() * 6f + 3f, sparkColor, 255)
                             }
 
                             if (lives <= 0) {
-                                gameOver = true
-                                val isNewHigh = score > best
-                                if (isNewHigh) {
-                                    ScoreManager.updateHighScore(context, gameKey, score)
-                                    best = score
-                                }
-                                celebrationManager.start(width / 2f, height / 2f)
-                                onGameOver?.invoke(score)
+                                triggerGameOver(now)
+                                break
                             } else {
                                 playerX = width / 2f
                                 playerY = height / 2f
@@ -1292,7 +1796,7 @@ class FrenzyView @JvmOverloads constructor(
                         if (now >= playerShieldUntil) {
                             playerStunUntil = now + 2500L
                             SoundManager.playError()
-                            deathReason = context.getString(R.string.frenzy_death_eel)
+                            deathReason = deathEelStr
                             deathReasonDisplayUntil = now + 1800L
                         }
                         fish.facingRight = !fish.facingRight
@@ -1301,12 +1805,12 @@ class FrenzyView @JvmOverloads constructor(
                     }
                     // If playerSize > fish.size, fall through to main eating loop below so player can eat the Eel!
                 }
-                
+
                 if (fish.speciesIndex == 15 && playerSize < 3) { // Lionfish (Poison touch)
                     if (now >= playerShieldUntil) {
                         playerStunUntil = now + 1500L // Stunned/poisoned for 1.5s
                         SoundManager.playError()
-                        deathReason = context.getString(R.string.frenzy_death_lionfish)
+                        deathReason = deathLionfishStr
                         deathReasonDisplayUntil = now + 1500L
                     }
                     // bounce away
@@ -1334,18 +1838,12 @@ class FrenzyView @JvmOverloads constructor(
                             repeat(14) {
                                 val vx = Random.nextFloat() * 10f - 5f
                                 val vy = Random.nextFloat() * 10f - 5f
-                                mineParticles.add(MineParticle(playerX, playerY, vx, vy, Random.nextFloat() * 5f + 3f, Color.parseColor("#E53935"), 255))
+                                addMineParticle(playerX, playerY, vx, vy, Random.nextFloat() * 5f + 3f, COLOR_CRIMSON_RED, 255)
                             }
 
                             if (lives <= 0) {
-                                gameOver = true
-                                val isNewHigh = score > best
-                                if (isNewHigh) {
-                                    ScoreManager.updateHighScore(context, gameKey, score)
-                                    best = score
-                                }
-                                celebrationManager.start(width / 2f, height / 2f)
-                                onGameOver?.invoke(score)
+                                triggerGameOver(now)
+                                break
                             } else {
                                 playerX = width / 2f
                                 playerY = height / 2f
@@ -1354,7 +1852,7 @@ class FrenzyView @JvmOverloads constructor(
                         continue
                     }
                 }
-                
+
                 // MOUTH EATING DIRECTION CONSTRAINT
                 // Hunter can only eat if target is in front of its mouth direction
                 val playerCanEat = if (playerFacingRight) dx > -12f else dx < 12f
@@ -1372,22 +1870,23 @@ class FrenzyView @JvmOverloads constructor(
                             repeat(16) {
                                 val vx = Random.nextFloat() * 12f - 6f
                                 val vy = Random.nextFloat() * 12f - 6f
-                                val sparkColor = if (Random.nextBoolean()) Color.parseColor("#00E5FF") else Color.parseColor("#FFEA00")
-                                mineParticles.add(MineParticle(fish.x, fish.y, vx, vy, Random.nextFloat() * 5f + 3f, sparkColor, 255))
+                                val sparkColor = if (Random.nextBoolean()) COLOR_CYAN else COLOR_SPARK_YELLOW
+                                addMineParticle(fish.x, fish.y, vx, vy, Random.nextFloat() * 5f + 3f, sparkColor, 255)
                             }
-                            addFoodProgress(1)
                             fIterator.remove()
+                            addFoodProgress(1, now)
+                            if (gameWon) break
                             continue
                         }
 
                         if (fish.speciesIndex == 32) { // Golden Rainbow Fish eaten!
                             score += 200
-                            playerShieldUntil = now + 5000L // 5 seconds invulnerable shield
+                            playerShieldUntil = max(playerShieldUntil, now + 5000L) // 5 seconds invulnerable shield
                             SoundManager.playSuccess()
                             repeat(15) {
                                 val vx = Random.nextFloat() * 12f - 6f
                                 val vy = Random.nextFloat() * 12f - 6f
-                                mineParticles.add(MineParticle(fish.x, fish.y, vx, vy, Random.nextFloat() * 6f + 4f, Color.parseColor("#FFD700"), 255))
+                                addMineParticle(fish.x, fish.y, vx, vy, Random.nextFloat() * 6f + 4f, COLOR_PURE_GOLD, 255)
                             }
                             fIterator.remove()
                             continue
@@ -1397,7 +1896,7 @@ class FrenzyView @JvmOverloads constructor(
                         if (fish.speciesIndex == 8 && !fish.clamsOpen) { // Clam is index 8
                             // Clam is closed, cannot eat! Bounces off
                             if (now - lastWarningTime > 1500L) {
-                                deathReason = context.getString(R.string.frenzy_death_clam)
+                                deathReason = deathClamStr
                                 deathReasonDisplayUntil = now + 1200L
                                 lastWarningTime = now
                                 SoundManager.playError()
@@ -1410,27 +1909,31 @@ class FrenzyView @JvmOverloads constructor(
                         spawnBiteBubbles(fish.x, fish.y)
                         score += (fish.size + 1) * 10
                         SoundManager.playScore()
-                        addFoodProgress(1)
                         fIterator.remove()
+                        addFoodProgress(1, now)
+                        if (gameWon) break
                         continue
                     }
                 } else {
-                    // Apex Predator Tail Biting Mechanic
-                    // If player bites size 4 apex predator from behind (tail), player gets points, predator startled
-                    val isApex = (fish.size == 4)
-                    val isPlayerBehindApex = if (fish.facingRight) dx < -15f else dx > 15f
+                    // Apex Predator Tail Biting Mechanic:
+                    // When player is behind a larger apex predator's tail (dx > 15 if facingRight, dx < -15 if facingLeft)
+                    val isApex = (fish.size >= 4)
+                    val isPlayerBehindApex = if (fish.facingRight) dx > 15f else dx < -15f
 
-                    if (isApex && isPlayerBehindApex && playerCanEat && playerSize < 4) {
+                    if (isApex && isPlayerBehindApex && playerCanEat && playerSize < fish.size) {
                         // Player bites apex tail!
                         score += 30
-                        addFoodProgress(1)
+                        playerIsEating = true
+                        playerEatStartTime = now
+                        spawnBiteBubbles(fish.x, fish.y)
                         SoundManager.playSuccess()
-                        
-                        // Startle predator
+
+                        // Startle predator and dart it away from player (not into player!)
                         fish.isStartled = true
                         fish.startleTime = now
-                        fish.facingRight = !fish.facingRight // turn back
-                        fish.x += if (fish.facingRight) 50f else -50f // bounce away
+                        fish.x += if (dx >= 0f) 65f else -65f
+                        addFoodProgress(1, now)
+                        if (gameWon) break
                         continue
                     }
                     if (fish.size > playerSize) {
@@ -1459,28 +1962,28 @@ class FrenzyView @JvmOverloads constructor(
                         SoundManager.playError()
                         playerX = width / 2f
                         playerY = height / 2f
-                        
-                        if (lives <= 0) {
-                            gameOver = true
-                            val isNewHigh = score > best
-                            if (isNewHigh) {
-                                ScoreManager.updateHighScore(context, gameKey, score)
-                                best = score
-                            }
-                            celebrationManager.start(width / 2f, height / 2f)
-                            onGameOver?.invoke(score)
-                        }
                         fIterator.remove()
+
+                        if (lives <= 0) {
+                            triggerGameOver(now)
+                            break
+                        }
                         continue
+                    }
+                }
             }
         }
-    }
-}
-        // Trigger Mine Warning (only from Stage 2/Angelfish size onwards)
-        if (playerSize >= 2 && now - lastMineSpawnTime > 8000L && (mines.size + mineWarnings.size) < 3 && !gamePaused) {
+
+        // Trigger Mine Warning (only from Stage 2/Angelfish size onwards, scaled by difficulty)
+        if (!gameOver && !gameWon && !gamePaused &&
+            playerSize >= 2 &&
+            now - lastMineSpawnTime > getMineSpawnIntervalMs() &&
+            (mines.size + mineWarnings.size) < getMaxActiveMines()
+        ) {
+            val minMineX = 100f.coerceAtMost(width / 2f)
             mineWarnings.add(
                 MineWarning(
-                    x = Random.nextFloat() * (width - 200f) + 100f,
+                    x = Random.nextFloat() * (width - 200f).coerceAtLeast(1f) + minMineX,
                     startTime = now
                 )
             )
@@ -1496,7 +1999,7 @@ class FrenzyView @JvmOverloads constructor(
                     Mine(
                         x = w.x,
                         y = -50f,
-                        targetY = height - 120f - Random.nextFloat() * 100f,
+                        targetY = (height - 120f - Random.nextFloat() * 100f).coerceAtLeast(80f),
                         radius = 26f,
                         speedY = Random.nextFloat() * 3f + 4f,
                         isDropping = true,
@@ -1522,32 +2025,35 @@ class FrenzyView @JvmOverloads constructor(
             }
 
             // Collision check with player
-            val dx = m.x - playerX
-            val dy = m.y - playerY
-            val dist = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-            if (dist < m.radius * 1.3f + getFishRadius(playerSize) + 5f) {
-                triggerMineExplosion(m.x, m.y)
-                mIterator.remove()
-                continue
+            if (!gameOver && !gameWon) {
+                val dx = m.x - playerX
+                val dy = m.y - playerY
+                val hitR = m.radius * 1.3f + getFishRadius(playerSize) + 5f
+                if (dx * dx + dy * dy < hitR * hitR) {
+                    triggerMineExplosion(m.x, m.y, now = now)
+                    mIterator.remove()
+                    if (gameOver || gameWon) break
+                    continue
+                }
             }
 
             // Collision check with AI fish
-            val fishIterator = otherFish.iterator()
-            var mineExploded = false
-            while (fishIterator.hasNext()) {
-                val f = fishIterator.next()
+            var hitFish: AIFish? = null
+            for (k in 0 until otherFish.size) {
+                val f = otherFish[k]
                 if (f.speciesIndex == 27) continue // eels are immune to mines (for clean gameplay)
                 val fdx = m.x - f.x
                 val fdy = m.y - f.y
-                val fdist = Math.sqrt((fdx * fdx + fdy * fdy).toDouble()).toFloat()
-                if (fdist < m.radius * 1.3f + getFishRadius(f.size) + 5f) {
-                    triggerMineExplosion(m.x, m.y, directHitFish = f)
-                    mineExploded = true
+                val fHitR = m.radius * 1.3f + getFishRadius(f.size) + 5f
+                if (fdx * fdx + fdy * fdy < fHitR * fHitR) {
+                    hitFish = f
                     break
                 }
             }
-            if (mineExploded) {
+            if (hitFish != null) {
+                triggerMineExplosion(m.x, m.y, directHitFish = hitFish, now = now)
                 mIterator.remove()
+                if (gameOver || gameWon) break
                 continue
             }
         }
@@ -1578,6 +2084,8 @@ class FrenzyView @JvmOverloads constructor(
 
         // Update Floating Meat particles from mine explosions
         val meatIterator = floatingMeats.iterator()
+        val meatMaxX = (width - 20f).coerceAtLeast(20f)
+        val meatMinX = 20f.coerceAtMost(meatMaxX)
         while (meatIterator.hasNext()) {
             val meat = meatIterator.next()
             meat.vx *= 0.94f
@@ -1587,7 +2095,7 @@ class FrenzyView @JvmOverloads constructor(
             meat.y += meat.vy - 0.35f // gentle upward float
             meat.rotation += meat.rotSpeed
 
-            meat.x = meat.x.coerceIn(20f, (width - 20f).coerceAtLeast(20f))
+            meat.x = meat.x.coerceIn(meatMinX, meatMaxX)
             if (meat.y < 70f) {
                 meat.y = 70f
                 meat.vy = 0.2f
@@ -1603,27 +2111,28 @@ class FrenzyView @JvmOverloads constructor(
             if (!gameOver && !gameWon) {
                 val pdx = meat.x - playerX
                 val pdy = meat.y - playerY
-                val pdist = Math.sqrt((pdx * pdx + pdy * pdy).toDouble()).toFloat()
-                if (pdist < getFishRadius(playerSize) + meat.radius) {
+                val pHitR = getFishRadius(playerSize) + meat.radius
+                if (pdx * pdx + pdy * pdy < pHitR * pHitR) {
                     playerIsEating = true
                     playerEatStartTime = now
                     spawnBiteBubbles(meat.x, meat.y)
                     score += meat.points
                     SoundManager.playScore()
-                    addFoodProgress(meat.foodProgress)
                     meatIterator.remove()
+                    addFoodProgress(meat.foodProgress, now)
                     continue
                 }
             }
 
             // 2. Check AI Fish Eating Meat
             var eatenByAI = false
-            for (ai in otherFish) {
-                if (ai.behavior == 4) continue // Clams don't eat meat
+            for (k in 0 until otherFish.size) {
+                val ai = otherFish[k]
+                if (ai.behavior == 4 || (ai.isBuried && ai.burrowProgress > 0.4f)) continue
                 val adx = meat.x - ai.x
                 val ady = meat.y - ai.y
-                val adist = Math.sqrt((adx * adx + ady * ady).toDouble()).toFloat()
-                if (adist < getFishRadius(ai.size) + meat.radius) {
+                val aHitR = getFishRadius(ai.size) + meat.radius
+                if (adx * adx + ady * ady < aHitR * aHitR) {
                     eatenByAI = true
                     ai.isEating = true
                     ai.eatStartTime = now
@@ -1651,68 +2160,61 @@ class FrenzyView @JvmOverloads constructor(
         }
     }
 
-    private fun triggerMineExplosion(ex: Float, ey: Float, directHitFish: AIFish? = null) {
+    private fun triggerMineExplosion(ex: Float, ey: Float, directHitFish: AIFish? = null, now: Long = SystemClock.uptimeMillis()) {
         SoundManager.playError()
-        mineExplosions.add(MineExplosion(ex, ey, 10f, 170f, 255))
+        if (mineExplosions.size < MAX_MINE_EXPLOSIONS) {
+            mineExplosions.add(MineExplosion(ex, ey, 10f, 170f, 255))
+        }
 
-        // Spawn explosion particles
+        // Spawn explosion particles (capped)
         repeat(35) {
             val angle = Random.nextFloat() * 2f * Math.PI.toFloat()
             val speed = Random.nextFloat() * 9f + 4f
-            mineParticles.add(
-                MineParticle(
-                    x = ex,
-                    y = ey,
-                    vx = cos(angle.toDouble()).toFloat() * speed,
-                    vy = sin(angle.toDouble()).toFloat() * speed,
-                    size = Random.nextFloat() * 8f + 4f,
-                    color = when (Random.nextInt(3)) {
-                        0 -> Color.parseColor("#FF3D00") // Fire Red
-                        1 -> Color.parseColor("#FFC107") // Yellow
-                        else -> Color.parseColor("#757575") // Smoke Grey
-                    },
-                    alpha = 255
-                )
+            addMineParticle(
+                x = ex,
+                y = ey,
+                vx = cos(angle.toDouble()).toFloat() * speed,
+                vy = sin(angle.toDouble()).toFloat() * speed,
+                size = Random.nextFloat() * 8f + 4f,
+                color = when (Random.nextInt(3)) {
+                    0 -> COLOR_FIRE_RED   // Fire Red
+                    1 -> COLOR_AMBER_GOLD // Yellow
+                    else -> COLOR_SMOKE_GREY // Smoke Grey
+                },
+                alpha = 255
             )
         }
 
         // Check player damage
         val dx = playerX - ex
         val dy = playerY - ey
-        val dist = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-        val now = System.currentTimeMillis()
-        if (dist < 160f && now >= playerShieldUntil) {
+        if (!gameOver && !gameWon && (dx * dx + dy * dy) < (160f * 160f) && now >= playerShieldUntil) {
             lives--
-            deathReason = context.getString(R.string.frenzy_death_mine)
+            deathReason = deathMineStr
             deathReasonDisplayUntil = now + 1800L
             lastIndicatorTriggerTime = now
             playerShieldUntil = now + 4000L // 4 seconds shield
             playerStunUntil = 0L
             if (lives <= 0) {
-                gameOver = true
-                val isNewHigh = score > best
-                if (isNewHigh) {
-                    ScoreManager.updateHighScore(context, gameKey, score)
-                    best = score
-                }
-                celebrationManager.start(width / 2f, height / 2f)
-                onGameOver?.invoke(score)
+                triggerGameOver(now)
             } else {
                 playerX = width / 2f
                 playerY = height / 2f
             }
         }
 
-        // Check AI damage & spawn fresh floating meat chunks
-        val affected = otherFish.filter {
-            it == directHitFish || Math.sqrt(((it.x - ex) * (it.x - ex) + (it.y - ey) * (it.y - ey)).toDouble()).toFloat() < 170f
-        }.toMutableSet()
-        if (directHitFish != null) {
-            affected.add(directHitFish)
-        }
+        // Check AI damage & spawn fresh floating meat chunks (zero intermediate set/list allocation)
+        val blastRadiusSq = 170f * 170f
+        val fishIter = otherFish.iterator()
+        while (fishIter.hasNext()) {
+            val fish = fishIter.next()
+            val fdx = fish.x - ex
+            val fdy = fish.y - ey
+            if (fish !== directHitFish && (fdx * fdx + fdy * fdy) >= blastRadiusSq) {
+                continue
+            }
 
-        for (fish in affected) {
-            val isSlowFloorCreature = fish.speciesIndex in listOf(6, 7, 8, 12, 28, 29, 30, 31, 34) // Starfish, Crab, Clam, Lobster, Snail, Slug, Isopod, Sea Mantis
+            val isSlowFloorCreature = isSlowFloorSpecies(fish.speciesIndex)
             val meatCount = when {
                 isSlowFloorCreature -> 3 + Random.nextInt(2) // 3-4 chunks
                 fish.size >= 3 -> 6 + Random.nextInt(3) // 6-8 chunks for huge apex predators
@@ -1722,19 +2224,17 @@ class FrenzyView @JvmOverloads constructor(
             }
 
             // Rule: Mine-killed fish produce food = 30% of eating the fish directly.
-            // Direct eat = 1 food progress. 30% of fish's scaled value = round((fish.size+1) * 0.30).
-            // Only the first `mineFoodTotal` chunks grant food progress; the rest grant 0.
-            val mineFoodTotal = Math.round((fish.size + 1) * 0.30f).coerceAtLeast(0)
+            val mineFoodTotal = ((fish.size + 1) * 0.30f).roundToInt().coerceAtLeast(0)
             var foodProgressAssigned = 0
 
             repeat(meatCount) {
                 val angle = Random.nextFloat() * 2f * Math.PI.toFloat()
                 val speed = Random.nextFloat() * 4.5f + 2f
                 val meatColor = when (Random.nextInt(4)) {
-                    0 -> Color.parseColor("#FF5252") // Fresh Salmon Red
-                    1 -> Color.parseColor("#FF8A80") // Tender Pink
-                    2 -> Color.parseColor("#FF6E40") // Coral Orange
-                    else -> Color.parseColor("#FFE0B2") // Tender Flesh
+                    0 -> COLOR_SALMON_RED   // Fresh Salmon Red
+                    1 -> COLOR_TENDER_PINK  // Tender Pink
+                    2 -> COLOR_CORAL_ORANGE // Coral Orange
+                    else -> COLOR_TENDER_FLESH // Tender Flesh
                 }
                 val meatRad = when {
                     isSlowFloorCreature -> Random.nextFloat() * 3f + 8f // 8-11px
@@ -1743,11 +2243,13 @@ class FrenzyView @JvmOverloads constructor(
                     else -> Random.nextFloat() * 3f + 8f // 8-11px
                 }
                 val meatPts = (fish.size + 1) * 25
-                // Assign food progress budget: first N chunks grant 1, rest grant 0
                 val chunkFoodProgress = if (foodProgressAssigned < mineFoodTotal) {
                     foodProgressAssigned++
                     1
                 } else 0
+                if (floatingMeats.size >= MAX_FLOATING_MEATS) {
+                    floatingMeats.removeAt(0)
+                }
                 floatingMeats.add(
                     FloatingMeat(
                         x = fish.x + (Random.nextFloat() - 0.5f) * 24f,
@@ -1755,14 +2257,15 @@ class FrenzyView @JvmOverloads constructor(
                         vx = cos(angle.toDouble()).toFloat() * speed,
                         vy = sin(angle.toDouble()).toFloat() * speed - 2.0f,
                         radius = meatRad,
+                        spawnTime = now,
                         color = meatColor,
                         points = meatPts,
                         foodProgress = chunkFoodProgress
                     )
                 )
             }
+            fishIter.remove()
         }
-        otherFish.removeAll(affected)
     }
 
     private fun getFishRadius(size: Int): Float {
@@ -1779,56 +2282,76 @@ class FrenzyView @JvmOverloads constructor(
         }
     }
 
+    private fun drawNormalizedRect(canvas: Canvas, x1: Float, top: Float, x2: Float, bottom: Float) {
+        canvas.drawRect(min(x1, x2), top, max(x1, x2), bottom, paint)
+    }
+
+    private fun setNormalizedRectF(rect: RectF, x1: Float, top: Float, x2: Float, bottom: Float) {
+        rect.set(min(x1, x2), top, max(x1, x2), bottom)
+    }
+
     override fun onDraw(canvas: Canvas) {
-        if (!isInitialized) return
+        if (!isInitialized || width <= 0 || height <= 0) return
+        val now = SystemClock.uptimeMillis()
 
         // 1. Draw Ocean Background
         drawOceanBackground(canvas)
 
         // Draw Bubbles
-        paint.color = Color.parseColor("#33FFFFFF")
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.color = COLOR_BUBBLE_STROKE
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2.5f
-        for (b in bubbles) {
+        for (i in 0 until bubbles.size) {
+            val b = bubbles[i]
             canvas.drawCircle(b.x, b.y, b.radius, paint)
         }
 
         // 2. Draw Sea Bottom Background & Kelp
-        drawSeaBed(canvas)
+        drawSeaBed(canvas, now)
 
         // Draw Sand Dust Puff Particles
-        for (sp in sandParticles) {
+        if (sandParticles.isNotEmpty()) {
             paint.reset()
             paint.isAntiAlias = true
             paint.style = Paint.Style.FILL
-            paint.color = sp.color
-            paint.alpha = sp.alpha
-            canvas.drawCircle(sp.x, sp.y, sp.size, paint)
+            for (i in 0 until sandParticles.size) {
+                val sp = sandParticles[i]
+                paint.color = sp.color
+                paint.alpha = sp.alpha.coerceIn(0, 255)
+                canvas.drawCircle(sp.x, sp.y, sp.size, paint)
+            }
         }
 
         // 3. Draw AI Fish
+        val flashPhase = ((now / 100L) % 2L == 0L)
+        val isEelSurgingGlobal = ((now / 100L) % 24L).toInt() >= 17
+        val eelPulseSin = sin(now / 120.0).toFloat()
+        val eelWaveSin = sin(now / 80.0).toFloat()
+        val goldRingSin = sin(now / 100.0).toFloat()
+
         paint.reset()
         paint.isAntiAlias = true
         paint.style = Paint.Style.FILL
-        for (fish in otherFish) {
-            val isFlashing = fish.isStartled && (System.currentTimeMillis() - fish.startleTime < 800L) && ((System.currentTimeMillis() / 100) % 2 == 0L)
-            
+        for (i in 0 until otherFish.size) {
+            val fish = otherFish[i]
+            val isFlashing = fish.isStartled && (now - fish.startleTime < 800L) && flashPhase
+
             // Draw special indicator aura BEFORE drawing the species itself
             if (fish.speciesIndex == 27) { // Electric Eel (Multi-layered plasma energy field & high-voltage surge aura)
-                val now = System.currentTimeMillis()
-                val isSurging = ((now / 100) % 24).toInt() >= 17
                 val r = getFishRadius(fish.size)
                 paint.reset()
                 paint.isAntiAlias = true
                 paint.style = Paint.Style.STROKE
-                
+
                 // Pulsing outer ionization aura
-                paint.strokeWidth = if (isSurging) 4.5f else 2.5f
-                paint.color = Color.parseColor(if (isSurging) "#00E5FF" else "#FFF176")
-                paint.alpha = if (isSurging) 220 else (140 + (50 * sin(now / 120.0).toFloat()).toInt()).coerceIn(60, 240)
-                canvas.drawCircle(fish.x, fish.y, r + 18f + 5f * sin(now / 80.0).toFloat(), paint)
-                
-                if (isSurging) {
+                paint.strokeWidth = if (isEelSurgingGlobal) 4.5f else 2.5f
+                paint.color = if (isEelSurgingGlobal) COLOR_CYAN else COLOR_EEL_AURA_YELLOW
+                paint.alpha = if (isEelSurgingGlobal) 220 else (140 + (50 * eelPulseSin).toInt()).coerceIn(60, 240)
+                canvas.drawCircle(fish.x, fish.y, r + 18f + 5f * eelWaveSin, paint)
+
+                if (isEelSurgingGlobal) {
                     paint.color = Color.WHITE
                     paint.strokeWidth = 2f
                     canvas.drawCircle(fish.x, fish.y, r + 24f, paint)
@@ -1838,7 +2361,7 @@ class FrenzyView @JvmOverloads constructor(
                 paint.isAntiAlias = true
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 2.5f
-                paint.color = Color.parseColor("#E040FB") // Toxic purple glow
+                paint.color = COLOR_PURPLE_GLOW // Toxic purple glow
                 val r = getFishRadius(fish.size)
                 canvas.drawCircle(fish.x, fish.y, r + 12f, paint)
             } else if (fish.speciesIndex == 32) { // Golden Reward Fish (Bright golden glow ring)
@@ -1846,27 +2369,26 @@ class FrenzyView @JvmOverloads constructor(
                 paint.isAntiAlias = true
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 4f
-                paint.color = Color.parseColor("#FFD700") // Gold ring
+                paint.color = COLOR_PURE_GOLD // Gold ring
                 val r = getFishRadius(fish.size)
-                canvas.drawCircle(fish.x, fish.y, r + 8f + 3f * sin(System.currentTimeMillis() / 100.0).toFloat(), paint)
+                canvas.drawCircle(fish.x, fish.y, r + 8f + 3f * goldRingSin, paint)
             }
-            
-            drawSpecies(canvas, fish, isFlashing)
+
+            drawSpecies(canvas, fish, isFlashing, now)
         }
 
         // 4. Draw Natural Player Locator Ripple and Bubbles (Fades away after 3 seconds)
-        val now = System.currentTimeMillis()
-        val elapsed = now - lastIndicatorTriggerTime
-        if (elapsed < 3000L) {
-            val progress = elapsed / 3000f // 0f to 1f
+        val indicatorElapsed = now - lastIndicatorTriggerTime
+        if (indicatorElapsed in 0L until 3000L) {
+            val progress = indicatorElapsed / 3000f // 0f to 1f
             // Soft glowing cyan ripple ring
             paint.reset()
             paint.isAntiAlias = true
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 4f * (1f - progress)
-            paint.color = Color.parseColor("#E0F7FA") // Soft cyan water glow
+            paint.color = COLOR_RIPPLE_CYAN // Soft cyan water glow
             paint.alpha = (160 * (1f - progress)).toInt().coerceIn(0, 255)
-            
+
             val radius = getFishRadius(playerSize) + 15f + progress * 60f
             canvas.drawCircle(playerX, playerY, radius, paint)
 
@@ -1877,21 +2399,22 @@ class FrenzyView @JvmOverloads constructor(
             val bubbleRadius = 5f * (1f - progress)
             for (i in 0 until 8) {
                 val angle = Math.toRadians((i * 45 + progress * 180f).toDouble())
-                val bx = playerX + radius * Math.cos(angle).toFloat()
-                val by = playerY + radius * Math.sin(angle).toFloat() - progress * 30f // float up
+                val bx = playerX + radius * cos(angle).toFloat()
+                val by = playerY + radius * sin(angle).toFloat() - progress * 30f // float up
                 canvas.drawCircle(bx, by, bubbleRadius, paint)
             }
         }
 
         // Draw Mine Warnings
-        for (w in mineWarnings) {
-            val elapsed = now - w.startTime
-            val flash = (elapsed / 150) % 2 == 0L
+        for (i in 0 until mineWarnings.size) {
+            val w = mineWarnings[i]
+            val warnElapsed = (now - w.startTime).coerceAtLeast(0L)
+            val flash = (warnElapsed / 150L) % 2L == 0L
 
             // Draw vertical laser guide line
             paint.reset()
             paint.isAntiAlias = true
-            paint.color = if (flash) Color.parseColor("#80FF1744") else Color.parseColor("#15FF1744")
+            paint.color = if (flash) COLOR_WARNING_LINE_BRIGHT else COLOR_WARNING_LINE_DIM
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 3f
             paint.pathEffect = warningDashEffect
@@ -1901,7 +2424,7 @@ class FrenzyView @JvmOverloads constructor(
             // Draw flashing warning sign at the top
             if (flash) {
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#FF1744")
+                paint.color = COLOR_WARNING_RED
 
                 // Draw warning triangle
                 val triSize = 25f
@@ -1923,20 +2446,22 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawText("!", w.x, triY + triSize - 6f, paint)
 
                 // Text label
-                paint.color = Color.parseColor("#FF1744")
+                paint.color = COLOR_WARNING_RED
                 paint.textSize = 18f
                 canvas.drawText("WARNING", w.x, triY + triSize + 22f, paint)
             }
         }
 
         // Draw Undersea Mines
-        for (m in mines) {
+        val mineLightOn = (now / 250L) % 2L == 0L
+        for (i in 0 until mines.size) {
+            val m = mines[i]
             paint.reset()
             paint.isAntiAlias = true
-            paint.color = Color.parseColor("#37474F") // Dark steel metal
+            paint.color = COLOR_SLATE_DARK // Dark steel metal
             paint.style = Paint.Style.FILL
             canvas.drawCircle(m.x, m.y, m.radius, paint)
-            
+
             // Spikes (cross lines)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 6f
@@ -1944,14 +2469,14 @@ class FrenzyView @JvmOverloads constructor(
             canvas.drawLine(m.x, m.y - m.radius * 1.3f, m.x, m.y + m.radius * 1.3f, paint)
             canvas.drawLine(m.x - m.radius * 0.9f, m.y - m.radius * 0.9f, m.x + m.radius * 0.9f, m.y + m.radius * 0.9f, paint)
             canvas.drawLine(m.x - m.radius * 0.9f, m.y + m.radius * 0.9f, m.x + m.radius * 0.9f, m.y - m.radius * 0.9f, paint)
-            
+
             // Re-draw central core ball
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#37474F")
+            paint.color = COLOR_SLATE_DARK
             canvas.drawCircle(m.x, m.y, m.radius * 0.9f, paint)
-            
+
             // Flashing core red light
-            if ((System.currentTimeMillis() / 250) % 2 == 0L) {
+            if (mineLightOn) {
                 paint.color = Color.RED
                 canvas.drawCircle(m.x, m.y, 6f, paint)
             }
@@ -1960,21 +2485,21 @@ class FrenzyView @JvmOverloads constructor(
         // 5. Draw Player Fish
         paint.style = Paint.Style.FILL
         val playerColor = when (playerSize) {
-            1 -> Color.parseColor("#FF7043") // Orange Guppy
-            2 -> Color.parseColor("#4FC3F7") // Blue Tang
-            3 -> Color.parseColor("#FFD54F") // Yellow Angelfish
-            4 -> Color.parseColor("#FFF3E0") // Lionfish
-            5 -> Color.parseColor("#78909C") // Barracuda
-            6 -> Color.parseColor("#00ACC1") // Dolphin Cyan
-            7 -> Color.parseColor("#37474F") // Great White Shark Slate
-            else -> Color.parseColor("#212121") // Orca Black
+            1 -> COLOR_CLOWN_ORANGE   // Orange Guppy
+            2 -> COLOR_LIGHT_BLUE     // Blue Tang
+            3 -> COLOR_GOLD_YELLOW    // Yellow Angelfish
+            4 -> COLOR_LIONFISH_CREAM // Lionfish
+            5 -> COLOR_BLUE_GREY      // Barracuda
+            6 -> COLOR_DOLPHIN_CYAN   // Dolphin Cyan
+            7 -> COLOR_SLATE_DARK     // Great White Shark Slate
+            else -> COLOR_DARK_CHARCOAL // Orca Black
         }
-        
+
         // Blink player if stunned
         val isStunned = now < playerStunUntil
-        val shouldDrawPlayer = !isStunned || ((now / 150) % 2 == 0L)
+        val shouldDrawPlayer = !isStunned || ((now / 150L) % 2L == 0L)
         if (shouldDrawPlayer) {
-            drawPlayerFishSprite(canvas, playerX, playerY, playerSize, playerColor, playerFacingRight)
+            drawPlayerFishSprite(canvas, playerX, playerY, playerSize, playerColor, playerFacingRight, now)
         }
 
         // Draw Player bubble shield
@@ -1983,58 +2508,61 @@ class FrenzyView @JvmOverloads constructor(
             paint.isAntiAlias = true
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 4f + 2f * sin(now / 100.0).toFloat()
-            paint.color = Color.parseColor("#00E5FF") // Light cyan shield glow
-            paint.alpha = 130 + (40 * sin(now / 150.0).toFloat()).toInt().coerceIn(-40, 40)
+            paint.color = COLOR_CYAN // Light cyan shield glow
+            paint.alpha = (130 + (40 * sin(now / 150.0).toFloat()).toInt().coerceIn(-40, 40)).coerceIn(0, 255)
             canvas.drawCircle(playerX, playerY, getFishRadius(playerSize) + 20f, paint)
         }
 
         // Draw player electric stun crackles
-        if (isStunned) {
-            if ((now / 100) % 2 == 0L) {
-                paint.reset()
-                paint.isAntiAlias = true
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 3.5f
-                paint.color = Color.parseColor("#00E5FF") // Cyan lightning sparks
-                val pr = getFishRadius(playerSize)
-                // Draw cross lightning crackles around player
-                canvas.drawLine(playerX - pr * 1.3f, playerY - pr * 1.3f, playerX + pr * 1.3f, playerY + pr * 1.3f, paint)
-                canvas.drawLine(playerX - pr * 1.3f, playerY + pr * 1.3f, playerX + pr * 1.3f, playerY - pr * 1.3f, paint)
-            }
+        if (isStunned && flashPhase) {
+            paint.reset()
+            paint.isAntiAlias = true
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 3.5f
+            paint.color = COLOR_CYAN // Cyan lightning sparks
+            val pr = getFishRadius(playerSize)
+            // Draw cross lightning crackles around player
+            canvas.drawLine(playerX - pr * 1.3f, playerY - pr * 1.3f, playerX + pr * 1.3f, playerY + pr * 1.3f, paint)
+            canvas.drawLine(playerX - pr * 1.3f, playerY + pr * 1.3f, playerX + pr * 1.3f, playerY - pr * 1.3f, paint)
         }
 
         // Draw mine explosions
-        for (exp in mineExplosions) {
+        for (i in 0 until mineExplosions.size) {
+            val exp = mineExplosions[i]
             paint.reset()
             paint.isAntiAlias = true
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#FFD54F") // Yellow core flash
-            paint.alpha = exp.alpha / 2
+            paint.color = COLOR_GOLD_YELLOW // Yellow core flash
+            paint.alpha = (exp.alpha / 2).coerceIn(0, 255)
             canvas.drawCircle(exp.x, exp.y, exp.radius * 0.7f, paint)
-            
+
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 12f
-            paint.color = Color.parseColor("#FF3D00") // Red border ring
-            paint.alpha = exp.alpha
+            paint.color = COLOR_FIRE_RED // Red border ring
+            paint.alpha = exp.alpha.coerceIn(0, 255)
             canvas.drawCircle(exp.x, exp.y, exp.radius, paint)
         }
 
         // Draw mine explosion particles
-        for (p in mineParticles) {
+        if (mineParticles.isNotEmpty()) {
             paint.reset()
             paint.isAntiAlias = true
-            paint.color = p.color
-            paint.alpha = p.alpha
             paint.style = Paint.Style.FILL
-            canvas.drawCircle(p.x, p.y, p.size, paint)
+            for (i in 0 until mineParticles.size) {
+                val p = mineParticles[i]
+                paint.color = p.color
+                paint.alpha = p.alpha.coerceIn(0, 255)
+                canvas.drawCircle(p.x, p.y, p.size, paint)
+            }
         }
 
         // Draw Floating Fresh Meat chunks from mine explosions
-        for (m in floatingMeats) {
-            val elapsed = now - m.spawnTime
-            val remaining = m.duration - elapsed
+        for (i in 0 until floatingMeats.size) {
+            val m = floatingMeats[i]
+            val meatElapsed = (now - m.spawnTime).coerceAtLeast(0L)
+            val remaining = (m.duration - meatElapsed).coerceAtLeast(0L)
             val alpha = if (remaining < 2500L) {
-                if ((remaining / 150) % 2 == 0L) 90 else 255
+                if ((remaining / 150L) % 2L == 0L) 90 else 255
             } else 255
 
             canvas.save()
@@ -2046,8 +2574,8 @@ class FrenzyView @JvmOverloads constructor(
 
             // 1. Soft glowing aura
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#40FF8A80")
-            paint.alpha = (alpha * 0.35f).toInt()
+            paint.color = COLOR_MEAT_AURA
+            paint.alpha = (alpha * 0.35f).toInt().coerceIn(0, 255)
             canvas.drawCircle(0f, 0f, m.radius * 1.35f, paint)
 
             // 2. Fresh Meat piece body (curved organic steak / fillet shape)
@@ -2059,15 +2587,15 @@ class FrenzyView @JvmOverloads constructor(
             // 3. Marbled fat/meat lines for realistic texture
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2.5f
-            paint.color = Color.parseColor("#FFFFFF")
-            paint.alpha = (alpha * 0.55f).toInt()
+            paint.color = Color.WHITE
+            paint.alpha = (alpha * 0.55f).toInt().coerceIn(0, 255)
             canvas.drawLine(-m.radius * 0.6f, -m.radius * 0.4f, -m.radius * 0.2f, m.radius * 0.4f, paint)
             canvas.drawLine(0f, -m.radius * 0.4f, m.radius * 0.4f, m.radius * 0.4f, paint)
 
             // 4. Specular highlight
             paint.style = Paint.Style.FILL
             paint.color = Color.WHITE
-            paint.alpha = (alpha * 0.6f).toInt()
+            paint.alpha = (alpha * 0.6f).toInt().coerceIn(0, 255)
             canvas.drawCircle(-m.radius * 0.35f, -m.radius * 0.25f, m.radius * 0.22f, paint)
 
             canvas.restore()
@@ -2077,73 +2605,69 @@ class FrenzyView @JvmOverloads constructor(
         drawHUD(canvas)
 
         // Draw Death Reason Notification
-        if (now < deathReasonDisplayUntil) {
-            val text = deathReason ?: ""
+        val reasonText = deathReason
+        if (now < deathReasonDisplayUntil && !reasonText.isNullOrEmpty()) {
             paint.reset()
             paint.isAntiAlias = true
-            paint.color = Color.parseColor("#FF5252") // Soft warning red
+            paint.color = COLOR_SALMON_RED // Soft warning red
             paint.textSize = 38f
             paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            
-            // Draw a translucent black banner behind the text for readability
-            val textWidth = paint.measureText(text)
-            
-            val prevColor = paint.color
-            val prevStyle = paint.style
-            
-            paint.color = Color.parseColor("#99000000") // 60% opacity black
+            paint.typeface = Typeface.DEFAULT_BOLD
+
+            // Auto-fit banner text on narrow screens or long localized messages
+            var textWidth = paint.measureText(reasonText)
+            val maxBannerWidth = width * 0.88f
+            if (textWidth > maxBannerWidth && maxBannerWidth > 40f) {
+                paint.textSize = (38f * (maxBannerWidth / textWidth)).coerceAtLeast(18f)
+                textWidth = paint.measureText(reasonText)
+            }
+
+            paint.color = COLOR_BANNER_BG // 60% opacity black
             paint.style = Paint.Style.FILL
-            
-            canvas.drawRoundRect(
+            drawRectF.set(
                 width / 2f - textWidth / 2f - 24f,
                 height / 2f - 40f,
                 width / 2f + textWidth / 2f + 24f,
-                height / 2f + 20f,
-                16f, 16f,
-                paint
+                height / 2f + 20f
             )
-            
-            paint.color = prevColor
-            paint.style = prevStyle
-            canvas.drawText(text, width / 2f, height / 2f, paint)
+            canvas.drawRoundRect(drawRectF, 16f, 16f, paint)
+
+            paint.color = COLOR_SALMON_RED
+            canvas.drawText(reasonText, width / 2f, height / 2f, paint)
         }
 
         // 7. Overlays
         if (gameWon) {
             celebrationManager.draw(canvas)
-            drawOverlay(canvas, context.getString(R.string.frenzy_victory_title), "${context.getString(R.string.frenzy_victory_desc, score)}\n${context.getString(R.string.restart_hint)}")
+            drawOverlay(canvas, victoryTitleStr, cachedVictorySubtitle)
         } else if (gameOver) {
             celebrationManager.draw(canvas)
-            drawOverlay(canvas, context.getString(R.string.game_over), "${context.getString(R.string.final_score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            drawOverlay(canvas, gameOverTitleStr, cachedGameOverSubtitle)
         } else if (gamePaused) {
-            drawOverlay(canvas, context.getString(R.string.game_frenzy), "${context.getString(R.string.frenzy_resume_desc)}\n${context.getString(R.string.resume_hint)}")
+            drawOverlay(canvas, gameFrenzyTitleStr, pausedSubtitleStr)
         }
     }
 
     private fun drawOceanBackground(canvas: Canvas) {
-        val reefBg = Color.parseColor("#01579B") // Reef blue
-        val wreckBg = Color.parseColor("#0D47A1") // Dark deep navy
-        val volcanicBg = Color.parseColor("#1A237E") // Indigo hot/dark
-        val atlantisBg = Color.parseColor("#004D40") // Dark teal
-
         val currentBg = when (oceanTheme) {
-            0 -> blendColors(reefBg, wreckBg, themeProgress)
-            1 -> blendColors(wreckBg, volcanicBg, themeProgress)
-            2 -> blendColors(volcanicBg, atlantisBg, themeProgress)
-            else -> blendColors(atlantisBg, reefBg, themeProgress)
+            0 -> blendColors(COLOR_REEF_BG, COLOR_WRECK_BG, themeProgress)
+            1 -> blendColors(COLOR_WRECK_BG, COLOR_VOLCANIC_BG, themeProgress)
+            2 -> blendColors(COLOR_VOLCANIC_BG, COLOR_DEEP_TEAL, themeProgress)
+            else -> blendColors(COLOR_DEEP_TEAL, COLOR_REEF_BG, themeProgress)
         }
         canvas.drawColor(currentBg)
     }
 
     private fun blendColors(color1: Int, color2: Int, ratio: Float): Int {
-        val r = (Color.red(color1) * (1 - ratio) + Color.red(color2) * ratio).toInt()
-        val g = (Color.green(color1) * (1 - ratio) + Color.green(color2) * ratio).toInt()
-        val b = (Color.blue(color1) * (1 - ratio) + Color.blue(color2) * ratio).toInt()
+        val clamped = ratio.coerceIn(0f, 1f)
+        val inv = 1f - clamped
+        val r = (Color.red(color1) * inv + Color.red(color2) * clamped).toInt()
+        val g = (Color.green(color1) * inv + Color.green(color2) * clamped).toInt()
+        val b = (Color.blue(color1) * inv + Color.blue(color2) * clamped).toInt()
         return Color.rgb(r, g, b)
     }
 
-    private fun drawSeaBed(canvas: Canvas) {
+    private fun drawSeaBed(canvas: Canvas, now: Long) {
         paint.reset()
         paint.isAntiAlias = true
         paint.style = Paint.Style.FILL
@@ -2161,32 +2685,37 @@ class FrenzyView @JvmOverloads constructor(
         }
 
         val sandColor = when (oceanTheme) {
-            0 -> Color.parseColor("#D7CCC8") // Soft gold reef sand
-            1 -> Color.parseColor("#5D4037") // Rusty wreck debris soil
-            2 -> Color.parseColor("#212121") // Dark volcanic basalt
-            else -> Color.parseColor("#00695C") // Atlantis green silt/stones
+            0 -> COLOR_REEF_SAND     // Soft gold reef sand
+            1 -> COLOR_BROWN_DARK    // Rusty wreck debris soil
+            2 -> COLOR_DARK_CHARCOAL // Dark volcanic basalt
+            else -> COLOR_ATLANTIS_SAND // Atlantis green silt/stones
         }
         paint.color = sandColor
         canvas.drawPath(sandPath, paint)
 
-        // Draw Swaying Kelp / Seaweed
-        paint.color = Color.parseColor("#2E7D32")
-        paint.strokeWidth = 14f
+        // Draw Organic S-Curved Swaying Kelp / Seaweed
+        paint.strokeWidth = 13f
         paint.strokeCap = Paint.Cap.ROUND
-        val timeSec = System.currentTimeMillis() / 250.0
+        paint.style = Paint.Style.STROKE
+        val timeSec = now / 320.0
+        val stepW = width / 12f
 
         for (i in 0..12) {
-            val kelpX = i * (width / 12f)
-            val sway = sin(timeSec + i).toFloat() * 22f
-            
+            val kelpX = i * stepW + ((i % 3) - 1) * 14f
+            val kelpH = 125f + (i % 3) * 38f
+            val sway = sin(timeSec + i * 0.85).toFloat() * 28f
+
             val kelpPath = drawPath2.apply {
                 reset()
                 moveTo(kelpX, height.toFloat())
-                quadTo(kelpX + sway * 0.5f, height - 80f, kelpX + sway, height - 160f)
+                cubicTo(
+                    kelpX - sway * 0.6f, height - kelpH * 0.35f,
+                    kelpX + sway * 1.1f, height - kelpH * 0.72f,
+                    kelpX + sway * 0.7f, height - kelpH
+                )
             }
-            
-            paint.style = Paint.Style.STROKE
-            paint.color = if (i % 2 == 0) Color.parseColor("#1B5E20") else Color.parseColor("#2E7D32")
+
+            paint.color = if (i % 2 == 0) COLOR_KELP_DARK else COLOR_KELP_GREEN
             canvas.drawPath(kelpPath, paint)
         }
     }
@@ -2196,26 +2725,25 @@ class FrenzyView @JvmOverloads constructor(
     private fun drawHUD(canvas: Canvas) {
         paint.reset()
         paint.isAntiAlias = true
-        
-        // Lives (Draw cute fish silhouettes instead of text hearts)
-        val fishColor = Color.parseColor("#FF7043") // Orange fish icons
-        val topMargin = max(45f, height * 0.055f)
-        val leftMargin = max(45f, width * 0.04f)
-        val rightMargin = min(width - 45f, width * 0.96f)
+
+        // Lives (Draw cute fish silhouettes within 16:9 Android TV overscan-safe margins)
+        val topMargin = max(48f, height * 0.055f)
+        val leftMargin = max(48f, width * 0.05f)
+        val rightMargin = min(width - 48f, width * 0.95f)
         for (i in 0 until lives.coerceAtLeast(0)) {
             val fx = leftMargin + i * 48f
             val fy = topMargin
-            drawLifeFishIcon(canvas, fx, fy, 14f, fishColor)
+            drawLifeFishIcon(canvas, fx, fy, 14f, COLOR_CLOWN_ORANGE)
         }
 
-        // Progress Bar
-        val barW = 320f
+        // Progress Bar (responsive width to avoid HUD overlap on narrower viewports)
+        val barW = min(320f, width * 0.28f).coerceAtLeast(120f)
         val barH = 20f
         val barX = width / 2f - barW / 2f
         val barY = topMargin - 10f
 
         // Draw background bar
-        paint.color = Color.parseColor("#55FFFFFF")
+        paint.color = COLOR_HUD_BAR_BG
         paint.style = Paint.Style.FILL
         drawRectF.set(barX, barY, barX + barW, barY + barH)
         canvas.drawRoundRect(drawRectF, 8f, 8f, paint)
@@ -2223,26 +2751,26 @@ class FrenzyView @JvmOverloads constructor(
         // Draw progress fill for current stage
         val req = getStageRequiredFood(playerSize)
         val ratio = (stageEatenCount.toFloat() / req).coerceIn(0f, 1f)
-        paint.color = Color.parseColor("#4CAF50")
+        paint.color = COLOR_GREEN
         drawRectF.set(barX, barY, barX + (barW * ratio), barY + barH)
         canvas.drawRoundRect(drawRectF, 8f, 8f, paint)
 
-        // Stage Tag - Clean text without (* / *) count!
+        // Stage Tag
         paint.color = Color.WHITE
         paint.textSize = 26f
         paint.textAlign = Paint.Align.CENTER
-        val currentLabel = sizeNames[(playerSize - 1).coerceIn(0, sizeNames.size - 1)]
-        canvas.drawText(context.getString(R.string.frenzy_stage, currentLabel), width / 2f, barY + 50f, paint)
+        val stageText = stageLabels[(playerSize - 1).coerceIn(0, stageLabels.size - 1)]
+        canvas.drawText(stageText, width / 2f, barY + 50f, paint)
 
-        // Best
+        // Best & Score (cached formatted string, updates live as score surpasses best)
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 32f
-        canvas.drawText("${context.getString(R.string.best_label)}: $best  ${context.getString(R.string.score_label)}: $score", rightMargin, topMargin + 10f, paint)
+        canvas.drawText(getHudScoreText(), rightMargin, topMargin + 10f, paint)
     }
 
     // --- DETAILED SIMULATION SPRITES DRAWING ---
 
-    private fun drawPlayerFishSprite(canvas: Canvas, cx: Float, cy: Float, size: Int, color: Int, facingRight: Boolean) {
+    private fun drawPlayerFishSprite(canvas: Canvas, cx: Float, cy: Float, size: Int, color: Int, facingRight: Boolean, now: Long) {
         val r = getFishRadius(size)
         val dir = if (facingRight) 1f else -1f
         paint.reset()
@@ -2250,14 +2778,13 @@ class FrenzyView @JvmOverloads constructor(
         paint.style = Paint.Style.FILL
 
         // Mouth snap open detection (lasts 200ms)
-        val now = System.currentTimeMillis()
         val mouthOpen = playerIsEating && (now - playerEatStartTime < 200L)
         val cycle = (now / 100.0).toFloat()
 
         when (size) {
             1 -> {
                 // STAGE 1: GUPPY / CLOWNFISH (Orange, white bands, fan tail, dorsal wave)
-                val bodyColor = Color.parseColor("#FF7043")
+                val bodyColor = COLOR_CLOWN_ORANGE
                 paint.color = bodyColor
 
                 // 1. Fan Tail with smooth swimming wag
@@ -2306,10 +2833,10 @@ class FrenzyView @JvmOverloads constructor(
                     canvas.drawOval(drawRectF, paint)
                 }
 
-                // 5. White Clownfish Stripes with dark borders
+                // 5. White Clownfish Stripes (normalized for left/right orientation)
                 paint.color = Color.WHITE
-                canvas.drawRect(cx - r * 0.2f * dir, cy - r * 0.5f, cx + r * 0.05f * dir, cy + r * 0.5f, paint)
-                canvas.drawRect(cx + r * 0.3f * dir, cy - r * 0.45f, cx + r * 0.45f * dir, cy + r * 0.45f, paint)
+                drawNormalizedRect(canvas, cx - r * 0.2f * dir, cy - r * 0.5f, cx + r * 0.05f * dir, cy + r * 0.5f)
+                drawNormalizedRect(canvas, cx + r * 0.3f * dir, cy - r * 0.45f, cx + r * 0.45f * dir, cy + r * 0.45f)
 
                 // 6. Pectoral Fin Flap
                 val pecAngle = sin(cycle.toDouble() * 1.5).toFloat() * 22f
@@ -2340,8 +2867,8 @@ class FrenzyView @JvmOverloads constructor(
 
             2 -> {
                 // STAGE 2: BLUE TANG / SURGEONFISH (Cobalt blue body, yellow tail, black crescent)
-                val blueColor = Color.parseColor("#1E88E5")
-                val yellowColor = Color.parseColor("#FFD600")
+                val blueColor = COLOR_TANG_BLUE
+                val yellowColor = COLOR_BRIGHT_GOLD
                 paint.color = blueColor
 
                 // 1. Canary Yellow Caudal Tail
@@ -2393,7 +2920,7 @@ class FrenzyView @JvmOverloads constructor(
                 }
 
                 // 5. Black Palette Crescent Mark
-                paint.color = Color.parseColor("#212121")
+                paint.color = COLOR_DARK_CHARCOAL
                 drawRectF2.set(cx - r * 0.45f * dir - r * 0.25f, cy - r * 0.35f, cx - r * 0.45f * dir + r * 0.25f, cy + r * 0.35f)
                 canvas.drawOval(drawRectF2, paint)
 
@@ -2426,7 +2953,7 @@ class FrenzyView @JvmOverloads constructor(
 
             3 -> {
                 // STAGE 3: ROYAL ANGELFISH (Diamond disc, crown dorsal, neon cyan stripes, pelvic streamers)
-                val angelGold = Color.parseColor("#FFC107")
+                val angelGold = COLOR_AMBER_GOLD
                 paint.color = angelGold
 
                 // 1. Tall Crown Dorsal Fin
@@ -2442,7 +2969,7 @@ class FrenzyView @JvmOverloads constructor(
                 // 2. Trailing Pelvic Streamers (Long thin feelers)
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 3.5f
-                paint.color = Color.parseColor("#00E5FF")
+                paint.color = COLOR_CYAN
                 val streamer = drawPath4.apply {
                     reset()
                     moveTo(cx - r * 0.1f * dir, cy + r * 0.7f)
@@ -2464,38 +2991,28 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(tailPath, paint)
 
-                // 4. Tall Diamond Body
+                // 4. Tall Diamond Body (symmetric mouth opening facing left or right)
                 val diamond = drawPath5.apply {
                     reset()
                     moveTo(cx, cy - r * 1.2f)
                     if (mouthOpen) {
-                        if (facingRight) {
-                            lineTo(cx + r * 0.5f, cy - r * 0.3f)
-                            lineTo(cx + r * 0.1f, cy)
-                            lineTo(cx + r * 0.5f, cy + r * 0.3f)
-                        } else {
-                            lineTo(cx + r * 0.9f * dir, cy)
-                        }
+                        lineTo(cx + r * 0.5f * dir, cy - r * 0.3f)
+                        lineTo(cx + r * 0.1f * dir, cy)
+                        lineTo(cx + r * 0.5f * dir, cy + r * 0.3f)
                     } else {
                         lineTo(cx + r * 0.9f * dir, cy)
                     }
                     lineTo(cx, cy + r * 1.2f)
-                    if (mouthOpen && !facingRight) {
-                        lineTo(cx - r * 0.5f, cy + r * 0.3f)
-                        lineTo(cx - r * 0.1f, cy)
-                        lineTo(cx - r * 0.5f, cy - r * 0.3f)
-                    } else {
-                        lineTo(cx - r * 0.9f * dir, cy)
-                    }
+                    lineTo(cx - r * 0.9f * dir, cy)
                     close()
                 }
                 canvas.drawPath(diamond, paint)
 
-                // 5. Electric Neon Regal Stripes
-                paint.color = Color.parseColor("#00E5FF")
-                canvas.drawRect(cx - r * 0.3f * dir, cy - r * 0.8f, cx - r * 0.15f * dir, cy + r * 0.8f, paint)
-                paint.color = Color.parseColor("#E040FB")
-                canvas.drawRect(cx + r * 0.1f * dir, cy - r * 0.8f, cx + r * 0.25f * dir, cy + r * 0.8f, paint)
+                // 5. Electric Neon Regal Stripes (normalized for left/right orientation)
+                paint.color = COLOR_CYAN
+                drawNormalizedRect(canvas, cx - r * 0.3f * dir, cy - r * 0.8f, cx - r * 0.15f * dir, cy + r * 0.8f)
+                paint.color = COLOR_PURPLE_GLOW
+                drawNormalizedRect(canvas, cx + r * 0.1f * dir, cy - r * 0.8f, cx + r * 0.25f * dir, cy + r * 0.8f)
 
                 // 6. Eye
                 val eyeX = cx + r * 0.55f * dir
@@ -2510,19 +3027,21 @@ class FrenzyView @JvmOverloads constructor(
 
             4 -> {
                 // STAGE 4: LIONFISH (Crimson zebra stripes, radiating venomous spine rays)
-                val lionColor = Color.parseColor("#FF3D00")
+                val lionColor = COLOR_FIRE_RED
                 paint.color = lionColor
 
                 // 1. Radiating Spines with undulating tips
-                paint.color = Color.parseColor("#FF6E40")
+                paint.color = COLOR_CORAL_ORANGE
                 paint.strokeWidth = 3.5f
                 paint.style = Paint.Style.STROKE
                 for (angle in 25..335 step 28) {
                     val rad = Math.toRadians(angle.toDouble())
+                    val cosR = cos(rad).toFloat()
+                    val sinR = sin(rad).toFloat()
                     val sway = sin(cycle.toDouble() * 1.5 + angle * 0.1).toFloat() * 6f
-                    val sx = (cx + r * Math.cos(rad)).toFloat()
-                    val sy = (cy + r * Math.sin(rad)).toFloat()
-                    canvas.drawLine(cx, cy, sx + (r * 0.65f * Math.cos(rad)).toFloat() + sway, sy + (r * 0.65f * Math.sin(rad)).toFloat(), paint)
+                    val sx = cx + r * cosR
+                    val sy = cy + r * sinR
+                    canvas.drawLine(cx, cy, sx + r * 0.65f * cosR + sway, sy + r * 0.65f * sinR, paint)
                 }
                 paint.style = Paint.Style.FILL
                 paint.color = lionColor
@@ -2565,7 +3084,7 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.save()
                 canvas.translate(cx + r * 0.05f * dir, cy + r * 0.1f)
                 canvas.rotate(pecAngle * dir)
-                paint.color = Color.parseColor("#FF8A80")
+                paint.color = COLOR_TENDER_PINK
                 val pec = drawPath.apply {
                     reset()
                     moveTo(0f, 0f)
@@ -2589,7 +3108,7 @@ class FrenzyView @JvmOverloads constructor(
 
             5 -> {
                 // STAGE 5: BARRACUDA (Silver-teal hydrodynamic torpedo, tiger bars, underslung jaw with razor teeth)
-                val silverColor = Color.parseColor("#607D8B")
+                val silverColor = COLOR_BARRACUDA_SILVER
                 paint.color = silverColor
 
                 // 1. Forked Speed Tail
@@ -2648,7 +3167,7 @@ class FrenzyView @JvmOverloads constructor(
                 }
 
                 // 5. Dark Tiger Camouflage Bars
-                paint.color = Color.parseColor("#263238")
+                paint.color = COLOR_TIGER_DARK
                 for (b in -2..2) {
                     val bx = cx + b * (r * 0.28f) * dir
                     canvas.drawRect(bx - 3f, cy - r * 0.32f, bx + 3f, cy + r * 0.15f, paint)
@@ -2657,7 +3176,7 @@ class FrenzyView @JvmOverloads constructor(
                 // 6. Fierce Amber Eye
                 val eyeX = cx + r * 0.7f * dir
                 val eyeY = cy - r * 0.12f
-                paint.color = Color.parseColor("#FFD600")
+                paint.color = COLOR_BRIGHT_GOLD
                 canvas.drawCircle(eyeX, eyeY, r * 0.14f, paint)
                 paint.color = Color.BLACK
                 canvas.drawCircle(eyeX, eyeY, r * 0.07f, paint)
@@ -2683,7 +3202,7 @@ class FrenzyView @JvmOverloads constructor(
 
             6 -> {
                 // STAGE 6: DOLPHIN (Cyan-gray hydrodynamic mammal, beak snout, curved sickle dorsal, horizontal tail fluke)
-                val dolphinCyan = Color.parseColor("#00ACC1")
+                val dolphinCyan = COLOR_DOLPHIN_CYAN
                 val tailYOffset = sin(cycle.toDouble() * 0.7).toFloat() * r * 0.35f
                 paint.color = dolphinCyan
 
@@ -2758,8 +3277,8 @@ class FrenzyView @JvmOverloads constructor(
 
             7 -> {
                 // STAGE 7: GREAT WHITE SHARK (Counter-shaded slate back, white belly, triangular dorsal, serrated teeth, 5 gill slits)
-                val sharkSlate = Color.parseColor("#37474F")
-                
+                val sharkSlate = COLOR_SLATE_DARK
+
                 // 1. Heterocercal Shark Caudal Tail
                 val tailWag = sin(cycle.toDouble() * 0.75).toFloat() * r * 0.25f
                 paint.color = sharkSlate
@@ -2868,7 +3387,7 @@ class FrenzyView @JvmOverloads constructor(
                 val tailYOffset = sin(cycle.toDouble() * 0.7).toFloat() * r * 0.2f
 
                 // 1. Shimmering Golden Monarch Aura
-                paint.color = Color.parseColor("#35FFD700")
+                paint.color = COLOR_ORCA_AURA
                 canvas.drawCircle(cx, cy, r * 1.25f, paint)
 
                 // 2. Pure White Underbelly
@@ -2876,12 +3395,8 @@ class FrenzyView @JvmOverloads constructor(
                 drawRectF.set(cx - r, cy, cx + r, cy + r * 0.5f)
                 canvas.drawOval(drawRectF, paint)
 
-                // White Eye Patch
-                drawRectF2.set(cx + r * 0.25f * dir, cy - r * 0.35f, cx + r * 0.6f * dir, cy - r * 0.15f)
-                canvas.drawOval(drawRectF2, paint)
-
                 // 3. Main Jet-Black Body
-                paint.color = Color.parseColor("#121212")
+                paint.color = COLOR_ORCA_JET
                 drawRectF.set(cx - r, cy - r * 0.55f, cx + r, cy + r * 0.15f)
                 if (mouthOpen) {
                     drawPath.reset()
@@ -2905,7 +3420,13 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(head, paint)
 
+                // White Eye Patch (drawn AFTER jet-black body and normalized for left/right orientation)
+                paint.color = Color.WHITE
+                setNormalizedRectF(drawRectF2, cx + r * 0.25f * dir, cy - r * 0.35f, cx + r * 0.6f * dir, cy - r * 0.15f)
+                canvas.drawOval(drawRectF2, paint)
+
                 // 4. Massive Tall Vertical Dorsal Fin
+                paint.color = COLOR_ORCA_JET
                 val dorsal = drawPath3.apply {
                     reset()
                     moveTo(cx - r * 0.2f * dir, cy - r * 0.4f)
@@ -2944,7 +3465,7 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.save()
                 canvas.translate(cx + r * 0.15f * dir, cy + r * 0.12f)
                 canvas.rotate(flipperWave * dir)
-                paint.color = Color.parseColor("#121212")
+                paint.color = COLOR_ORCA_JET
                 val flipper = drawPath.apply {
                     reset()
                     moveTo(0f, 0f)
@@ -2959,6 +3480,7 @@ class FrenzyView @JvmOverloads constructor(
                 paint.color = Color.BLACK
                 canvas.drawCircle(cx + r * 0.65f * dir, cy - r * 0.1f, r * 0.08f, paint)
                 paint.color = Color.WHITE
+                canvas.drawCircle(cx + r * 0.67f * dir, cy - r * 0.12f, r * 0.025f, paint)
             }
         }
     }
@@ -2986,24 +3508,23 @@ class FrenzyView @JvmOverloads constructor(
         canvas.drawCircle(cx + r * 0.4f, cy - r * 0.2f, r * 0.15f, paint)
     }
 
-    private fun drawSpecies(canvas: Canvas, fish: AIFish, isFlashing: Boolean) {
+    private fun drawSpecies(canvas: Canvas, fish: AIFish, isFlashing: Boolean, now: Long) {
         val r = getFishRadius(fish.size)
         val cx = fish.x
         val cy = fish.y + fish.burrowProgress * 15f
         val facingRight = fish.facingRight
         val dir = if (facingRight) 1f else -1f
-        
-        val now = System.currentTimeMillis()
+
         val mouthOpen = fish.isEating && (now - fish.eatStartTime < 200L)
 
         // Check if buried under the bottom sand
         if (fish.burrowProgress >= 0.65f) {
             val moundR = r * 1.35f
             val sandColor = when (oceanTheme) {
-                0 -> Color.parseColor("#D7CCC8") // Soft gold reef sand
-                1 -> Color.parseColor("#5D4037") // Rusty wreck soil
-                2 -> Color.parseColor("#212121") // Dark volcanic basalt
-                else -> Color.parseColor("#00695C") // Atlantis green silt
+                0 -> COLOR_REEF_SAND     // Soft gold reef sand
+                1 -> COLOR_BROWN_DARK    // Rusty wreck soil
+                2 -> COLOR_DARK_CHARCOAL // Dark volcanic basalt
+                else -> COLOR_ATLANTIS_SAND // Atlantis green silt
             }
             paint.reset()
             paint.isAntiAlias = true
@@ -3015,21 +3536,21 @@ class FrenzyView @JvmOverloads constructor(
             // Contour shading
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2.5f
-            paint.color = Color.parseColor("#25000000")
+            paint.color = COLOR_SAND_CONTOUR
             canvas.drawOval(drawRectF, paint)
 
             // Two cute camouflaged animated periscope eyes looking left/right
             val eyeSway = sin(fish.swimCycle.toDouble() * 1.2).toFloat() * 2.5f
             val eyeY = cy - r * 0.42f
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#8D6E63")
+            paint.color = COLOR_BROWN
             canvas.drawCircle(cx - r * 0.22f * dir + eyeSway, eyeY, r * 0.16f, paint)
             canvas.drawCircle(cx + r * 0.22f * dir + eyeSway, eyeY, r * 0.16f, paint)
-            
+
             paint.color = Color.WHITE
             canvas.drawCircle(cx - r * 0.22f * dir + eyeSway, eyeY, r * 0.12f, paint)
             canvas.drawCircle(cx + r * 0.22f * dir + eyeSway, eyeY, r * 0.12f, paint)
-            
+
             paint.color = Color.BLACK
             val lookOffset = sin(fish.swimCycle.toDouble() * 0.8).toFloat() * (r * 0.04f)
             canvas.drawCircle(cx - r * 0.22f * dir + eyeSway + lookOffset, eyeY, r * 0.06f, paint)
@@ -3040,7 +3561,7 @@ class FrenzyView @JvmOverloads constructor(
         paint.reset()
         paint.isAntiAlias = true
         paint.style = Paint.Style.FILL
-        
+
         if (isFlashing) {
             paint.color = Color.RED
         } else {
@@ -3083,15 +3604,15 @@ class FrenzyView @JvmOverloads constructor(
             7 -> { // Hermit Crab (Brown shell + red claws walking on floor)
                 if (fish.isStartled && now - fish.startleTime < 2000L) {
                     // Startled: Retracted inside its shell! Only draw the shell.
-                    paint.color = Color.parseColor("#A1887F")
+                    paint.color = COLOR_TAN_BROWN
                     canvas.drawCircle(cx, cy, r * 1.1f, paint)
                 } else {
                     // Normal crawling
                     // Shell
-                    paint.color = Color.parseColor("#A1887F")
+                    paint.color = COLOR_TAN_BROWN
                     canvas.drawCircle(cx - 5f * dir, cy - 5f, r * 1.1f, paint)
                     // Red legs
-                    paint.color = Color.parseColor("#E53935")
+                    paint.color = COLOR_CRIMSON_RED
                     canvas.drawRect(cx - r * 0.8f, cy + r * 0.2f, cx - r * 0.5f, cy + r * 0.9f, paint)
                     canvas.drawRect(cx + r * 0.5f, cy + r * 0.2f, cx + r * 0.8f, cy + r * 0.9f, paint)
                     // Claws
@@ -3099,7 +3620,7 @@ class FrenzyView @JvmOverloads constructor(
                 }
             }
             8 -> { // Clam with Pearl (Static shell opening/closing)
-                paint.color = Color.parseColor("#BCAAA4")
+                paint.color = COLOR_SAND_BEIGE
                 drawRectF.set(cx - r * 1.2f, cy - r * 0.3f, cx + r * 1.2f, cy + r * 0.9f)
                 canvas.drawOval(drawRectF, paint)
 
@@ -3111,7 +3632,7 @@ class FrenzyView @JvmOverloads constructor(
                     canvas.restore()
 
                     // Glowing pearl
-                    paint.color = Color.parseColor("#FFF9C4")
+                    paint.color = COLOR_PEARL_CREAM
                     canvas.drawCircle(cx, cy - r * 0.1f, r * 0.4f, paint)
                 } else {
                     drawRectF2.set(cx - r * 1.2f, cy - r * 0.7f, cx + r * 1.2f, cy + r * 0.3f)
@@ -3134,7 +3655,7 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawPath(seahorse, paint)
 
                 // Back fin
-                paint.color = Color.parseColor("#FFF59D")
+                paint.color = COLOR_SEAHORSE_FIN
                 val backFin = drawPath2.apply {
                     reset()
                     moveTo(cx - r * 0.2f * dir, cy - r * 0.2f)
@@ -3146,7 +3667,7 @@ class FrenzyView @JvmOverloads constructor(
             }
             16, 25 -> { // Squid / Giant Squid (pulsing arrow-like head + swaying tentacles)
                 val wave = sin(fish.swimCycle.toDouble()).toFloat()
-                
+
                 // Draw arrow head (mantle/fins)
                 val mantle = drawPath.apply {
                     reset()
@@ -3157,7 +3678,7 @@ class FrenzyView @JvmOverloads constructor(
                     close()
                 }
                 canvas.drawPath(mantle, paint)
-                
+
                 // Swaying tentacles trailing behind
                 paint.strokeWidth = r * 0.14f
                 paint.style = Paint.Style.STROKE
@@ -3175,16 +3696,16 @@ class FrenzyView @JvmOverloads constructor(
             }
             17 -> { // Octopus (Round head + crawling tentacles or jet trailing)
                 val wave = sin(fish.swimCycle.toDouble()).toFloat()
-                
+
                 // Draw round head
                 canvas.drawCircle(cx, cy - r * 0.2f, r * 0.8f, paint)
-                
+
                 paint.strokeWidth = r * 0.16f
                 paint.style = Paint.Style.STROKE
                 paint.color = fish.color
-                
+
                 if (fish.isStartled && now - fish.startleTime < 2000L) {
-                    // Jeting: tentacles trailing behind in a tight stream
+                    // Jetting: tentacles trailing behind in a tight stream
                     val jetWave = sin(fish.swimCycle.toDouble() * 1.5).toFloat() * r * 0.15f
                     for (i in -3..3) {
                         val ty = cy + i * (r * 0.12f)
@@ -3213,11 +3734,11 @@ class FrenzyView @JvmOverloads constructor(
                 val isLarge = fish.size >= 2
                 val legCycle = fish.swimCycle * 3.2f
                 val clawPinch = sin(fish.swimCycle.toDouble() * 1.6).toFloat() * (r * 0.12f)
-                
+
                 // 1. Walking legs (6 jointed pereiopods underneath)
                 paint.strokeWidth = if (isLarge) 4.5f else 3f
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#8E0000") // Deep shell joint color
+                paint.color = COLOR_LOBSTER_JOINT // Deep shell joint color
                 for (i in -1..2) {
                     val lx = cx + i * (r * 0.25f) * dir
                     val legWag = sin(legCycle + i * 1.1).toFloat() * (r * 0.2f)
@@ -3237,7 +3758,7 @@ class FrenzyView @JvmOverloads constructor(
                     canvas.drawOval(drawRectF, paint)
                     // Shell seam line
                     paint.style = Paint.Style.STROKE
-                    paint.color = Color.parseColor("#8E0000")
+                    paint.color = COLOR_LOBSTER_JOINT
                     paint.strokeWidth = 2f
                     canvas.drawOval(drawRectF, paint)
                     paint.style = Paint.Style.FILL
@@ -3260,7 +3781,7 @@ class FrenzyView @JvmOverloads constructor(
                 drawRectF.set(cx - r * 0.45f, cy - r * 0.52f, cx + r * 0.65f, cy + r * 0.52f)
                 canvas.drawOval(drawRectF, paint)
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#8E0000")
+                paint.color = COLOR_LOBSTER_JOINT
                 paint.strokeWidth = if (isLarge) 3f else 2f
                 canvas.drawOval(drawRectF, paint)
 
@@ -3276,7 +3797,6 @@ class FrenzyView @JvmOverloads constructor(
                 val upperClawY = cy - r * 0.35f
                 drawRectF.set(upperClawX - clawW * 0.5f, upperClawY - clawH * 0.5f, upperClawX + clawW * 0.5f, upperClawY + clawH * 0.5f)
                 canvas.drawOval(drawRectF, paint)
-                // Upper movable pincer tip
                 val pincer1 = drawPath2.apply {
                     reset()
                     moveTo(upperClawX + clawW * 0.3f * dir, upperClawY)
@@ -3291,7 +3811,6 @@ class FrenzyView @JvmOverloads constructor(
                 val lowerClawY = cy + r * 0.35f
                 drawRectF2.set(lowerClawX - clawW * 0.5f, lowerClawY - clawH * 0.5f, lowerClawX + clawW * 0.5f, lowerClawY + clawH * 0.5f)
                 canvas.drawOval(drawRectF2, paint)
-                // Lower movable pincer tip
                 val pincer2 = drawPath3.apply {
                     reset()
                     moveTo(lowerClawX + clawW * 0.3f * dir, lowerClawY)
@@ -3303,7 +3822,7 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 5. Long whip antennae
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#FF8A80")
+                paint.color = COLOR_TENDER_PINK
                 paint.strokeWidth = if (isLarge) 3f else 2f
                 val antWave = sin(fish.swimCycle.toDouble() * 0.8).toFloat() * (r * 0.25f)
                 val ant1 = drawPath4.apply {
@@ -3324,38 +3843,39 @@ class FrenzyView @JvmOverloads constructor(
                 paint.color = Color.BLACK
                 canvas.drawCircle(cx + r * 0.45f * dir, cy - r * 0.25f, r * 0.10f, paint)
                 canvas.drawCircle(cx + r * 0.45f * dir, cy + r * 0.25f, r * 0.10f, paint)
-                paint.color = Color.parseColor("#FFD600")
+                paint.color = COLOR_BRIGHT_GOLD
                 canvas.drawCircle(cx + r * 0.47f * dir, cy - r * 0.25f, r * 0.05f, paint)
                 canvas.drawCircle(cx + r * 0.47f * dir, cy + r * 0.25f, r * 0.05f, paint)
             }
             29 -> { // Sea Snail (Coiled spiral shell + slow foot)
-                // Crawling Foot (flesh)
-                paint.color = Color.parseColor("#FFF9C4") // Light pale yellow
-                drawRectF.set(cx - r, cy, cx + r, cy + r * 0.4f)
-                canvas.drawOval(drawRectF, paint)
-                // Eye feelers
-                paint.strokeWidth = 2.5f
-                paint.style = Paint.Style.STROKE
-                canvas.drawLine(cx + r * 0.7f * dir, cy, cx + r * 0.9f * dir, cy - r * 0.3f, paint)
-                
-                // Spiral Shell (Brown/Beige)
-                paint.style = Paint.Style.FILL
                 if (fish.isStartled && now - fish.startleTime < 2500L) {
                     // Startled: Retracted. Only draw the shell!
+                    paint.style = Paint.Style.FILL
                     paint.color = fish.color
                     canvas.drawCircle(cx, cy, r * 0.9f, paint)
                     paint.style = Paint.Style.STROKE
-                    paint.color = Color.parseColor("#5D4037")
+                    paint.color = COLOR_BROWN_DARK
                     paint.strokeWidth = r * 0.1f
                     canvas.drawCircle(cx, cy, r * 0.5f, paint)
                     canvas.drawCircle(cx, cy, r * 0.2f, paint)
                 } else {
+                    // Crawling Foot (flesh)
+                    paint.style = Paint.Style.FILL
+                    paint.color = COLOR_PEARL_CREAM // Light pale yellow
+                    drawRectF.set(cx - r, cy, cx + r, cy + r * 0.4f)
+                    canvas.drawOval(drawRectF, paint)
+                    // Eye feelers
+                    paint.strokeWidth = 2.5f
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawLine(cx + r * 0.7f * dir, cy, cx + r * 0.9f * dir, cy - r * 0.3f, paint)
+
                     // Normal crawling shell
+                    paint.style = Paint.Style.FILL
                     paint.color = fish.color
                     canvas.drawCircle(cx - r * 0.2f * dir, cy - r * 0.2f, r * 0.8f, paint)
                     // Spiral pattern lines
                     paint.style = Paint.Style.STROKE
-                    paint.color = Color.parseColor("#5D4037")
+                    paint.color = COLOR_BROWN_DARK
                     paint.strokeWidth = r * 0.1f
                     canvas.drawCircle(cx - r * 0.2f * dir, cy - r * 0.2f, r * 0.4f, paint)
                     canvas.drawCircle(cx - r * 0.2f * dir, cy - r * 0.2f, r * 0.15f, paint)
@@ -3368,15 +3888,15 @@ class FrenzyView @JvmOverloads constructor(
                 // Elongated body (contracted if startled)
                 drawRectF.set(cx - r * bodyScaleX, cy - r * 0.3f, cx + r * bodyScaleX, cy + r * bodyScaleY)
                 canvas.drawOval(drawRectF, paint)
-                
+
                 // Rhinophores (bright pink sensory horns)
-                paint.color = Color.parseColor("#FF1744")
+                paint.color = COLOR_WARNING_RED
                 drawRectF2.set(cx + r * 0.6f * bodyScaleX * dir - 2f, cy - r * 0.6f, cx + r * 0.6f * bodyScaleX * dir + 2f, cy)
                 canvas.drawRect(drawRectF2, paint)
                 canvas.drawCircle(cx + r * 0.6f * bodyScaleX * dir, cy - r * 0.6f, 4f, paint)
-                
+
                 // Gill plume (fluffy feather cluster at back)
-                paint.color = Color.parseColor("#FFD600") // Yellow plume
+                paint.color = COLOR_BRIGHT_GOLD // Yellow plume
                 val wave = sin(fish.swimCycle.toDouble() * 0.5).toFloat() * 3f
                 canvas.drawCircle(cx - r * 0.7f * bodyScaleX * dir, cy - r * 0.4f + wave, r * 0.3f, paint)
                 canvas.drawCircle(cx - r * 0.5f * bodyScaleX * dir, cy - r * 0.3f + wave, r * 0.2f, paint)
@@ -3388,7 +3908,7 @@ class FrenzyView @JvmOverloads constructor(
                     canvas.drawCircle(cx, cy, r * 0.85f, paint)
                     // Segment rings
                     paint.style = Paint.Style.STROKE
-                    paint.color = Color.parseColor("#546E7A")
+                    paint.color = COLOR_SHARK_GREY
                     paint.strokeWidth = 3f
                     drawRectF.set(cx - r * 0.7f, cy - r * 0.7f, cx + r * 0.7f, cy + r * 0.7f)
                     canvas.drawArc(drawRectF, 0f, 360f, false, paint)
@@ -3399,7 +3919,7 @@ class FrenzyView @JvmOverloads constructor(
                     drawRectF.set(cx - r * 1.1f, cy - r * 0.5f, cx + r * 1.1f, cy + r * 0.5f)
                     canvas.drawRoundRect(drawRectF, r * 0.2f, r * 0.2f, paint)
                     // Segments
-                    paint.color = Color.parseColor("#546E7A")
+                    paint.color = COLOR_SHARK_GREY
                     paint.strokeWidth = 3f
                     for (i in -3..3) {
                         val sx = cx + i * (r * 0.25f)
@@ -3414,13 +3934,16 @@ class FrenzyView @JvmOverloads constructor(
                 }
             }
             32 -> { // Golden Rainbow Reward Fish (flowing tail + sparkling star emissions)
-                val hue = (System.currentTimeMillis() / 4) % 360f
-                paint.color = Color.HSVToColor(floatArrayOf(hue, 0.9f, 1f))
-                
+                val hue = ((now / 4L) % 360L).toFloat()
+                hsvTemp[0] = hue
+                hsvTemp[1] = 0.9f
+                hsvTemp[2] = 1f
+                paint.color = Color.HSVToColor(hsvTemp)
+
                 // Flowing body
                 drawRectF.set(cx - r * 1.1f, cy - r * 0.6f, cx + r * 1.1f, cy + r * 0.6f)
                 canvas.drawOval(drawRectF, paint)
-                
+
                 // Flowing large tail fin
                 val tail = drawPath.apply {
                     reset()
@@ -3431,9 +3954,9 @@ class FrenzyView @JvmOverloads constructor(
                     close()
                 }
                 canvas.drawPath(tail, paint)
-                
+
                 // Sparkle particles
-                if ((System.currentTimeMillis() / 150) % 2 == 0L) {
+                if ((now / 150L) % 2L == 0L) {
                     paint.color = Color.WHITE
                     canvas.drawCircle(cx - r * 1.5f * dir, cy - r * 0.3f, 4f, paint)
                     canvas.drawCircle(cx - r * 1.7f * dir, cy + r * 0.4f, 3f, paint)
@@ -3443,31 +3966,33 @@ class FrenzyView @JvmOverloads constructor(
                 if (fish.isStartled) {
                     // INFLATED STATE
                     val inflatedR = r * 1.5f
-                    
+
                     // Draw spikes first
-                    paint.color = Color.parseColor("#E6EE9C") // Lighter yellow-green spikes
+                    paint.color = COLOR_PUFFER_SPIKE // Lighter yellow-green spikes
                     paint.strokeWidth = 3f
                     paint.style = Paint.Style.STROKE
                     for (angle in 0 until 360 step 20) {
                         val rad = Math.toRadians(angle.toDouble())
-                        val sx = (cx + inflatedR * Math.cos(rad)).toFloat()
-                        val sy = (cy + inflatedR * Math.sin(rad)).toFloat()
-                        val ex = (cx + (inflatedR + 12f) * Math.cos(rad)).toFloat()
-                        val ey = (cy + (inflatedR + 12f) * Math.sin(rad)).toFloat()
+                        val cosR = cos(rad).toFloat()
+                        val sinR = sin(rad).toFloat()
+                        val sx = cx + inflatedR * cosR
+                        val sy = cy + inflatedR * sinR
+                        val ex = cx + (inflatedR + 12f) * cosR
+                        val ey = cy + (inflatedR + 12f) * sinR
                         canvas.drawLine(sx, sy, ex, ey, paint)
                     }
-                    
+
                     // Inflated main body
                     paint.style = Paint.Style.FILL
                     paint.color = fish.color
                     canvas.drawCircle(cx, cy, inflatedR, paint)
-                    
+
                     // Cute big eyes
                     paint.color = Color.WHITE
                     canvas.drawCircle(cx + inflatedR * 0.4f * dir, cy - inflatedR * 0.2f, inflatedR * 0.25f, paint)
                     paint.color = Color.BLACK
                     canvas.drawCircle(cx + inflatedR * 0.4f * dir, cy - inflatedR * 0.2f, inflatedR * 0.12f, paint)
-                    
+
                     // Small tiny tail
                     paint.color = fish.color
                     val tailP = drawPath.apply {
@@ -3481,26 +4006,28 @@ class FrenzyView @JvmOverloads constructor(
                 } else {
                     // DEFLATED / NORMAL STATE
                     val deflatedR = r * 0.9f
-                    
+
                     // Draw small defensive spikes
-                    paint.color = Color.parseColor("#C5E1A5")
+                    paint.color = COLOR_PUFFER_SPIKE_LIGHT
                     paint.strokeWidth = 2f
                     paint.style = Paint.Style.STROKE
                     for (angle in 30..330 step 45) {
                         val rad = Math.toRadians(angle.toDouble())
-                        val sx = (cx + deflatedR * Math.cos(rad)).toFloat()
-                        val sy = (cy + deflatedR * Math.sin(rad)).toFloat()
-                        val ex = (cx + (deflatedR + 5f) * Math.cos(rad)).toFloat()
-                        val ey = (cy + (deflatedR + 5f) * Math.sin(rad)).toFloat()
+                        val cosR = cos(rad).toFloat()
+                        val sinR = sin(rad).toFloat()
+                        val sx = cx + deflatedR * cosR
+                        val sy = cy + deflatedR * sinR
+                        val ex = cx + (deflatedR + 5f) * cosR
+                        val ey = cy + (deflatedR + 5f) * sinR
                         canvas.drawLine(sx, sy, ex, ey, paint)
                     }
-                    
+
                     // Deflated body
                     paint.style = Paint.Style.FILL
                     paint.color = fish.color
                     drawRectF.set(cx - deflatedR, cy - deflatedR * 0.8f, cx + deflatedR, cy + deflatedR * 0.8f)
                     canvas.drawOval(drawRectF, paint)
-                    
+
                     // Tail
                     val tailP = drawPath.apply {
                         reset()
@@ -3510,7 +4037,7 @@ class FrenzyView @JvmOverloads constructor(
                         close()
                     }
                     canvas.drawPath(tailP, paint)
-                    
+
                     // Normal eye
                     paint.color = Color.WHITE
                     canvas.drawCircle(cx + deflatedR * 0.5f * dir, cy - deflatedR * 0.2f, deflatedR * 0.22f, paint)
@@ -3518,15 +4045,17 @@ class FrenzyView @JvmOverloads constructor(
                     canvas.drawCircle(cx + deflatedR * 0.5f * dir, cy - deflatedR * 0.2f, deflatedR * 0.1f, paint)
                 }
             }
-            34 -> { // Sea Mantis (Peacock Mantis Shrimp: Iridescent Emerald/Turquoise carapace, mobile stalked eyes, dactyl clubs, swimmerets, spiny telson)
+            34 -> { // Sea Mantis (Peacock Mantis Shrimp)
                 val isLarge = fish.size >= 2
                 val strikeCycle = fish.swimCycle * 3.5f
-                val isLunging = (fish.behavior == 18) && Math.hypot((playerX - fish.x).toDouble(), (playerY - fish.y).toDouble()) < 210.0
+                val mdx = playerX - fish.x
+                val mdy = playerY - fish.y
+                val isLunging = (fish.behavior == 18) && (mdx * mdx + mdy * mdy < 210f * 210f)
                 val clubSnap = if (isLunging) sin(strikeCycle * 2.0).toFloat() * (r * 0.45f) else 0f
-                
+
                 // 1. Underside Swimmerets (Fluttering pleopods)
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#00E5FF") // Turquoise swimmerets
+                paint.color = COLOR_CYAN // Turquoise swimmerets
                 paint.strokeWidth = if (isLarge) 3f else 2f
                 for (i in -3..1) {
                     val sx = cx + i * (r * 0.28f) * dir
@@ -3540,21 +4069,21 @@ class FrenzyView @JvmOverloads constructor(
                     val segX = cx - i * (r * 0.30f) * dir
                     val segW = r * (0.90f - i * 0.10f)
                     val segH = r * 0.44f
-                    paint.color = if (i % 2 == 0) Color.parseColor("#00E676") else Color.parseColor("#00B0FF")
+                    paint.color = if (i % 2 == 0) COLOR_EMERALD else COLOR_MANTIS_BLUE
                     drawRectF.set(segX - segW * 0.5f, cy - segH * 0.5f, segX + segW * 0.5f, cy + segH * 0.5f)
                     canvas.drawRoundRect(drawRectF, r * 0.15f, r * 0.15f, paint)
-                    
+
                     // Golden segment rim
                     paint.style = Paint.Style.STROKE
-                    paint.color = Color.parseColor("#FFD600")
+                    paint.color = COLOR_BRIGHT_GOLD
                     paint.strokeWidth = 2f
                     canvas.drawRoundRect(drawRectF, r * 0.15f, r * 0.15f, paint)
                     paint.style = Paint.Style.FILL
                 }
 
-                // 3. Spiny Telson & Uropod Tail Fan (Broad tail fan with cyan eye-spots)
+                // 3. Spiny Telson & Uropod Tail Fan
                 val telsonX = cx - 4.5f * (r * 0.30f) * dir
-                paint.color = Color.parseColor("#00E676")
+                paint.color = COLOR_EMERALD
                 val telson = drawPath.apply {
                     reset()
                     moveTo(telsonX, cy)
@@ -3565,7 +4094,7 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(telson, paint)
                 // Glowing cyan eye spots on tail fan
-                paint.color = Color.parseColor("#00E5FF")
+                paint.color = COLOR_CYAN
                 canvas.drawCircle(telsonX - r * 0.4f * dir, cy - r * 0.25f, r * 0.12f, paint)
                 canvas.drawCircle(telsonX - r * 0.4f * dir, cy + r * 0.25f, r * 0.12f, paint)
                 paint.color = Color.WHITE
@@ -3573,24 +4102,23 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawCircle(telsonX - r * 0.4f * dir, cy + r * 0.25f, r * 0.05f, paint)
 
                 // 4. Cephalothorax (Front carapace & Head shield)
-                paint.color = Color.parseColor("#00E676") // Vivid green shield
+                paint.color = COLOR_EMERALD // Vivid green shield
                 drawRectF.set(cx - r * 0.35f, cy - r * 0.48f, cx + r * 0.65f, cy + r * 0.48f)
                 canvas.drawRoundRect(drawRectF, r * 0.2f, r * 0.2f, paint)
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#FFD600")
+                paint.color = COLOR_BRIGHT_GOLD
                 paint.strokeWidth = 2.5f
                 canvas.drawRoundRect(drawRectF, r * 0.2f, r * 0.2f, paint)
 
                 // 5. Massive Folded Raptorial Dactyl Clubs (Smashers)
-                // Folded under head, snapping outward when striking
                 paint.style = Paint.Style.FILL
                 val clubBaseX = cx + r * 0.35f * dir
                 val clubBaseY = cy + r * 0.18f
                 val clubEndX = clubBaseX + (r * 0.55f + clubSnap) * dir
                 val clubEndY = clubBaseY - r * 0.12f
-                
+
                 // Arm segment
-                paint.color = Color.parseColor("#FF6D00") // Blaze Orange
+                paint.color = COLOR_MANTIS_ARM // Blaze Orange
                 paint.strokeWidth = if (isLarge) 5.5f else 4f
                 paint.style = Paint.Style.STROKE
                 canvas.drawLine(clubBaseX, clubBaseY, clubBaseX + r * 0.2f * dir, clubBaseY + r * 0.2f, paint)
@@ -3598,12 +4126,12 @@ class FrenzyView @JvmOverloads constructor(
 
                 // Heavy Hammer Dactyl Bulb (Club head)
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#FF1744") // Ruby Red Smasher Bulb
+                paint.color = COLOR_WARNING_RED // Ruby Red Smasher Bulb
                 canvas.drawCircle(clubEndX, clubEndY, if (isLarge) r * 0.24f else r * 0.18f, paint)
-                paint.color = Color.parseColor("#00E5FF") // Cyan impact tip
+                paint.color = COLOR_CYAN // Cyan impact tip
                 canvas.drawCircle(clubEndX + r * 0.06f * dir, clubEndY - r * 0.04f, if (isLarge) r * 0.12f else r * 0.09f, paint)
 
-                // Antennal scales (Iridescent turquoise fan petals near head)
+                // Antennal scales
                 val antScale = drawPath2.apply {
                     reset()
                     moveTo(cx + r * 0.5f * dir, cy - r * 0.1f)
@@ -3611,30 +4139,29 @@ class FrenzyView @JvmOverloads constructor(
                     lineTo(cx + r * 0.7f * dir, cy)
                     close()
                 }
-                paint.color = Color.parseColor("#00E5FF")
+                paint.color = COLOR_CYAN
                 canvas.drawPath(antScale, paint)
 
-                // 6. Stalked 3D Mobile Eyes (Compound ruby eyes on movable stalks)
+                // 6. Stalked 3D Mobile Eyes
                 val eyeStalkX = cx + r * 0.60f * dir
                 val eyeStalkY = cy - r * 0.35f
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#00E676")
+                paint.color = COLOR_EMERALD
                 paint.strokeWidth = 3f
                 canvas.drawLine(cx + r * 0.45f * dir, cy - r * 0.2f, eyeStalkX, eyeStalkY, paint)
 
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#FF1744") // Glowing ruby eye
+                paint.color = COLOR_WARNING_RED // Glowing ruby eye
                 canvas.drawCircle(eyeStalkX, eyeStalkY, r * 0.18f, paint)
-                // Mid-band stripe and pupil
                 paint.color = Color.BLACK
                 canvas.drawRect(eyeStalkX - r * 0.18f, eyeStalkY - 2f, eyeStalkX + r * 0.18f, eyeStalkY + 2f, paint)
                 canvas.drawCircle(eyeStalkX + r * 0.05f * dir, eyeStalkY, r * 0.07f, paint)
                 paint.color = Color.WHITE
                 canvas.drawCircle(eyeStalkX + r * 0.07f * dir, eyeStalkY - r * 0.05f, r * 0.04f, paint)
             }
-            18 -> { // Dolphin (Sleek body, rostrum beak, tall curved dorsal, horizontal fluke flipping up/down)
+            18 -> { // Dolphin
                 val tailYOffset = sin(fish.swimCycle.toDouble() * 0.7).toFloat() * r * 0.35f
-                
+
                 // 1. Sleek Torpedo Body
                 paint.color = fish.color
                 drawRectF.set(cx - r * 1.1f, cy - r * 0.45f, cx + r * 1.1f, cy + r * 0.45f)
@@ -3713,10 +4240,9 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawCircle(cx + r * 0.67f * dir, cy - r * 0.17f, r * 0.025f, paint)
             }
             19 -> { // Sea Turtle (Oval green shell + flippers swimming)
-                // Flippers (rotating rotation)
-                paint.color = Color.parseColor("#4CAF50") // Darker green flippers
+                paint.color = COLOR_GREEN // Darker green flippers
                 val flipperAngle = sin(fish.swimCycle.toDouble() * 0.5).toFloat() * 30f
-                
+
                 // Front Flipper
                 canvas.save()
                 canvas.translate(cx + r * 0.4f * dir, cy - r * 0.3f)
@@ -3740,14 +4266,14 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawOval(drawRectF, paint)
 
                 // Shell patterns
-                paint.color = Color.parseColor("#388E3C")
+                paint.color = COLOR_TURTLE_SHELL_DARK
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = r * 0.1f
                 drawRectF.set(cx - r * 0.7f, cy - r * 0.4f, cx + r * 0.7f, cy + r * 0.4f)
                 canvas.drawOval(drawRectF, paint)
 
                 // Head
-                paint.color = Color.parseColor("#4CAF50")
+                paint.color = COLOR_GREEN
                 paint.style = Paint.Style.FILL
                 if (mouthOpen) {
                     val sweepAngle = 295f
@@ -3770,41 +4296,30 @@ class FrenzyView @JvmOverloads constructor(
                 paint.color = Color.WHITE
                 canvas.drawCircle(cx + r * 1.2f * dir, cy - r * 0.17f, r * 0.02f, paint)
             }
-            20 -> { // Stingray (Grey diamond body gliding + thin tail)
+            20 -> { // Stingray (Grey diamond body gliding + thin tail, symmetric mouth opening)
                 val rayPath = drawPath.apply {
                     reset()
+                    moveTo(cx, cy - r * 0.8f)
                     if (mouthOpen) {
-                        if (facingRight) {
-                            moveTo(cx + r * 0.5f, cy - r * 0.2f)
-                            lineTo(cx + r * 0.1f, cy)
-                            lineTo(cx + r * 0.5f, cy + r * 0.2f)
-                        } else {
-                            moveTo(cx + r * dir, cy)
-                        }
+                        lineTo(cx + r * 0.5f * dir, cy - r * 0.2f)
+                        lineTo(cx + r * 0.1f * dir, cy)
+                        lineTo(cx + r * 0.5f * dir, cy + r * 0.2f)
                     } else {
-                        moveTo(cx + r * dir, cy)
-                    }
-                    lineTo(cx, cy - r * 0.8f)
-                    if (mouthOpen && !facingRight) {
-                        lineTo(cx - r * 0.5f, cy - r * 0.2f)
-                        lineTo(cx - r * 0.1f, cy)
-                        lineTo(cx - r * 0.5f, cy + r * 0.2f)
-                    } else {
-                        lineTo(cx - r * dir, cy)
+                        lineTo(cx + r * dir, cy)
                     }
                     lineTo(cx, cy + r * 0.8f)
+                    lineTo(cx - r * dir, cy)
                     close()
                 }
                 canvas.drawPath(rayPath, paint)
                 // Whip tail
                 paint.strokeWidth = 3f
                 paint.style = Paint.Style.STROKE
-                paint.color = Color.parseColor("#455A64")
+                paint.color = COLOR_RAY_TAIL
                 canvas.drawLine(cx - r * dir, cy, cx - r * 1.8f * dir, cy + r * 0.2f, paint)
             }
             21 -> { // Swordfish (Silver sleek + long sword beak)
-                // Sword beak
-                paint.color = Color.parseColor("#78909C")
+                paint.color = COLOR_BLUE_GREY
                 val sword = drawPath.apply {
                     reset()
                     moveTo(cx + r * 0.8f * dir, cy)
@@ -3830,7 +4345,7 @@ class FrenzyView @JvmOverloads constructor(
                 } else {
                     canvas.drawOval(drawRectF, paint)
                 }
-                
+
                 // Tail
                 val tailP = drawPath3.apply {
                     reset()
@@ -3841,12 +4356,11 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(tailP, paint)
             }
-            22 -> { // Great White Shark (Pointed snout, white belly, vertical gill slits, sharp fins)
-                // 1. Draw Shark Body (Slate Grey top, White bottom)
-                paint.color = Color.parseColor("#B0BEC5") // White underbelly
+            22 -> { // Great White Shark
+                paint.color = COLOR_STEEL_SILVER // White underbelly
                 drawRectF.set(cx - r, cy, cx + r, cy + r * 0.45f)
                 canvas.drawOval(drawRectF, paint)
-                
+
                 paint.color = fish.color // Dark Slate Grey top
                 drawRectF2.set(cx - r, cy - r * 0.45f, cx + r, cy + r * 0.2f)
                 if (mouthOpen) {
@@ -3873,8 +4387,8 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(snout, paint)
 
-                // 2. Gill Slits (3 vertical dark lines)
-                paint.color = Color.parseColor("#37474F")
+                // 2. Gill Slits
+                paint.color = COLOR_SLATE_DARK
                 paint.strokeWidth = r * 0.04f
                 paint.style = Paint.Style.STROKE
                 val gx = cx + r * 0.2f * dir
@@ -3894,19 +4408,19 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(dorsal, paint)
 
-                // 4. Sharp Heterocercal Tail Fin (Upper lobe longer)
+                // 4. Sharp Heterocercal Tail Fin
                 val tx = cx - r * 0.9f * dir
                 val tail = drawPath4.apply {
                     reset()
                     moveTo(tx, cy)
-                    lineTo(cx - r * 1.5f * dir, cy - r * 0.8f) // Long upper lobe
+                    lineTo(cx - r * 1.5f * dir, cy - r * 0.8f)
                     lineTo(cx - r * 1.2f * dir, cy)
-                    lineTo(cx - r * 1.4f * dir, cy + r * 0.5f) // Shorter lower lobe
+                    lineTo(cx - r * 1.4f * dir, cy + r * 0.5f)
                     close()
                 }
                 canvas.drawPath(tail, paint)
 
-                // 5. Pectoral Fin (pointing down and back)
+                // 5. Pectoral Fin
                 val pec = drawPath5.apply {
                     reset()
                     moveTo(cx + r * 0.1f * dir, cy + r * 0.1f)
@@ -3936,16 +4450,13 @@ class FrenzyView @JvmOverloads constructor(
                     canvas.drawPath(teeth, paint)
                 }
             }
-            23 -> { // Killer Whale / Orca (Black body, white eye patch, white underbelly, massive dorsal fin)
+            23 -> { // Killer Whale / Orca
                 val tailYOffset = sin(fish.swimCycle.toDouble() * 0.7).toFloat() * r * 0.2f
-                
-                // 1. White underbelly and patches
+
+                // 1. White underbelly
                 paint.color = Color.WHITE
                 drawRectF.set(cx - r, cy, cx + r, cy + r * 0.5f)
-                canvas.drawOval(drawRectF, paint) // white belly
-                // Eye patch (above and behind the eye)
-                drawRectF2.set(cx + r * 0.25f * dir, cy - r * 0.35f, cx + r * 0.6f * dir, cy - r * 0.15f)
-                canvas.drawOval(drawRectF2, paint)
+                canvas.drawOval(drawRectF, paint)
 
                 // 2. Main Jet-Black Body
                 paint.color = fish.color // Black
@@ -3974,11 +4485,17 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(head, paint)
 
-                // 3. Massive Tall Dorsal Fin (Dolphin/Orca style)
+                // White Eye Patch (drawn AFTER black body and normalized for left/right orientation)
+                paint.color = Color.WHITE
+                setNormalizedRectF(drawRectF2, cx + r * 0.25f * dir, cy - r * 0.35f, cx + r * 0.6f * dir, cy - r * 0.15f)
+                canvas.drawOval(drawRectF2, paint)
+
+                // 3. Massive Tall Dorsal Fin
+                paint.color = fish.color
                 val dorsal = drawPath3.apply {
                     reset()
                     moveTo(cx - r * 0.2f * dir, cy - r * 0.4f)
-                    lineTo(cx - r * 0.5f * dir, cy - r * 1.2f) // Very tall!
+                    lineTo(cx - r * 0.5f * dir, cy - r * 1.2f)
                     lineTo(cx + r * 0.2f * dir, cy - r * 0.4f)
                     close()
                 }
@@ -4015,7 +4532,6 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawCircle(cx + r * 0.67f * dir, cy - r * 0.12f, r * 0.025f, paint)
             }
             24 -> { // Giant Blue Whale
-                // Main giant body
                 paint.color = fish.color
                 drawRectF.set(cx - r, cy - r * 0.55f, cx + r, cy + r * 0.55f)
                 if (mouthOpen) {
@@ -4059,7 +4575,6 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawCircle(eyeX, eyeY, r * 0.08f, paint)
             }
             26 -> { // Sea Monster (Serpentine dragon body with spikes)
-                // Draw 3 segments of serpentine body
                 val wave = sin(fish.swimCycle.toDouble() * 0.6).toFloat() * r * 0.3f
                 paint.color = fish.color
                 drawRectF.set(cx - r * 0.8f, cy - r * 0.8f, cx + r * 0.8f, cy + r * 0.8f)
@@ -4090,7 +4605,7 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawPath(tailP, paint)
 
                 // Back spikes
-                paint.color = Color.parseColor("#E53935") // Red spikes
+                paint.color = COLOR_CRIMSON_RED // Red spikes
                 val spike = drawPath3.apply {
                     reset()
                     moveTo(cx - r * 0.2f * dir, cy - r * 0.8f)
@@ -4104,44 +4619,41 @@ class FrenzyView @JvmOverloads constructor(
                 paint.color = Color.RED
                 canvas.drawCircle(cx + r * 0.4f * dir, cy - r * 0.2f, r * 0.12f, paint)
             }
-            27 -> { // Electric Eel (Serpentine skeletal physics, continuous undulating fin ribbon, bioluminescent electro-receptors, predatory head, dynamic branched lightning arcs & supercharge discharge)
-                val numNodes = 14
-                val nodeX = FloatArray(numNodes)
-                val nodeY = FloatArray(numNodes)
-                val nodeR = FloatArray(numNodes)
+            27 -> { // Electric Eel (reuses hoisted eelNodeX/Y/R buffers, zero per-frame allocations)
+                val numNodes = eelNodeX.size
+                val nodeX = eelNodeX
+                val nodeY = eelNodeY
+                val nodeR = eelNodeR
 
                 val cycle = fish.swimCycle.toDouble()
-                val now = System.currentTimeMillis()
-                
+
                 // Supercharge surge cycle: every 2.4s, surge for 0.7s
-                val surgePhase = ((now / 100) % 24).toInt()
-                val isSurging = surgePhase >= 17 // Surging high voltage!
+                val surgePhase = ((now / 100L) % 24L).toInt()
+                val isSurging = surgePhase >= 17
 
                 // Compute spine node positions and radii
                 for (i in 0 until numNodes) {
                     val t = i.toFloat() / (numNodes - 1)
                     nodeX[i] = cx - i * (r * 0.22f) * dir
-                    // Undulation wave travels backward with amplitude increasing toward tail
                     val waveAmp = r * (0.08f + 0.38f * t)
                     nodeY[i] = cy + sin(cycle * 1.15 - i * 0.48).toFloat() * waveAmp
-                    
-                    // Body taper profile
+
                     nodeR[i] = when (i) {
-                        0 -> r * 0.38f // Head
-                        1 -> r * 0.42f // Broad skull / neck
-                        in 2..5 -> r * (0.40f - (i - 2) * 0.015f) // Torso
-                        in 6..10 -> r * (0.35f - (i - 6) * 0.035f) // Tapering tail trunk
+                        0 -> r * 0.38f
+                        1 -> r * 0.42f
+                        in 2..5 -> r * (0.40f - (i - 2) * 0.015f)
+                        in 6..10 -> r * (0.35f - (i - 6) * 0.035f)
                         11 -> r * 0.18f
                         12 -> r * 0.11f
-                        else -> r * 0.05f // Tail tip
+                        else -> r * 0.05f
                     }
                 }
 
-                // 1. Continuous Undulating Ventral/Anal Ribbon Fin (Underneath the body)
+                // 1. Continuous Undulating Ventral/Anal Ribbon Fin
                 paint.reset()
                 paint.isAntiAlias = true
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor(if (isSurging) "#9900E5FF" else "#7000B0FF")
+                paint.color = if (isSurging) COLOR_EEL_FIN_SURGE else COLOR_EEL_FIN_NORMAL
                 val ribbonFin = drawPath.apply {
                     reset()
                     moveTo(nodeX[1], nodeY[1] + nodeR[1] * 0.8f)
@@ -4160,7 +4672,7 @@ class FrenzyView @JvmOverloads constructor(
                 // Fin ribbon edge glow
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 2.5f
-                paint.color = Color.parseColor(if (isSurging) "#FFFFFF" else "#00E5FF")
+                paint.color = if (isSurging) Color.WHITE else COLOR_CYAN
                 val ribbonEdge = drawPath2.apply {
                     reset()
                     moveTo(nodeX[1], nodeY[1] + nodeR[1] * 0.8f)
@@ -4172,25 +4684,22 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(ribbonEdge, paint)
 
-                // 2. Smooth Continuous Serpentine Body Envelope (Main Flesh)
+                // 2. Smooth Continuous Serpentine Body Envelope
                 paint.style = Paint.Style.FILL
-                val bodyDark = Color.parseColor("#0B1B2B") // Midnight Oceanic Navy
-                val bodyGold = Color.parseColor("#FFD54F") // Electric Gold Belly
-                
-                // Draw overlapping smooth body circles to form solid muscle
+                val bodyDark = COLOR_EEL_NAVY
+                val bellyColor = if (isSurging) COLOR_SPARK_YELLOW else COLOR_GOLD_YELLOW
+
                 for (i in (numNodes - 1) downTo 0) {
                     paint.color = bodyDark
                     canvas.drawCircle(nodeX[i], nodeY[i], nodeR[i], paint)
-                    
-                    // Ventral electric gold underbelly patch
-                    paint.color = if (isSurging) Color.parseColor("#FFEA00") else bodyGold
+
+                    paint.color = bellyColor
                     canvas.drawCircle(nodeX[i], nodeY[i] + nodeR[i] * 0.35f, nodeR[i] * 0.65f, paint)
                 }
 
                 // Connect segments with smooth interpolated hull
                 val bodyHull = drawPath3.apply {
                     reset()
-                    // Top edge
                     moveTo(nodeX[0], nodeY[0] - nodeR[0])
                     for (i in 1 until numNodes) {
                         val prevX = nodeX[i - 1]
@@ -4199,9 +4708,7 @@ class FrenzyView @JvmOverloads constructor(
                         val curY = nodeY[i] - nodeR[i]
                         quadTo((prevX + curX) / 2f, (prevY + curY) / 2f, curX, curY)
                     }
-                    // Round around tail tip
                     lineTo(nodeX[numNodes - 1], nodeY[numNodes - 1] + nodeR[numNodes - 1])
-                    // Bottom edge
                     for (i in (numNodes - 2) downTo 0) {
                         val prevX = nodeX[i + 1]
                         val prevY = nodeY[i + 1] + nodeR[i + 1]
@@ -4216,22 +4723,23 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 3. Lateral-Line Bioluminescent Electro-Receptor Organ Nodes
                 paint.style = Paint.Style.FILL
+                val organColor = if (isSurging) COLOR_CYAN else COLOR_SPARK_YELLOW
+                val chevronColor = if (isSurging) COLOR_EEL_CHEVRON_SURGE else COLOR_EEL_CHEVRON
                 for (i in 1 until (numNodes - 1)) {
                     val pulse = (sin(cycle * 3.0 - i * 0.8) * 0.5 + 0.5).toFloat()
-                    val dotAlpha = if (isSurging) 255 else (140 + (115 * pulse).toInt())
-                    paint.color = Color.parseColor(if (isSurging) "#00E5FF" else "#FFEA00")
+                    val dotAlpha = if (isSurging) 255 else (140 + (115 * pulse).toInt()).coerceIn(0, 255)
+                    paint.color = organColor
                     paint.alpha = dotAlpha
-                    
+
                     val lx = nodeX[i]
                     val ly = nodeY[i] - nodeR[i] * 0.05f
                     val dotSize = (nodeR[i] * 0.28f * (0.7f + 0.5f * pulse)).coerceAtLeast(2.5f)
                     canvas.drawCircle(lx, ly, dotSize, paint)
-                    
-                    // Transverse electric chevron band
+
                     if (i % 2 == 0) {
                         paint.strokeWidth = 2f
                         paint.style = Paint.Style.STROKE
-                        paint.color = Color.parseColor(if (isSurging) "#80FFFFFF" else "#4000E5FF")
+                        paint.color = chevronColor
                         canvas.drawLine(lx, ly - nodeR[i] * 0.6f, lx - r * 0.06f * dir, ly + nodeR[i] * 0.6f, paint)
                         paint.style = Paint.Style.FILL
                     }
@@ -4241,16 +4749,15 @@ class FrenzyView @JvmOverloads constructor(
                 val hx = nodeX[0]
                 val hy = nodeY[0]
                 val hr = nodeR[0]
-                
-                // Snout and open predatory jaw
+
                 paint.color = bodyDark
                 paint.style = Paint.Style.FILL
                 val snout = drawPath4.apply {
                     reset()
                     moveTo(hx, hy - hr * 0.9f)
-                    lineTo(hx + hr * 1.5f * dir, hy - hr * 0.2f) // Upper jaw snout
-                    lineTo(hx + hr * 0.9f * dir, hy + hr * 0.1f) // Inside mouth
-                    lineTo(hx + hr * 1.35f * dir, hy + hr * 0.45f) // Lower jaw
+                    lineTo(hx + hr * 1.5f * dir, hy - hr * 0.2f)
+                    lineTo(hx + hr * 0.9f * dir, hy + hr * 0.1f)
+                    lineTo(hx + hr * 1.35f * dir, hy + hr * 0.45f)
                     lineTo(hx, hy + hr * 0.9f)
                     close()
                 }
@@ -4266,23 +4773,19 @@ class FrenzyView @JvmOverloads constructor(
                 // Glowing Electric Predator Eye
                 val eyeX = hx + hr * 0.55f * dir
                 val eyeY = hy - hr * 0.32f
-                // Eye socket
                 paint.color = Color.BLACK
                 paint.style = Paint.Style.FILL
                 canvas.drawCircle(eyeX, eyeY, hr * 0.30f, paint)
-                // Glowing sclera
-                paint.color = Color.parseColor(if (isSurging) "#00E5FF" else "#FFD600")
+                paint.color = if (isSurging) COLOR_CYAN else COLOR_BRIGHT_GOLD
                 canvas.drawCircle(eyeX, eyeY, hr * 0.24f, paint)
-                // Slit pupil
                 paint.color = Color.BLACK
                 paint.strokeWidth = 2.2f
                 canvas.drawLine(eyeX, eyeY - hr * 0.2f, eyeX, eyeY + hr * 0.2f, paint)
-                // Glint
                 paint.color = Color.WHITE
                 canvas.drawCircle(eyeX - hr * 0.06f * dir, eyeY - hr * 0.08f, hr * 0.08f, paint)
 
-                // Nasal Barbels (Sensory receptors on snout)
-                paint.color = Color.parseColor("#FFD54F")
+                // Nasal Barbels
+                paint.color = COLOR_GOLD_YELLOW
                 paint.strokeWidth = 2f
                 paint.style = Paint.Style.STROKE
                 canvas.drawLine(hx + hr * 1.4f * dir, hy - hr * 0.22f, hx + hr * 1.75f * dir, hy - hr * 0.35f, paint)
@@ -4292,61 +4795,57 @@ class FrenzyView @JvmOverloads constructor(
                 paint.isAntiAlias = true
                 paint.style = Paint.Style.STROKE
 
-                // Generate branching lightning bolts across nodes
                 val boltCount = if (isSurging) 5 else 2
                 for (b in 0 until boltCount) {
-                    val startNodeIdx = ((now / 80 + b * 4) % (numNodes - 2)).toInt()
+                    val startNodeIdx = ((now / 80L + b * 4L) % (numNodes - 2)).toInt()
                     val sx = nodeX[startNodeIdx]
                     val sy = nodeY[startNodeIdx]
-                    
+
                     val arcPath = drawPath5.apply {
                         reset()
                         moveTo(sx, sy)
                         var curX = sx
                         var curY = sy
-                        val arcLength = (r * (if (isSurging) 0.9f else 0.55f))
+                        val arcLength = r * (if (isSurging) 0.9f else 0.55f)
                         val segments = 4
-                        val angle = ((now * 0.01 + b * 1.3).toFloat() % (Math.PI * 2)).toFloat()
-                        val dx = cos(angle) * (arcLength / segments)
-                        val dy = sin(angle) * (arcLength / segments)
-                        
+                        val angle = ((now * 0.01 + b * 1.3) % (Math.PI * 2)).toFloat()
+                        val dxArc = cos(angle) * (arcLength / segments)
+                        val dyArc = sin(angle) * (arcLength / segments)
+
                         for (s in 1..segments) {
-                            val jitterX = ((sin((now + s * 37 + b * 91) * 0.05) * r * 0.18f)).toFloat()
-                            val jitterY = ((cos((now + s * 53 + b * 67) * 0.05) * r * 0.18f)).toFloat()
-                            curX += dx + jitterX
-                            curY += dy + jitterY
+                            val jitterX = (sin((now + s * 37L + b * 91L) * 0.05) * r * 0.18f).toFloat()
+                            val jitterY = (cos((now + s * 53L + b * 67L) * 0.05) * r * 0.18f).toFloat()
+                            curX += dxArc + jitterX
+                            curY += dyArc + jitterY
                             lineTo(curX, curY)
                         }
                     }
-                    
-                    // Outer cyan glow
+
                     paint.strokeWidth = if (isSurging) 4.5f else 3f
-                    paint.color = Color.parseColor(if (b % 2 == 0) "#00E5FF" else "#FFEA00")
+                    paint.color = if (b % 2 == 0) COLOR_CYAN else COLOR_SPARK_YELLOW
                     canvas.drawPath(arcPath, paint)
-                    
-                    // Inner intense white core
+
                     paint.strokeWidth = 1.8f
                     paint.color = Color.WHITE
                     canvas.drawPath(arcPath, paint)
                 }
 
-                // High-voltage surge radial shockwave field
                 if (isSurging) {
                     val surgeRadius = r * 1.35f + 8f * sin(now / 50.0).toFloat()
                     paint.strokeWidth = 3f
-                    paint.color = Color.parseColor("#8000E5FF")
+                    paint.color = COLOR_EEL_SURGE_RING
                     canvas.drawCircle(hx - r * 1.2f * dir, hy, surgeRadius, paint)
                     paint.strokeWidth = 1.5f
-                    paint.color = Color.parseColor("#D0FFFFFF")
+                    paint.color = COLOR_EEL_SURGE_INNER
                     canvas.drawCircle(hx - r * 1.2f * dir, hy, surgeRadius * 0.85f, paint)
                 }
             }
-            35 -> { // Sand Flounder / Flatfish (Camouflaged flat disc, undulating edge frills, speckles, dual dorsal eyes)
-                val flounderColor = if (isFlashing) Color.RED else Color.parseColor("#BCAAA4")
+            35 -> { // Sand Flounder / Flatfish
+                val flounderColor = if (isFlashing) Color.RED else COLOR_SAND_BEIGE
                 val edgeWave = sin(fish.swimCycle.toDouble() * 1.5).toFloat() * (r * 0.12f)
-                
-                // 1. Undulating perimeter frill fin (Top & Bottom edge)
-                paint.color = Color.parseColor("#A1887F")
+
+                // 1. Undulating perimeter frill fin
+                paint.color = COLOR_TAN_BROWN
                 val frill = drawPath.apply {
                     reset()
                     moveTo(cx - r * 1.1f * dir, cy)
@@ -4362,14 +4861,14 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawOval(drawRectF, paint)
 
                 // 3. Sand Camouflage Speckles
-                paint.color = Color.parseColor("#795548")
+                paint.color = COLOR_FLOUNDER_SPECK
                 for (s in -2..2) {
                     val sx = cx + s * (r * 0.35f) * dir
                     val sy = cy + sin(s * 1.3).toFloat() * (r * 0.22f)
                     canvas.drawCircle(sx, sy, r * 0.08f, paint)
-                    paint.color = Color.parseColor("#D7CCC8")
+                    paint.color = COLOR_REEF_SAND
                     canvas.drawCircle(sx + 2f, sy - 2f, r * 0.04f, paint)
-                    paint.color = Color.parseColor("#795548")
+                    paint.color = COLOR_FLOUNDER_SPECK
                 }
 
                 // 4. Tail fin
@@ -4384,7 +4883,7 @@ class FrenzyView @JvmOverloads constructor(
                 }
                 canvas.drawPath(tail, paint)
 
-                // 5. Dual Periscope Eyes on top of body (Flounder anatomy)
+                // 5. Dual Periscope Eyes on top of body
                 val eyeY1 = cy - r * 0.24f
                 val eyeY2 = cy - r * 0.08f
                 val eyeX = cx + r * 0.45f * dir
@@ -4477,25 +4976,27 @@ class FrenzyView @JvmOverloads constructor(
                     }
                 }
 
-                // 5. Clownfish / Angelfish / Lionfish Patterns
+                // 5. Clownfish / Angelfish / Lionfish Patterns (normalized for left/right orientation)
                 if (fish.speciesIndex == 9) { // Clownfish Orange vertical white stripes
                     paint.color = Color.WHITE
-                    canvas.drawRect(cx - r * 0.2f * dir, cy - r * 0.5f, cx + r * 0.05f * dir, cy + r * 0.5f, paint)
-                    canvas.drawRect(cx + r * 0.3f * dir, cy - r * 0.45f, cx + r * 0.45f * dir, cy + r * 0.45f, paint)
+                    drawNormalizedRect(canvas, cx - r * 0.2f * dir, cy - r * 0.5f, cx + r * 0.05f * dir, cy + r * 0.5f)
+                    drawNormalizedRect(canvas, cx + r * 0.3f * dir, cy - r * 0.45f, cx + r * 0.45f * dir, cy + r * 0.45f)
                 } else if (fish.speciesIndex == 13) { // Neon Angelfish stripes
-                    paint.color = Color.parseColor("#00E5FF")
-                    canvas.drawRect(cx - r * 0.3f * dir, cy - r * 0.8f, cx - r * 0.15f * dir, cy + r * 0.8f, paint)
-                    paint.color = Color.parseColor("#D500F9")
-                    canvas.drawRect(cx + r * 0.1f * dir, cy - r * 0.8f, cx + r * 0.25f * dir, cy + r * 0.8f, paint)
+                    paint.color = COLOR_CYAN
+                    drawNormalizedRect(canvas, cx - r * 0.3f * dir, cy - r * 0.8f, cx - r * 0.15f * dir, cy + r * 0.8f)
+                    paint.color = COLOR_NEON_PURPLE
+                    drawNormalizedRect(canvas, cx + r * 0.1f * dir, cy - r * 0.8f, cx + r * 0.25f * dir, cy + r * 0.8f)
                 } else if (fish.speciesIndex == 15) { // Lionfish spiky lines
-                    paint.color = Color.parseColor("#FF5722")
+                    paint.color = COLOR_LIONFISH_SPINE
                     paint.strokeWidth = 3f
                     paint.style = Paint.Style.STROKE
                     for (angle in 30..330 step 30) {
                         val rad = Math.toRadians(angle.toDouble())
-                        val sx = (cx + r * Math.cos(rad)).toFloat()
-                        val sy = (cy + r * Math.sin(rad)).toFloat()
-                        canvas.drawLine(cx, cy, sx + (r * 0.6f * Math.cos(rad)).toFloat(), sy + (r * 0.6f * Math.sin(rad)).toFloat(), paint)
+                        val cosR = cos(rad).toFloat()
+                        val sinR = sin(rad).toFloat()
+                        val sx = cx + r * cosR
+                        val sy = cy + r * sinR
+                        canvas.drawLine(cx, cy, sx + r * 0.6f * cosR, sy + r * 0.6f * sinR, paint)
                     }
                     paint.style = Paint.Style.FILL
                 }
@@ -4513,7 +5014,7 @@ class FrenzyView @JvmOverloads constructor(
                     close()
                 }
                 canvas.drawPath(pec, paint)
-                paint.color = Color.parseColor("#35FFFFFF")
+                paint.color = COLOR_FIN_HIGHLIGHT
                 canvas.drawPath(pec, paint) // highlight
                 canvas.restore()
 
@@ -4533,179 +5034,215 @@ class FrenzyView @JvmOverloads constructor(
     private fun drawOverlay(canvas: Canvas, title: String, subtitle: String) {
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.parseColor("#D9000000")
+        paint.color = COLOR_OVERLAY_BG
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
 
         paint.color = Color.WHITE
         paint.textSize = 80f
         paint.textAlign = Paint.Align.CENTER
         paint.typeface = Typeface.DEFAULT_BOLD
+        val maxTitleW = width * 0.9f
+        val titleW = paint.measureText(title)
+        if (titleW > maxTitleW && maxTitleW > 40f) {
+            paint.textSize = (80f * (maxTitleW / titleW)).coerceAtLeast(32f)
+        }
         canvas.drawText(title, width / 2f, height / 2f - 50f, paint)
 
         paint.textSize = 32f
         paint.typeface = Typeface.DEFAULT
-        val lines = subtitle.split("\n")
         var yOffset = height / 2f + 40f
-        for (line in lines) {
-            canvas.drawText(line, width / 2f, yOffset, paint)
+        var lineStart = 0
+        val len = subtitle.length
+        while (lineStart <= len) {
+            val nl = subtitle.indexOf('\n', lineStart)
+            val lineEnd = if (nl == -1) len else nl
+            if (lineEnd > lineStart) {
+                canvas.drawText(subtitle, lineStart, lineEnd, width / 2f, yOffset, paint)
+            }
             yOffset += 45f
+            if (nl == -1) break
+            lineStart = nl + 1
         }
     }
 
     private fun getSpeciesName(index: Int): String {
-        return when (index) {
-            0 -> context.getString(R.string.frenzy_guppy)
-            1 -> "Neon Tetra"
-            2 -> "Sardine"
-            3 -> "Anchovy"
-            4 -> "Cardinal Fish"
-            5 -> "Shrimp"
-            6 -> "Starfish"
-            7 -> "Hermit Crab"
-            8 -> "Clam"
-            9 -> "Clownfish"
-            10 -> "Butterflyfish"
-            11 -> "Damselfish"
-            12 -> "Seahorse"
-            13 -> context.getString(R.string.frenzy_angelfish)
-            14 -> "Blue Tang"
-            15 -> context.getString(R.string.frenzy_lionfish)
-            16 -> "Squid"
-            17 -> "Octopus"
-            18 -> context.getString(R.string.frenzy_dolphin)
-            19 -> "Sea Turtle"
-            20 -> "Stingray"
-            21 -> "Swordfish"
-            22 -> "Great White Shark"
-            23 -> "Orca"
-            24 -> "Blue Whale"
-            25 -> "Giant Squid"
-            26 -> "Sea Monster"
-            27 -> "Electric Eel"
-            28 -> "Lobster"
-            29 -> "Sea Snail"
-            30 -> "Sea Slug"
-            31 -> "Giant Isopod"
-            32 -> "Golden Rainbow Fish"
-            33 -> "Pufferfish"
-            34 -> "Sea Mantis"
-            35 -> "Sand Flounder"
-            else -> "Sea Creature"
-        }
+        return if (index in 0 until speciesNames.size) speciesNames[index] else "Sea Creature"
+    }
+
+    private fun normalizeDirectionKey(keyCode: Int): Int = when (keyCode) {
+        KeyEvent.KEYCODE_W -> KeyEvent.KEYCODE_DPAD_UP
+        KeyEvent.KEYCODE_S -> KeyEvent.KEYCODE_DPAD_DOWN
+        KeyEvent.KEYCODE_A -> KeyEvent.KEYCODE_DPAD_LEFT
+        KeyEvent.KEYCODE_D -> KeyEvent.KEYCODE_DPAD_RIGHT
+        else -> keyCode
+    }
+
+    private fun isDirectionKey(normalizedKey: Int): Boolean {
+        return normalizedKey == KeyEvent.KEYCODE_DPAD_UP ||
+            normalizedKey == KeyEvent.KEYCODE_DPAD_DOWN ||
+            normalizedKey == KeyEvent.KEYCODE_DPAD_LEFT ||
+            normalizedKey == KeyEvent.KEYCODE_DPAD_RIGHT
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isConfirm = keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+            keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            keyCode == KeyEvent.KEYCODE_SPACE ||
+            keyCode == KeyEvent.KEYCODE_BUTTON_A
+
         if (gameOver || gameWon) {
-            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                resetGame()
-                startGame()
+            if (isConfirm) {
+                if ((event?.repeatCount ?: 0) == 0) {
+                    resetGame()
+                    startGame()
+                }
                 return true
             }
             return super.onKeyDown(keyCode, event)
         }
 
         if (gamePaused) {
-            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
-                keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                resume()
+            if (isConfirm) {
+                if ((event?.repeatCount ?: 0) == 0) {
+                    resume()
+                }
                 return true
             }
             return super.onKeyDown(keyCode, event)
         }
 
-        val now = System.currentTimeMillis()
-        val isStunned = now < playerStunUntil
-        val speedMult = if (isStunned) 0.35f else 1.0f
-        val currentSpeed = playerSpeed * speedMult
-
-        val normalizedKey = when (keyCode) {
-            KeyEvent.KEYCODE_W -> KeyEvent.KEYCODE_DPAD_UP
-            KeyEvent.KEYCODE_S -> KeyEvent.KEYCODE_DPAD_DOWN
-            KeyEvent.KEYCODE_A -> KeyEvent.KEYCODE_DPAD_LEFT
-            KeyEvent.KEYCODE_D -> KeyEvent.KEYCODE_DPAD_RIGHT
-            else -> keyCode
-        }
-
-        var effectiveKeyCode = normalizedKey
-        if (isStunned) {
-            effectiveKeyCode = when (normalizedKey) {
-                KeyEvent.KEYCODE_DPAD_UP -> KeyEvent.KEYCODE_DPAD_DOWN
-                KeyEvent.KEYCODE_DPAD_DOWN -> KeyEvent.KEYCODE_DPAD_UP
-                KeyEvent.KEYCODE_DPAD_LEFT -> KeyEvent.KEYCODE_DPAD_RIGHT
-                KeyEvent.KEYCODE_DPAD_RIGHT -> KeyEvent.KEYCODE_DPAD_LEFT
-                else -> normalizedKey
-            }
-        }
-
-        val maxX = (width - 50f).coerceAtLeast(50f)
-        val maxY = (height - 50f).coerceAtLeast(50f)
-        when (effectiveKeyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                playerY = (playerY - currentSpeed).coerceAtLeast(50f)
+        val normalizedKey = normalizeDirectionKey(keyCode)
+        if (isDirectionKey(normalizedKey)) {
+            val newlyPressed = pressedKeys.add(normalizedKey)
+            if (newlyPressed) {
+                val now = SystemClock.uptimeMillis()
+                val isStunned = now < playerStunUntil
+                val speedMult = if (isStunned) 0.35f else 1.0f
+                val stepDx = when (normalizedKey) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> -1f
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1f
+                    else -> 0f
+                }
+                val stepDy = when (normalizedKey) {
+                    KeyEvent.KEYCODE_DPAD_UP -> -1f
+                    KeyEvent.KEYCODE_DPAD_DOWN -> 1f
+                    else -> 0f
+                }
+                applyDirectionalStep(stepDx, stepDy, playerHoldSpeed * speedMult, isStunned)
                 invalidate()
-                return true
             }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                playerY = (playerY + currentSpeed).coerceAtMost(maxY)
-                invalidate()
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                playerX = (playerX - currentSpeed).coerceAtLeast(50f)
-                if (!isStunned) playerFacingRight = false else playerFacingRight = true
-                invalidate()
-                return true
-            }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                playerX = (playerX + currentSpeed).coerceAtMost(maxX)
-                if (!isStunned) playerFacingRight = true else playerFacingRight = false
-                invalidate()
-                return true
-            }
+            return true
         }
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-        when (event.action) {
-            android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        val normalizedKey = normalizeDirectionKey(keyCode)
+        if (isDirectionKey(normalizedKey)) {
+            pressedKeys.remove(normalizedKey)
+            return true
+        }
+        pressedKeys.remove(keyCode)
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if ((event.source and InputDevice.SOURCE_JOYSTICK) != 0 ||
+            (event.source and InputDevice.SOURCE_GAMEPAD) != 0
+        ) {
+            if (gamePaused || gameOver || gameWon) {
+                analogX = 0f
+                analogY = 0f
+                return super.onGenericMotionEvent(event)
+            }
+            val rawX = event.getAxisValue(MotionEvent.AXIS_X).let {
+                if (it != 0f) it else event.getAxisValue(MotionEvent.AXIS_HAT_X)
+            }
+            val rawY = event.getAxisValue(MotionEvent.AXIS_Y).let {
+                if (it != 0f) it else event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+            }
+            val mag = sqrt(rawX * rawX + rawY * rawY)
+            if (mag < controllerDeadzone) {
+                analogX = 0f
+                analogY = 0f
+            } else {
+                val denom = (1.0f - controllerDeadzone).coerceAtLeast(0.01f)
+                val scale = ((mag - controllerDeadzone) / denom).coerceIn(0f, 1f)
+                analogX = ((rawX / mag) * scale).coerceIn(-1f, 1f)
+                analogY = ((rawY / mag) * scale).coerceIn(-1f, 1f)
+            }
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val now = SystemClock.uptimeMillis()
                 if (gameOver || gameWon) {
-                    resetGame()
-                    startGame()
+                    if (now - gameEndTime >= TOUCH_RESTART_COOLDOWN_MS) {
+                        resetGame()
+                        startGame()
+                    }
                     return true
                 }
                 if (gamePaused) {
                     resume()
                     return true
                 }
-
-                val now = System.currentTimeMillis()
-                val isStunned = now < playerStunUntil
-                val speedMult = if (isStunned) 0.35f else 1.0f
-                val currentSpeed = playerSpeed * speedMult
-
-                val dx = event.x - playerX
-                val dy = event.y - playerY
-                val dist = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-
-                if (dist > 10f) {
-                    val moveX = (dx / dist) * currentSpeed
-                    val moveY = (dy / dist) * currentSpeed
-
-                    playerX = (playerX + moveX).coerceIn(50f, (width - 50f).coerceAtLeast(50f))
-                    playerY = (playerY + moveY).coerceIn(50f, (height - 50f).coerceAtLeast(50f))
-
-                    if (!isStunned) {
-                        if (dx > 5f) playerFacingRight = true
-                        else if (dx < -5f) playerFacingRight = false
-                    }
-                    invalidate()
+                movePlayerTowardTouch(event.x, event.y, now)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (gameOver || gameWon || gamePaused) {
+                    return true
                 }
+                movePlayerTowardTouch(event.x, event.y, SystemClock.uptimeMillis())
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                performClick()
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    private fun movePlayerTowardTouch(touchX: Float, touchY: Float, now: Long) {
+        if (width <= 0 || height <= 0) return
+        val isStunned = now < playerStunUntil
+        val speedMult = if (isStunned) 0.35f else 1.0f
+        val currentSpeed = playerSpeed * speedMult
+
+        val dx = touchX - playerX
+        val dy = touchY - playerY
+        val dist = sqrt(dx * dx + dy * dy)
+
+        if (dist > 10f) {
+            val moveX = (dx / dist) * currentSpeed
+            val moveY = (dy / dist) * currentSpeed
+
+            val minBoundX = 50f.coerceAtMost(width / 2f)
+            val maxBoundX = (width - 50f).coerceAtLeast(minBoundX)
+            val minBoundY = 50f.coerceAtMost(height / 2f)
+            val maxBoundY = (height - 50f).coerceAtLeast(minBoundY)
+
+            playerX = (playerX + moveX).coerceIn(minBoundX, maxBoundX)
+            playerY = (playerY + moveY).coerceIn(minBoundY, maxBoundY)
+
+            if (!isStunned) {
+                if (dx > 5f) playerFacingRight = true
+                else if (dx < -5f) playerFacingRight = false
+            }
+            invalidate()
+        }
     }
 }
 

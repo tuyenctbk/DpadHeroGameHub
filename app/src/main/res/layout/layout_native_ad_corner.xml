@@ -3,11 +3,11 @@
     android:id="@+id/native_ad_view"
     android:layout_width="320dp"
     android:layout_height="wrap_content"
-    android:background="@drawable/game_item_background"
-    android:backgroundTint="#D9000000"
+    android:layout_margin="16dp"
+    android:background="@drawable/bg_ad_corner_card"
     android:focusable="false"
     android:descendantFocusability="blocksDescendants"
-    android:padding="8dp">
+    android:padding="12dp">
 
     <RelativeLayout
         android:layout_width="match_parent"
@@ -73,12 +73,11 @@
             android:layout_alignParentEnd="true"
             android:layout_below="@id/ad_app_icon"
             android:layout_marginTop="4dp"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#4CAF50"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:textColor="#FFFFFF"
-            android:textSize="10sp"
+            android:background="@drawable/bg_pill_green"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:textColor="#0A0E17"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
     </RelativeLayout>

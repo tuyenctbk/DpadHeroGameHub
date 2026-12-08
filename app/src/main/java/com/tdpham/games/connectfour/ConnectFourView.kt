@@ -37,10 +37,39 @@ class ConnectFourView @JvmOverloads constructor(
         const val EMPTY = 0
         const val PLAYER_1 = 1
         const val PLAYER_2 = 2
+
+        private val DIR_R = intArrayOf(0, 1, 1, 1)
+        private val DIR_C = intArrayOf(1, 0, 1, -1)
+        private val PREF_ORDER = intArrayOf(3, 2, 4, 1, 5, 0, 6)
+
+        private val COLOR_BG = Color.parseColor("#070B14")
+        private val COLOR_EMPTY_SLOT = Color.parseColor("#060A12")
+        private val COLOR_GOLD = Color.parseColor("#FFD700")
+        private val COLOR_CYAN = Color.parseColor("#00E5FF")
+        private val COLOR_SCRIM = Color.parseColor("#CC000000")
+        private val COLOR_CARD_BG = Color.parseColor("#152033")
+        private val COLOR_PLAY_BTN = Color.parseColor("#00E676")
+
+        private val THEME_P1 = intArrayOf(
+            Color.parseColor("#FFD600"),
+            Color.parseColor("#00E5FF"),
+            Color.parseColor("#FFD700")
+        )
+        private val THEME_P2 = intArrayOf(
+            Color.parseColor("#FF1744"),
+            Color.parseColor("#FF007F"),
+            Color.parseColor("#E0E0E0")
+        )
+        private val THEME_BOARD = intArrayOf(
+            Color.parseColor("#0D47A1"),
+            Color.parseColor("#101C38"),
+            Color.parseColor("#1B263B")
+        )
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val arrowPath = android.graphics.Path()
+    private val tempRect = RectF()
     private val board = Array(ROWS) { IntArray(COLS) { EMPTY } }
     private var selectedCol = 3 // Start in center
     private var currentPlayer = PLAYER_1
@@ -48,6 +77,22 @@ class ConnectFourView @JvmOverloads constructor(
     private var isVsAi = true
     private var aiDifficulty = 1 // 0: Easy, 1: Normal, 2: Master
     private var themeIndex = 0
+
+    private val strVsEasy by lazy { context.getString(R.string.connect_four_vs_easy) }
+    private val strVsNormal by lazy { context.getString(R.string.connect_four_vs_normal) }
+    private val strVsMaster by lazy { context.getString(R.string.connect_four_vs_master) }
+    private val str2p by lazy { context.getString(R.string.connect_four_2p) }
+    private val strYourTurn by lazy { context.getString(R.string.connect_four_your_turn) }
+    private val strP1Turn by lazy { context.getString(R.string.connect_four_p1_turn) }
+    private val strCpuThinking by lazy { context.getString(R.string.connect_four_cpu_thinking) }
+    private val strP2Turn by lazy { context.getString(R.string.connect_four_p2_turn) }
+    private val strVictory by lazy { context.getString(R.string.connect_four_victory) }
+    private val strDefeat by lazy { context.getString(R.string.connect_four_defeat) }
+    private val strP2Wins by lazy { context.getString(R.string.connect_four_p2_wins) }
+    private val strDraw by lazy { context.getString(R.string.connect_four_draw) }
+    private val strDrawDesc by lazy { context.getString(R.string.connect_four_draw_desc) }
+    private val strCpuWinDesc by lazy { context.getString(R.string.connect_four_cpu_win_desc) }
+    private val strPressEnterToPlay by lazy { context.getString(R.string.press_enter_to_play) }
 
     private var gameOver = false
     private var winner = EMPTY // EMPTY if draw
@@ -57,6 +102,7 @@ class ConnectFourView @JvmOverloads constructor(
     private var bestScore = 0
     private var winStreak = 0
     private var moveCount = 0
+    private var lastPtsEarned = 0
 
     // Dropping animation state
     private var isDropping = false
@@ -78,7 +124,19 @@ class ConnectFourView @JvmOverloads constructor(
         override fun run() {
             updateGame()
             invalidate()
-            gameHandler.postDelayed(this, 16)
+            if (shouldAnimate()) {
+                gameHandler.postDelayed(this, 16)
+            }
+        }
+    }
+
+    private fun shouldAnimate(): Boolean =
+        isDropping || winningCells.isNotEmpty() || (isEndCelebration && celebrationManager.isActive())
+
+    private fun ensureLoopRunning() {
+        if (shouldAnimate()) {
+            gameHandler.removeCallbacks(loopRunnable)
+            gameHandler.post(loopRunnable)
         }
     }
 
@@ -87,27 +145,25 @@ class ConnectFourView @JvmOverloads constructor(
         isFocusableInTouchMode = true
         loadSettings()
         resetGame()
-        gameHandler.post(loopRunnable)
     }
 
     private fun loadSettings() {
         val prefs = context.getSharedPreferences("connect_four_settings", Context.MODE_PRIVATE)
         isVsAi = (prefs.getInt(ConnectFourOptionsDialog.KEY_MODE, 0) == 0)
-        aiDifficulty = prefs.getInt(ConnectFourOptionsDialog.KEY_DIFFICULTY, 1)
-        themeIndex = prefs.getInt(ConnectFourOptionsDialog.KEY_THEME, 0)
+        aiDifficulty = prefs.getInt(ConnectFourOptionsDialog.KEY_DIFFICULTY, 1).coerceIn(0, 2)
+        themeIndex = prefs.getInt(ConnectFourOptionsDialog.KEY_THEME, 0).coerceIn(0, 2)
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        gameHandler.removeCallbacks(loopRunnable)
-        gameHandler.removeCallbacks(cpuMoveRunnable)
+        gameHandler.removeCallbacksAndMessages(null)
         celebrationManager.clear()
     }
 
     override fun startGame() {
         requestFocus()
-        gameHandler.removeCallbacks(loopRunnable)
-        gameHandler.post(loopRunnable)
+        ensureLoopRunning()
+        invalidate()
     }
 
     override fun pause() {
@@ -118,12 +174,12 @@ class ConnectFourView @JvmOverloads constructor(
     override fun resume() {
         requestFocus()
         loadSettings()
-        gameHandler.removeCallbacks(loopRunnable)
-        gameHandler.post(loopRunnable)
+        ensureLoopRunning()
         if (!gameOver && isVsAi && !isPlayerTurn && !isDropping) {
             gameHandler.removeCallbacks(cpuMoveRunnable)
             gameHandler.postDelayed(cpuMoveRunnable, 400)
         }
+        invalidate()
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
@@ -131,6 +187,8 @@ class ConnectFourView @JvmOverloads constructor(
     override fun resetGame() {
         loadSettings()
         gameHandler.removeCallbacks(cpuMoveRunnable)
+        gameHandler.removeCallbacks(loopRunnable)
+        celebrationManager.clear()
 
         for (r in 0 until ROWS) {
             for (c in 0 until COLS) {
@@ -147,6 +205,7 @@ class ConnectFourView @JvmOverloads constructor(
         isDropping = false
         isEndCelebration = false
         moveCount = 0
+        lastPtsEarned = 0
         bestScore = ScoreManager.getHighScore(context, gameKey, aiDifficulty)
         if (winStreak == 0) {
             score = 0
@@ -159,9 +218,11 @@ class ConnectFourView @JvmOverloads constructor(
         pulseFrame++
 
         if (isDropping) {
-            val cellH = (height * 0.72f) / ROWS
-            val startY = height * 0.16f
-            val targetY = startY + targetRow * cellH + cellH / 2f
+            val boardT = height * 0.21f
+            val boardH = height * 0.72f
+            val innerPadY = boardH * 0.03f
+            val cellH = (boardH - innerPadY * 2f) / ROWS
+            val targetY = boardT + innerPadY + targetRow * cellH + cellH / 2f
 
             dropSpeed += 3.2f
             currentDropY += dropSpeed
@@ -194,7 +255,11 @@ class ConnectFourView @JvmOverloads constructor(
         }
 
         if (isEndCelebration) {
-            celebrationManager.update()
+            if (celebrationManager.isActive()) {
+                celebrationManager.update()
+            } else {
+                isEndCelebration = false
+            }
         }
     }
 
@@ -206,6 +271,7 @@ class ConnectFourView @JvmOverloads constructor(
         if (p == PLAYER_1 || !isVsAi) {
             winStreak++
             val ptsEarned = 100 + (max(0, 42 - moveCount) * 10) + (aiDifficulty * 50)
+            lastPtsEarned = ptsEarned
             score += ptsEarned
             val best = bestScore
             if (ScoreManager.updateHighScore(context, gameKey, score, aiDifficulty)) {
@@ -217,11 +283,14 @@ class ConnectFourView @JvmOverloads constructor(
             val w = width.toFloat()
             val h = height.toFloat()
             celebrationManager.startOutcome(w, h, isWin = true, isNewHigh = score > best, score = score, highScore = best)
+            ensureLoopRunning()
             onGameOver?.invoke(score)
         } else {
             winStreak = 0
+            lastPtsEarned = 0
             SoundManager.playError()
             HapticManager.vibrateExplosion(context)
+            ensureLoopRunning()
             onGameOver?.invoke(score)
         }
     }
@@ -299,13 +368,14 @@ class ConnectFourView @JvmOverloads constructor(
         dropCol = col
         targetRow = targetR
         dropPlayer = currentPlayer
-        val startY = height * 0.16f
+        val startY = height * 0.18f
         currentDropY = startY - 40f
         dropSpeed = 2f
         isDropping = true
 
         SoundManager.playClick()
         HapticManager.vibrateClick(context)
+        ensureLoopRunning()
         return true
     }
 
@@ -396,8 +466,7 @@ class ConnectFourView @JvmOverloads constructor(
     }
 
     private fun minimax(depth: Int, alpha: Int, beta: Int, isMaximizing: Boolean): Int {
-        val validCols = (0 until COLS).filter { board[0][it] == EMPTY }
-        if (depth == 0 || validCols.isEmpty()) {
+        if (depth == 0 || isBoardFull()) {
             return evaluateBoard()
         }
 
@@ -406,7 +475,8 @@ class ConnectFourView @JvmOverloads constructor(
 
         if (isMaximizing) {
             var maxEval = Int.MIN_VALUE
-            for (c in validCols) {
+            for (c in PREF_ORDER) {
+                if (board[0][c] != EMPTY) continue
                 val r = getLowestRow(c)
                 if (checkHypotheticalWin(r, c, PLAYER_2)) return 10000 + depth
                 board[r][c] = PLAYER_2
@@ -419,7 +489,8 @@ class ConnectFourView @JvmOverloads constructor(
             return maxEval
         } else {
             var minEval = Int.MAX_VALUE
-            for (c in validCols) {
+            for (c in PREF_ORDER) {
+                if (board[0][c] != EMPTY) continue
                 val r = getLowestRow(c)
                 if (checkHypotheticalWin(r, c, PLAYER_1)) return -10000 - depth
                 board[r][c] = PLAYER_1
@@ -458,13 +529,14 @@ class ConnectFourView @JvmOverloads constructor(
     }
 
     private fun checkWinInternal(r: Int, c: Int, player: Int): Boolean {
-        val dirs = arrayOf(Pair(0, 1), Pair(1, 0), Pair(1, 1), Pair(1, -1))
-        for (dir in dirs) {
+        for (d in 0 until 4) {
+            val dr = DIR_R[d]
+            val dc = DIR_C[d]
             var count = 1
             var step = 1
             while (true) {
-                val nr = r + dir.first * step
-                val nc = c + dir.second * step
+                val nr = r + dr * step
+                val nc = c + dc * step
                 if (nr in 0 until ROWS && nc in 0 until COLS && board[nr][nc] == player) {
                     count++
                     step++
@@ -472,8 +544,8 @@ class ConnectFourView @JvmOverloads constructor(
             }
             step = 1
             while (true) {
-                val nr = r - dir.first * step
-                val nc = c - dir.second * step
+                val nr = r - dr * step
+                val nc = c - dc * step
                 if (nr in 0 until ROWS && nc in 0 until COLS && board[nr][nc] == player) {
                     count++
                     step++
@@ -485,8 +557,9 @@ class ConnectFourView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
                 resetGame()
                 return true
             }
@@ -496,8 +569,12 @@ class ConnectFourView @JvmOverloads constructor(
         val isGameplayKey = keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
             keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
             keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+            keyCode == KeyEvent.KEYCODE_A ||
+            keyCode == KeyEvent.KEYCODE_D ||
+            keyCode == KeyEvent.KEYCODE_S ||
             keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
             keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
             keyCode == KeyEvent.KEYCODE_SPACE ||
             keyCode == KeyEvent.KEYCODE_BUTTON_A
         if (isDropping || (!isPlayerTurn && isVsAi)) {
@@ -505,7 +582,7 @@ class ConnectFourView @JvmOverloads constructor(
         }
 
         when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> {
                 if (selectedCol > 0) {
                     selectedCol--
                     SoundManager.playClick()
@@ -514,7 +591,7 @@ class ConnectFourView @JvmOverloads constructor(
                 }
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
                 if (selectedCol < COLS - 1) {
                     selectedCol++
                     SoundManager.playClick()
@@ -523,16 +600,22 @@ class ConnectFourView @JvmOverloads constructor(
                 }
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BUTTON_A -> {
-                dropDisc(selectedCol)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress) dropDisc(selectedCol)
                 return true
             }
         }
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_MOVE) {
+            if (event.action == MotionEvent.ACTION_DOWN) performClick()
             if (gameOver) {
                 if (event.action == MotionEvent.ACTION_DOWN) resetGame()
                 return true
@@ -540,10 +623,12 @@ class ConnectFourView @JvmOverloads constructor(
             if (isDropping || (!isPlayerTurn && isVsAi)) {
                 return true
             }
-            val boardL = width * 0.12f
-            val boardW = width * 0.76f
-            val cellW = boardW / COLS
-            val touchedCol = ((event.x - boardL) / cellW).toInt().coerceIn(0, COLS - 1)
+            val boardH = height * 0.72f
+            val boardW = min(width * 0.74f, boardH * (COLS.toFloat() / ROWS.toFloat()) * 1.06f)
+            val boardL = (width - boardW) / 2f
+            val innerPadX = boardW * 0.025f
+            val cellW = (boardW - innerPadX * 2f) / COLS
+            val touchedCol = ((event.x - (boardL + innerPadX)) / cellW).toInt().coerceIn(0, COLS - 1)
             selectedCol = touchedCol
 
             if (event.action == MotionEvent.ACTION_DOWN) {
@@ -562,70 +647,97 @@ class ConnectFourView @JvmOverloads constructor(
         if (w <= 0 || h <= 0) return
 
         // 1. Background
-        paint.color = Color.parseColor("#070B14")
+        paint.color = COLOR_BG
         paint.style = Paint.Style.FILL
         canvas.drawRect(0f, 0f, w, h, paint)
 
         // Theme colors
-        val (p1Color, p2Color, boardColor) = when (themeIndex) {
-            1 -> Triple(Color.parseColor("#00E5FF"), Color.parseColor("#FF007F"), Color.parseColor("#101C38"))
-            2 -> Triple(Color.parseColor("#FFD700"), Color.parseColor("#E0E0E0"), Color.parseColor("#1B263B"))
-            else -> Triple(Color.parseColor("#FFD600"), Color.parseColor("#FF1744"), Color.parseColor("#0D47A1"))
-        }
+        val safeTheme = themeIndex.coerceIn(0, 2)
+        val p1Color = THEME_P1[safeTheme]
+        val p2Color = THEME_P2[safeTheme]
+        val boardColor = THEME_BOARD[safeTheme]
 
         // 2. Top Status Bar (Score, Turn, Streaks)
         drawHeader(canvas, w, h, p1Color, p2Color)
 
-        // 3. Board Calculations
-        val boardL = w * 0.12f
-        val boardT = h * 0.18f
-        val boardW = w * 0.76f
-        val boardH = h * 0.74f
-        val cellW = boardW / COLS
-        val cellH = boardH / ROWS
+        // 3. Board Calculations (square-ish classic Connect Four proportions with generous frame margin)
+        val boardH = h * 0.72f
+        val boardW = min(w * 0.74f, boardH * (COLS.toFloat() / ROWS.toFloat()) * 1.06f)
+        val boardL = (w - boardW) / 2f
+        val boardT = h * 0.21f
+        val innerPadX = boardW * 0.025f
+        val innerPadY = boardH * 0.03f
+        val cellW = (boardW - innerPadX * 2f) / COLS
+        val cellH = (boardH - innerPadY * 2f) / ROWS
         val discRadius = min(cellW, cellH) * 0.40f
 
         // 4. Drop Selector Indicator above top row
         if (!gameOver && (!isVsAi || isPlayerTurn)) {
-            val indicatorX = boardL + selectedCol * cellW + cellW / 2f
-            val indicatorY = boardT - 28f
+            val indicatorX = boardL + innerPadX + selectedCol * cellW + cellW / 2f
+            val indicatorY = boardT - 24f
+            val bob = (kotlin.math.sin(pulseFrame * 0.15) * 4f).toFloat()
 
-            // Disc Preview
+            // Disc Preview with subtle glow
+            paint.style = Paint.Style.FILL
             paint.color = if (currentPlayer == PLAYER_1) p1Color else p2Color
-            paint.alpha = 230
-            canvas.drawCircle(indicatorX, indicatorY - 14f, discRadius * 0.7f, paint)
+            paint.alpha = 70
+            canvas.drawCircle(indicatorX, indicatorY - 26f + bob, discRadius * 0.92f, paint)
+            paint.alpha = 245
+            canvas.drawCircle(indicatorX, indicatorY - 26f + bob, discRadius * 0.72f, paint)
+            paint.color = Color.WHITE
+            paint.alpha = 110
+            canvas.drawCircle(indicatorX - discRadius * 0.2f, indicatorY - 26f - discRadius * 0.2f + bob, discRadius * 0.2f, paint)
 
             // Pointer Arrow
             paint.color = Color.WHITE
             paint.alpha = 255
             arrowPath.reset()
-            arrowPath.moveTo(indicatorX, indicatorY + 12f)
-            arrowPath.lineTo(indicatorX - 14f, indicatorY)
-            arrowPath.lineTo(indicatorX + 14f, indicatorY)
+            arrowPath.moveTo(indicatorX, indicatorY + 14f)
+            arrowPath.lineTo(indicatorX - 15f, indicatorY)
+            arrowPath.lineTo(indicatorX + 15f, indicatorY)
             arrowPath.close()
             canvas.drawPath(arrowPath, paint)
         }
 
-        // 5. Dropping Disc Animation
-        if (isDropping) {
-            val dropX = boardL + dropCol * cellW + cellW / 2f
-            paint.color = if (dropPlayer == PLAYER_1) p1Color else p2Color
-            paint.alpha = 255
-            canvas.drawCircle(dropX, currentDropY, discRadius, paint)
+        // 5. Solid Classic Board Shell (filled royal-blue / themed plate + outer rim & subtle stand feet)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(120, 0, 0, 0)
+        tempRect.set(boardL + 8f, boardT + 10f, boardL + boardW + 8f, boardT + boardH + 10f)
+        canvas.drawRoundRect(tempRect, 30f, 30f, paint)
 
-            // Inner shine highlight
-            paint.color = Color.WHITE
-            paint.alpha = 120
-            canvas.drawCircle(dropX - discRadius * 0.3f, currentDropY - discRadius * 0.3f, discRadius * 0.3f, paint)
+        paint.color = boardColor
+        tempRect.set(boardL, boardT, boardL + boardW, boardT + boardH)
+        canvas.drawRoundRect(tempRect, 28f, 28f, paint)
+
+        // Subtle vertical focus glow on selected column
+        if (!gameOver && (!isVsAi || isPlayerTurn)) {
+            val selL = boardL + innerPadX + selectedCol * cellW + 4f
+            val selR = selL + cellW - 8f
+            paint.color = Color.argb(38, 255, 255, 255)
+            tempRect.set(selL, boardT + 8f, selR, boardT + boardH - 8f)
+            canvas.drawRoundRect(tempRect, 16f, 16f, paint)
         }
 
-        // 6. Draw Board Shell with Cutout Circles
-        // Back grid layer (holes)
+        // Crisp highlight outer frame around board
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 5f
+        paint.color = Color.argb(110, 255, 255, 255)
+        tempRect.set(boardL + 2f, boardT + 2f, boardL + boardW - 2f, boardT + boardH - 2f)
+        canvas.drawRoundRect(tempRect, 28f, 28f, paint)
+        paint.style = Paint.Style.FILL
+
+        // 6. Draw 42 Recessed Circular Slots & Placed Discs
         for (r in 0 until ROWS) {
             for (c in 0 until COLS) {
-                val cx = boardL + c * cellW + cellW / 2f
-                val cy = boardT + r * cellH + cellH / 2f
+                val cx = boardL + innerPadX + c * cellW + cellW / 2f
+                val cy = boardT + innerPadY + r * cellH + cellH / 2f
                 val cellVal = board[r][c]
+
+                // Recessed dark slot cutout
+                paint.style = Paint.Style.FILL
+                paint.color = COLOR_BG
+                paint.alpha = 255
+                canvas.drawCircle(cx, cy, discRadius * 1.04f, paint)
 
                 // Draw disc if present
                 if (cellVal != EMPTY) {
@@ -636,39 +748,46 @@ class ConnectFourView @JvmOverloads constructor(
 
                     // Disc 3D Bevel Edge
                     paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = discRadius * 0.18f
+                    paint.strokeWidth = discRadius * 0.16f
                     paint.color = Color.BLACK
-                    paint.alpha = 60
-                    canvas.drawCircle(cx, cy, discRadius * 0.82f, paint)
+                    paint.alpha = 65
+                    canvas.drawCircle(cx, cy, discRadius * 0.80f, paint)
                     paint.style = Paint.Style.FILL
 
                     // Highlight reflection
                     paint.color = Color.WHITE
-                    paint.alpha = 110
-                    canvas.drawCircle(cx - discRadius * 0.28f, cy - discRadius * 0.28f, discRadius * 0.25f, paint)
-                } else {
-                    // Empty dark slot
-                    paint.color = Color.parseColor("#060A12")
-                    paint.alpha = 255
-                    canvas.drawCircle(cx, cy, discRadius, paint)
+                    paint.alpha = 120
+                    canvas.drawCircle(cx - discRadius * 0.28f, cy - discRadius * 0.28f, discRadius * 0.24f, paint)
                 }
+
+                // Crisp circular rim around every board hole
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 4f
+                paint.color = Color.argb(115, 0, 0, 0)
+                canvas.drawCircle(cx, cy, discRadius * 1.04f, paint)
+                paint.style = Paint.Style.FILL
+                paint.alpha = 255
             }
         }
 
-        // Board Front Plate
-        paint.color = boardColor
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = cellW * 0.22f
-        val boardRect = RectF(boardL, boardT, boardL + boardW, boardT + boardH)
-        canvas.drawRoundRect(boardRect, 24f, 24f, paint)
-        paint.style = Paint.Style.FILL
+        // 6b. Dropping Disc Animation (rendered cleanly inside column)
+        if (isDropping) {
+            val dropX = boardL + innerPadX + dropCol * cellW + cellW / 2f
+            paint.color = if (dropPlayer == PLAYER_1) p1Color else p2Color
+            paint.alpha = 255
+            canvas.drawCircle(dropX, currentDropY, discRadius, paint)
+            paint.color = Color.WHITE
+            paint.alpha = 120
+            canvas.drawCircle(dropX - discRadius * 0.28f, currentDropY - discRadius * 0.28f, discRadius * 0.24f, paint)
+            paint.alpha = 255
+        }
 
         // 7. Winning Line Animation & Halos
         if (winningCells.isNotEmpty()) {
             val pulseAlpha = (180 + (kotlin.math.sin(pulseFrame * 0.2) * 75)).toInt().coerceIn(0, 255)
             for (cell in winningCells) {
-                val cx = boardL + cell.second * cellW + cellW / 2f
-                val cy = boardT + cell.first * cellH + cellH / 2f
+                val cx = boardL + innerPadX + cell.second * cellW + cellW / 2f
+                val cy = boardT + innerPadY + cell.first * cellH + cellH / 2f
 
                 // Outer Halo
                 paint.color = Color.WHITE
@@ -679,10 +798,11 @@ class ConnectFourView @JvmOverloads constructor(
 
                 // Gold Star
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#FFD700")
+                paint.color = COLOR_GOLD
                 paint.alpha = pulseAlpha
                 canvas.drawCircle(cx, cy, discRadius * 0.35f, paint)
             }
+            paint.alpha = 255
             paint.style = Paint.Style.FILL
         }
 
@@ -698,72 +818,71 @@ class ConnectFourView @JvmOverloads constructor(
     }
 
     private fun drawHeader(canvas: Canvas, w: Float, h: Float, p1Color: Int, p2Color: Int) {
-        val hudTop = max(52f, h * 0.06f)
-        val hudSub = hudTop + 26f
-        val leftX = max(40f, w * 0.04f)
-        val rightX = min(w - 40f, w * 0.96f)
+        val scale = (h / 720f).coerceIn(0.85f, 1.65f)
+        val hudTop = max(48f, h * 0.055f)
+        val hudSub = hudTop + 26f * scale
+        val leftX = max(44f, w * 0.045f)
+        val rightX = min(w - 44f, w * 0.955f)
 
         paint.textAlign = Paint.Align.LEFT
-        paint.textSize = 22f
+        paint.textSize = 21f * scale
         paint.color = Color.WHITE
         paint.isFakeBoldText = true
 
         // Mode & Streak
         val modeTitle = if (isVsAi) {
             when (aiDifficulty) {
-                0 -> context.getString(R.string.connect_four_vs_easy)
-                1 -> context.getString(R.string.connect_four_vs_normal)
-                else -> context.getString(R.string.connect_four_vs_master)
+                0 -> strVsEasy
+                1 -> strVsNormal
+                else -> strVsMaster
             }
-        } else context.getString(R.string.connect_four_2p)
+        } else str2p
         canvas.drawText(modeTitle, leftX, hudTop, paint)
 
-        paint.textSize = 16f
-        paint.color = Color.parseColor("#FFD700")
+        paint.textSize = 15f * scale
+        paint.color = COLOR_GOLD
         canvas.drawText(context.getString(R.string.hud_streak_format, winStreak), leftX, hudSub, paint)
 
         // Center Turn Indicator Banner
         paint.textAlign = Paint.Align.CENTER
-        paint.textSize = 24f
+        paint.textSize = 25f * scale
         if (!gameOver) {
             if (currentPlayer == PLAYER_1) {
                 paint.color = p1Color
-                val label = if (isVsAi) context.getString(R.string.connect_four_your_turn) else context.getString(R.string.connect_four_p1_turn)
-                canvas.drawText(label, w * 0.5f, hudTop + 10f, paint)
+                val label = if (isVsAi) strYourTurn else strP1Turn
+                canvas.drawText(label, w * 0.5f, hudTop + 8f * scale, paint)
             } else {
                 paint.color = p2Color
-                val label = if (isVsAi) context.getString(R.string.connect_four_cpu_thinking) else context.getString(R.string.connect_four_p2_turn)
-                canvas.drawText(label, w * 0.5f, hudTop + 10f, paint)
+                val label = if (isVsAi) strCpuThinking else strP2Turn
+                canvas.drawText(label, w * 0.5f, hudTop + 8f * scale, paint)
             }
         }
 
         // Right Score & Best
         paint.textAlign = Paint.Align.RIGHT
-        paint.textSize = 20f
+        paint.textSize = 21f * scale
         paint.color = Color.WHITE
         canvas.drawText(context.getString(R.string.hud_score_format, score), rightX, hudTop, paint)
 
-        paint.textSize = 15f
-        paint.color = Color.parseColor("#00E5FF")
+        paint.textSize = 15f * scale
+        paint.color = COLOR_CYAN
         canvas.drawText(context.getString(R.string.hud_best_format, bestScore), rightX, hudSub, paint)
     }
 
     private fun drawGameOverOverlay(canvas: Canvas, w: Float, h: Float, p1Color: Int, p2Color: Int) {
-        // Scrim
-        paint.color = Color.parseColor("#CC000000")
+        val scale = (h / 720f).coerceIn(0.85f, 1.65f)
+        paint.color = COLOR_SCRIM
         canvas.drawRect(0f, 0f, w, h, paint)
 
-        val cardW = w * 0.60f
+        val cardW = w * 0.58f
         val cardH = h * 0.52f
         val cardL = (w - cardW) / 2f
         val cardT = (h - cardH) / 2f
-        val cardRect = RectF(cardL, cardT, cardL + cardW, cardT + cardH)
+        tempRect.set(cardL, cardT, cardL + cardW, cardT + cardH)
 
-        // Card bg
-        paint.color = Color.parseColor("#152033")
-        canvas.drawRoundRect(cardRect, 28f, 28f, paint)
+        paint.color = COLOR_CARD_BG
+        canvas.drawRoundRect(tempRect, 28f, 28f, paint)
 
-        // Border
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 4f
         paint.color = when (winner) {
@@ -771,54 +890,55 @@ class ConnectFourView @JvmOverloads constructor(
             PLAYER_2 -> p2Color
             else -> Color.LTGRAY
         }
-        canvas.drawRoundRect(cardRect, 28f, 28f, paint)
+        canvas.drawRoundRect(tempRect, 28f, 28f, paint)
         paint.style = Paint.Style.FILL
 
-        // Text
         paint.textAlign = Paint.Align.CENTER
         paint.isFakeBoldText = true
 
-        val (titleText, titleColor) = when {
-            winner == PLAYER_1 -> Pair(context.getString(R.string.connect_four_victory), p1Color)
-            winner == PLAYER_2 && isVsAi -> Pair(context.getString(R.string.connect_four_defeat), p2Color)
-            winner == PLAYER_2 -> Pair(context.getString(R.string.connect_four_p2_wins), p2Color)
-            else -> Pair(context.getString(R.string.connect_four_draw), Color.WHITE)
+        val titleText: String
+        val titleColor: Int
+        when {
+            winner == PLAYER_1 -> { titleText = strVictory; titleColor = p1Color }
+            winner == PLAYER_2 && isVsAi -> { titleText = strDefeat; titleColor = p2Color }
+            winner == PLAYER_2 -> { titleText = strP2Wins; titleColor = p2Color }
+            else -> { titleText = strDraw; titleColor = Color.WHITE }
         }
 
-        paint.textSize = 38f
+        paint.textSize = 38f * scale
         paint.color = titleColor
-        canvas.drawText(titleText, w / 2f, cardT + 70f, paint)
+        canvas.drawText(titleText, w / 2f, cardT + 72f * scale, paint)
 
-        paint.textSize = 20f
+        paint.textSize = 21f * scale
         paint.color = Color.WHITE
         val subText = if (winner == PLAYER_1 || (!isVsAi && winner != EMPTY)) {
             context.getString(R.string.connect_four_win_moves, moveCount)
         } else if (winner == EMPTY) {
-            context.getString(R.string.connect_four_draw_desc)
+            strDrawDesc
         } else {
-            context.getString(R.string.connect_four_cpu_win_desc)
+            strCpuWinDesc
         }
-        canvas.drawText(subText, w / 2f, cardT + 120f, paint)
+        canvas.drawText(subText, w / 2f, cardT + 125f * scale, paint)
 
-        // Victory Points pill
         if (winner == PLAYER_1) {
-            paint.color = Color.parseColor("#FFD700")
-            paint.textSize = 18f
-            canvas.drawText(context.getString(R.string.connect_four_victory_points, 100 + (aiDifficulty * 50)), w / 2f, cardT + 165f, paint)
+            paint.color = COLOR_GOLD
+            paint.textSize = 19f * scale
+            val displayedPts = if (lastPtsEarned > 0) lastPtsEarned else 100 + (aiDifficulty * 50)
+            canvas.drawText(context.getString(R.string.connect_four_victory_points, displayedPts), w / 2f, cardT + 170f * scale, paint)
         }
 
-        // Restart prompt button
-        val btnW = 280f
-        val btnH = 50f
+        val btnW = (300f * scale).coerceAtMost(cardW * 0.72f)
+        val btnH = (48f * scale).coerceIn(50f, 72f)
         val btnL = (w - btnW) / 2f
-        val btnT = cardT + cardH - 80f
-        val btnRect = RectF(btnL, btnT, btnL + btnW, btnT + btnH)
+        val btnT = cardT + cardH - btnH - 28f * scale
+        tempRect.set(btnL, btnT, btnL + btnW, btnT + btnH)
 
-        paint.color = Color.parseColor("#00E676")
-        canvas.drawRoundRect(btnRect, 25f, 25f, paint)
+        paint.color = COLOR_PLAY_BTN
+        canvas.drawRoundRect(tempRect, 28f, 28f, paint)
 
         paint.color = Color.BLACK
-        paint.textSize = 20f
-        canvas.drawText(context.getString(R.string.press_enter_to_play), w / 2f, btnT + 32f, paint)
+        paint.textSize = 20f * scale
+        val fm = paint.fontMetrics
+        canvas.drawText(strPressEnterToPlay, w / 2f, btnT + btnH / 2f - (fm.ascent + fm.descent) / 2f, paint)
     }
 }

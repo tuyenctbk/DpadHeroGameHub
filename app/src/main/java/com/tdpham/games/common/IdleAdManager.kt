@@ -17,11 +17,15 @@ object IdleAdManager {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    @Volatile
     private var currentState = IdleState.ACTIVE
     
+    @Volatile
     var isGameMode = false
+    @Volatile
     var isWaitingMode = false
     
+    @Volatile
     private var lastInteractionTime = System.currentTimeMillis()
     private var adShownStartTime = 0L
     private var snoozeMultiplier = 1.0f
@@ -31,20 +35,27 @@ object IdleAdManager {
 
     private val idleCheckRunnable = object : Runnable {
         override fun run() {
+            if (onStateChangeListener == null) return
             updateState()
-            handler.postDelayed(this, 1000)
+            if (onStateChangeListener != null) {
+                handler.postDelayed(this, 1000)
+            }
         }
     }
 
     fun init(listener: (IdleState, Int) -> Unit) {
         listenerOwner = null
         onStateChangeListener = listener
+        lastInteractionTime = System.currentTimeMillis()
+        currentState = IdleState.ACTIVE
         startTracking()
     }
 
     fun registerListener(owner: Any, listener: (IdleState, Int) -> Unit) {
         listenerOwner = owner
         onStateChangeListener = listener
+        lastInteractionTime = System.currentTimeMillis()
+        currentState = IdleState.ACTIVE
         startTracking()
     }
 
@@ -89,13 +100,21 @@ object IdleAdManager {
         lastInteractionTime = now
         if (currentState != IdleState.ACTIVE) {
             currentState = IdleState.ACTIVE
-            onStateChangeListener?.invoke(currentState, 0)
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                onStateChangeListener?.invoke(IdleState.ACTIVE, 0)
+            } else {
+                handler.post {
+                    if (currentState == IdleState.ACTIVE) {
+                        onStateChangeListener?.invoke(IdleState.ACTIVE, 0)
+                    }
+                }
+            }
         }
     }
 
     private fun updateState() {
         val now = System.currentTimeMillis()
-        val idleSec = ((now - lastInteractionTime) / 1000).toInt()
+        val idleSec = ((now - lastInteractionTime) / 1000).coerceAtLeast(0L).toInt()
         
         val cornerThreshold = when {
             isWaitingMode -> ConfigManager.getAdsIdleWaitCornerSec()
@@ -111,12 +130,19 @@ object IdleAdManager {
         
         val yieldThreshold = 20 * 60 // 20 minutes fixed yield
         
-        val newState = when {
+        val rawNewState = when {
             idleSec >= yieldThreshold -> IdleState.IDLE_YIELD
-            idleSec >= fullThreshold -> IdleState.IDLE_FULL
-            idleSec >= (fullThreshold - 3) -> IdleState.IDLE_PRE_FULL // 3s warning
-            cornerThreshold > 0 && idleSec >= cornerThreshold -> IdleState.IDLE_CORNER
+            fullThreshold > 0f && idleSec >= fullThreshold -> IdleState.IDLE_FULL
+            fullThreshold > 0f && idleSec >= (fullThreshold - 3f) -> IdleState.IDLE_PRE_FULL // 3s warning
+            cornerThreshold > 0f && idleSec >= cornerThreshold -> IdleState.IDLE_CORNER
             else -> IdleState.ACTIVE
+        }
+
+        // Preserve IDLE_LOOP while still in the full-screen screensaver window so we don't bounce back to IDLE_FULL every second
+        val newState = if (currentState == IdleState.IDLE_LOOP && rawNewState == IdleState.IDLE_FULL) {
+            IdleState.IDLE_LOOP
+        } else {
+            rawNewState
         }
 
         val remainingToFull = (fullThreshold - idleSec).toInt().coerceAtLeast(0)
@@ -124,7 +150,7 @@ object IdleAdManager {
         if (newState != currentState) {
             currentState = newState
             if (newState == IdleState.IDLE_FULL) {
-                adShownStartTime = System.currentTimeMillis()
+                adShownStartTime = now
             }
             onStateChangeListener?.invoke(currentState, remainingToFull)
         } else if (currentState == IdleState.IDLE_PRE_FULL) {
@@ -133,7 +159,7 @@ object IdleAdManager {
             // Handle Looping logic
             val timeSinceAdStart = (now - adShownStartTime) / 1000
             val refreshInterval = ConfigManager.getAdsIdleRefreshSec()
-            if (timeSinceAdStart >= refreshInterval) {
+            if (refreshInterval > 0 && timeSinceAdStart >= refreshInterval) {
                 currentState = IdleState.IDLE_LOOP
                 adShownStartTime = now // Reset for next loop
                 onStateChangeListener?.invoke(currentState, 0)

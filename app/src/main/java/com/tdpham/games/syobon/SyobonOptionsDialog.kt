@@ -9,6 +9,7 @@ object SyobonOptionsDialog {
     private const val PREFS_NAME = "cat_meowio_settings"
     const val KEY_LIVES_TYPE = "lives_type"
     const val KEY_DIFFICULTY = "difficulty_index"
+    const val KEY_CAT_TYPE = "selected_cat_type"
 
     fun show(context: Context, onDismiss: () -> Unit) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -28,7 +29,7 @@ object SyobonOptionsDialog {
                     context.getString(R.string.syobon_lives_desc)
                 },
                 onClick = {
-                    val current = prefs.getInt(KEY_LIVES_TYPE, 0)
+                    val current = prefs.getInt(KEY_LIVES_TYPE, 0).coerceIn(0, 2)
                     prefs.edit { putInt(KEY_LIVES_TYPE, (current + 1) % 3) }
                 }
             )
@@ -45,27 +46,27 @@ object SyobonOptionsDialog {
                     context.getString(R.string.syobon_difficulty_desc)
                 },
                 onClick = {
-                    val current = prefs.getInt(KEY_DIFFICULTY, 1)
+                    val current = prefs.getInt(KEY_DIFFICULTY, 1).coerceIn(0, 2)
                     prefs.edit { putInt(KEY_DIFFICULTY, (current + 1) % 3) }
                 }
             )
             .addOption(
                 label = context.getString(R.string.syobon_character_label),
                 valueProvider = {
-                    when (prefs.getInt("selected_cat_type", 0)) {
+                    when (prefs.getInt(KEY_CAT_TYPE, 0)) {
                         1 -> context.getString(R.string.syobon_char_gold)
                         2 -> context.getString(R.string.syobon_char_shadow)
                         else -> context.getString(R.string.syobon_char_classic)
                     }
                 },
                 descProvider = {
-                    val index = prefs.getInt("selected_cat_type", 0)
+                    val index = prefs.getInt(KEY_CAT_TYPE, 0).coerceIn(0, 2)
                     // Simplified desc provider for characters
                     context.getString(R.string.syobon_character_label) + " " + (index + 1)
                 },
                 onClick = {
-                    val current = prefs.getInt("selected_cat_type", 0)
-                    prefs.edit { putInt("selected_cat_type", (current + 1) % 3) }
+                    val current = prefs.getInt(KEY_CAT_TYPE, 0).coerceIn(0, 2)
+                    prefs.edit { putInt(KEY_CAT_TYPE, (current + 1) % 3) }
                 }
             )
             .setOnDismiss(onDismiss)

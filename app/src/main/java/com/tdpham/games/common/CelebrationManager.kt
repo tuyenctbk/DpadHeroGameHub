@@ -19,15 +19,50 @@ class CelebrationManager {
         FALLING_LEAVES, FIRE_FLAMES, LIGHTNING_BOLTS, CLOUDS
     }
 
-    private class Particle(
+    companion object {
+        private const val MAX_PARTICLES = 250
+        private const val COLOR_RAIN_CLOUD = 0xFF90CAF9.toInt()
+        private const val COLOR_FLAME = 0xFFFF5722.toInt()
+        private const val COLOR_FLAME_ORANGE = 0xFFFF9800.toInt()
+        private const val COLOR_FLAME_RED = 0xFFF44336.toInt()
+        private const val COLOR_GOLD = 0xFFFFD700.toInt()
+        private const val COLOR_GOLD_DARK = 0xFFDAA520.toInt()
+        private const val COLOR_GHOST = 0xB4FFFFFF.toInt() // argb(180, 255, 255, 255)
+        private const val COLOR_BUBBLE = 0x64AEEAFF.toInt() // argb(100, 174, 234, 255)
+        private const val COLOR_CLOUD = 0xC8BDBDBD.toInt() // argb(200, 189, 189, 189)
+
+        private val DEFAULT_TYPES = arrayOf(
+            CelebrationType.FIREWORKS, CelebrationType.RAIN_COINS, CelebrationType.CONFETTI,
+            CelebrationType.BALLOONS, CelebrationType.STARS
+        )
+        private val WIN_EPIC_TYPES = arrayOf(
+            CelebrationType.FIREWORKS, CelebrationType.RAIN_COINS, CelebrationType.STARS, CelebrationType.DIAMONDS
+        )
+        private val WIN_NORMAL_TYPES = arrayOf(
+            CelebrationType.CONFETTI, CelebrationType.BALLOONS, CelebrationType.SMILEYS,
+            CelebrationType.MUSIC_NOTES, CelebrationType.FLOWERS, CelebrationType.SPARKLES
+        )
+        private val LOSS_MILD_TYPES = arrayOf(
+            CelebrationType.BUBBLES, CelebrationType.CLOUDS, CelebrationType.FALLING_LEAVES, CelebrationType.SNOWFLAKES
+        )
+        private val LOSS_EPIC_TYPES = arrayOf(
+            CelebrationType.RAIN_CLOUDS, CelebrationType.GHOSTS, CelebrationType.BROKEN_HEARTS,
+            CelebrationType.FIRE_FLAMES, CelebrationType.LIGHTNING_BOLTS
+        )
+        private val FIREWORK_COLORS = intArrayOf(Color.RED, Color.YELLOW, Color.CYAN, Color.MAGENTA, Color.GREEN)
+        private val FLOWER_COLORS = intArrayOf(0xFFFF4081.toInt(), 0xFFE040FB.toInt(), 0xFF7C4DFF.toInt())
+        private val LEAF_COLORS = intArrayOf(0xFFF57C00.toInt(), 0xFFEF6C00.toInt(), 0xFFD84315.toInt())
+    }
+
+    private inner class Particle(
         var x: Float, var y: Float, var vx: Float, var vy: Float,
         val color: Int, var size: Float, val type: CelebrationType
     ) {
         var life = 1.0f
         var alpha = 255
         var rotation = 0f
-        var vr = (Math.random() * 10 - 5).toFloat()
-        val randomFactor = Math.random().toFloat()
+        var vr = random.nextFloat() * 10f - 5f
+        val randomFactor = random.nextFloat()
 
         fun update() {
             x += vx
@@ -123,7 +158,7 @@ class CelebrationManager {
                 }
                 CelebrationType.FIRE_FLAMES -> {
                     vy -= 2.5f
-                    vx += (Math.random().toFloat() - 0.5f) * 2f
+                    vx += (random.nextFloat() - 0.5f) * 2f
                     size *= 0.97f
                     life -= 0.02f
                 }
@@ -156,7 +191,7 @@ class CelebrationManager {
         synchronized(particles) {
             this.width = width
             this.height = height
-            this.currentType = type ?: listOf(CelebrationType.FIREWORKS, CelebrationType.RAIN_COINS, CelebrationType.CONFETTI, CelebrationType.BALLOONS, CelebrationType.STARS).random()
+            this.currentType = type ?: DEFAULT_TYPES[random.nextInt(DEFAULT_TYPES.size)]
             particles.clear()
             initParticles()
         }
@@ -167,16 +202,11 @@ class CelebrationManager {
             clear()
             return
         }
-        val winEpic = listOf(CelebrationType.FIREWORKS, CelebrationType.RAIN_COINS, CelebrationType.STARS, CelebrationType.DIAMONDS)
-        val winNormal = listOf(CelebrationType.CONFETTI, CelebrationType.BALLOONS, CelebrationType.SMILEYS, CelebrationType.MUSIC_NOTES, CelebrationType.FLOWERS, CelebrationType.SPARKLES)
-        val lossMild = listOf(CelebrationType.BUBBLES, CelebrationType.CLOUDS, CelebrationType.FALLING_LEAVES, CelebrationType.SNOWFLAKES)
-        val lossEpic = listOf(CelebrationType.RAIN_CLOUDS, CelebrationType.GHOSTS, CelebrationType.BROKEN_HEARTS, CelebrationType.FIRE_FLAMES, CelebrationType.LIGHTNING_BOLTS)
-
         val type = when {
-            isNewHigh -> winEpic.random()
-            isWin -> winNormal.random()
-            highScore > 0 && score > highScore * 0.75f -> lossMild.random()
-            else -> lossEpic.random()
+            isNewHigh -> WIN_EPIC_TYPES[random.nextInt(WIN_EPIC_TYPES.size)]
+            isWin -> WIN_NORMAL_TYPES[random.nextInt(WIN_NORMAL_TYPES.size)]
+            highScore > 0 && score > highScore * 0.75f -> LOSS_MILD_TYPES[random.nextInt(LOSS_MILD_TYPES.size)]
+            else -> LOSS_EPIC_TYPES[random.nextInt(LOSS_EPIC_TYPES.size)]
         }
         start(width, height, type)
     }
@@ -198,7 +228,7 @@ class CelebrationManager {
                 repeat(5) {
                     val bx = random.nextFloat() * width
                     val by = random.nextFloat() * (height / 2)
-                    val color = listOf(Color.RED, Color.YELLOW, Color.CYAN, Color.MAGENTA, Color.GREEN).random()
+                    val color = FIREWORK_COLORS[random.nextInt(FIREWORK_COLORS.size)]
                     repeat(40) {
                         val angle = random.nextFloat() * 2 * PI.toFloat()
                         val speed = random.nextFloat() * 15 + 5
@@ -263,12 +293,12 @@ class CelebrationManager {
             }
             CelebrationType.RAIN_CLOUDS -> {
                 repeat(40) {
-                    particles.add(Particle(random.nextFloat() * width, -random.nextFloat() * height, 0f, random.nextFloat() * 5 + 5, Color.parseColor("#90CAF9"), random.nextFloat() * 5 + 5, currentType))
+                    particles.add(Particle(random.nextFloat() * width, -random.nextFloat() * height, 0f, random.nextFloat() * 5 + 5, COLOR_RAIN_CLOUD, random.nextFloat() * 5 + 5, currentType))
                 }
             }
             CelebrationType.GHOSTS -> {
                 repeat(15) {
-                    particles.add(Particle(random.nextFloat() * width, height + 50f, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, Color.argb(180, 255, 255, 255), random.nextFloat() * 30 + 30, currentType))
+                    particles.add(Particle(random.nextFloat() * width, height + 50f, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, COLOR_GHOST, random.nextFloat() * 30 + 30, currentType))
                 }
             }
             CelebrationType.BROKEN_HEARTS -> {
@@ -278,7 +308,7 @@ class CelebrationManager {
             }
             CelebrationType.BUBBLES -> {
                 repeat(40) {
-                    particles.add(Particle(random.nextFloat() * width, height + random.nextFloat() * 100, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, Color.argb(100, 174, 234, 255), random.nextFloat() * 15 + 5, currentType))
+                    particles.add(Particle(random.nextFloat() * width, height + random.nextFloat() * 100, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, COLOR_BUBBLE, random.nextFloat() * 15 + 5, currentType))
                 }
             }
             CelebrationType.FALLING_LEAVES -> {
@@ -288,7 +318,7 @@ class CelebrationManager {
             }
             CelebrationType.FIRE_FLAMES -> {
                 repeat(60) {
-                    particles.add(Particle(random.nextFloat() * width, height, (random.nextFloat() - 0.5f) * 4f, -random.nextFloat() * 5 - 2, Color.parseColor("#FF5722"), random.nextFloat() * 20 + 10, currentType))
+                    particles.add(Particle(random.nextFloat() * width, height, (random.nextFloat() - 0.5f) * 4f, -random.nextFloat() * 5 - 2, COLOR_FLAME, random.nextFloat() * 20 + 10, currentType))
                 }
             }
             CelebrationType.LIGHTNING_BOLTS -> {
@@ -298,7 +328,7 @@ class CelebrationManager {
             }
             CelebrationType.CLOUDS -> {
                 repeat(10) {
-                    particles.add(Particle(width + random.nextFloat() * width, random.nextFloat() * height * 0.4f, -random.nextFloat() * 1 - 0.5f, 0f, Color.argb(200, 189, 189, 189), random.nextFloat() * 60 + 60, currentType))
+                    particles.add(Particle(width + random.nextFloat() * width, random.nextFloat() * height * 0.4f, -random.nextFloat() * 1 - 0.5f, 0f, COLOR_CLOUD, random.nextFloat() * 60 + 60, currentType))
                 }
             }
         }
@@ -306,12 +336,12 @@ class CelebrationManager {
 
     private fun createFallingParticle(type: CelebrationType): Particle {
         val color = when (type) {
-            CelebrationType.FLOWERS -> listOf(Color.parseColor("#FF4081"), Color.parseColor("#E040FB"), Color.parseColor("#7C4DFF")).random()
+            CelebrationType.FLOWERS -> FLOWER_COLORS[random.nextInt(FLOWER_COLORS.size)]
             CelebrationType.STARS -> Color.YELLOW
             CelebrationType.DIAMONDS -> Color.CYAN
             CelebrationType.SNOWFLAKES -> Color.WHITE
-            CelebrationType.RAIN_COINS -> Color.parseColor("#FFD700")
-            CelebrationType.FALLING_LEAVES -> listOf(Color.parseColor("#F57C00"), Color.parseColor("#EF6C00"), Color.parseColor("#D84315")).random()
+            CelebrationType.RAIN_COINS -> COLOR_GOLD
+            CelebrationType.FALLING_LEAVES -> LEAF_COLORS[random.nextInt(LEAF_COLORS.size)]
             else -> randomColor()
         }
         return Particle(random.nextFloat() * width, -random.nextFloat() * height, random.nextFloat() * 4 - 2, random.nextFloat() * 5 + 2, color, random.nextFloat() * 15 + 10, type)
@@ -325,15 +355,22 @@ class CelebrationManager {
         synchronized(particles) {
             if (particles.isEmpty()) return
 
-            val iterator = particles.iterator()
-            while (iterator.hasNext()) {
-                val p = iterator.next()
+            var i = particles.size - 1
+            while (i >= 0) {
+                val p = particles[i]
                 p.update()
-                if (p.life <= 0) iterator.remove()
+                if (p.life <= 0f) {
+                    val lastIdx = particles.size - 1
+                    if (i != lastIdx) {
+                        particles[i] = particles[lastIdx]
+                    }
+                    particles.removeAt(lastIdx)
+                }
+                i--
             }
 
-            // Replenish some types for continuous effect only if width > 0 and height > 0
-            if (width > 0f && height > 0f && particles.isNotEmpty() && particles.size < 20) {
+            // Replenish some types for continuous effect only if width > 0, height > 0, and under cap
+            if (width > 0f && height > 0f && particles.isNotEmpty() && particles.size < 20 && particles.size < MAX_PARTICLES) {
                 when (currentType) {
                     CelebrationType.FLOWERS, CelebrationType.STARS, CelebrationType.CONFETTI,
                     CelebrationType.DIAMONDS, CelebrationType.SNOWFLAKES, CelebrationType.RAIN_COINS -> {
@@ -359,25 +396,29 @@ class CelebrationManager {
                               val by = random.nextFloat() * (height / 2)
                               val color = randomColor()
                               repeat(30) {
-                                  val angle = random.nextFloat() * 2 * PI.toFloat()
-                                  val speed = random.nextFloat() * 10 + 3
-                                  particles.add(Particle(bx, by, cos(angle.toDouble()).toFloat() * speed, sin(angle.toDouble()).toFloat() * speed, color, random.nextFloat() * 8 + 4, currentType))
+                                  if (particles.size < MAX_PARTICLES) {
+                                      val angle = random.nextFloat() * 2 * PI.toFloat()
+                                      val speed = random.nextFloat() * 10 + 3
+                                      particles.add(Particle(bx, by, cos(angle.toDouble()).toFloat() * speed, sin(angle.toDouble()).toFloat() * speed, color, random.nextFloat() * 8 + 4, currentType))
+                                  }
                               }
                          }
                     }
                     CelebrationType.SPARKLES -> {
                         repeat(5) {
-                            particles.add(Particle(random.nextFloat() * width, random.nextFloat() * height, 0f, 0f, Color.WHITE, random.nextFloat() * 10 + 5, currentType))
+                            if (particles.size < MAX_PARTICLES) {
+                                particles.add(Particle(random.nextFloat() * width, random.nextFloat() * height, 0f, 0f, Color.WHITE, random.nextFloat() * 10 + 5, currentType))
+                            }
                         }
                     }
                     CelebrationType.FALLING_LEAVES -> {
                         particles.add(createFallingParticle(currentType).apply { y = -50f })
                     }
                     CelebrationType.RAIN_CLOUDS -> {
-                        particles.add(Particle(random.nextFloat() * width, -50f, 0f, random.nextFloat() * 5 + 5, Color.parseColor("#90CAF9"), random.nextFloat() * 5 + 5, currentType))
+                        particles.add(Particle(random.nextFloat() * width, -50f, 0f, random.nextFloat() * 5 + 5, COLOR_RAIN_CLOUD, random.nextFloat() * 5 + 5, currentType))
                     }
                     CelebrationType.FIRE_FLAMES -> {
-                        particles.add(Particle(random.nextFloat() * width, height, (random.nextFloat() - 0.5f) * 4f, -random.nextFloat() * 5 - 2, Color.parseColor("#FF5722"), random.nextFloat() * 20 + 10, currentType))
+                        particles.add(Particle(random.nextFloat() * width, height, (random.nextFloat() - 0.5f) * 4f, -random.nextFloat() * 5 - 2, COLOR_FLAME, random.nextFloat() * 20 + 10, currentType))
                     }
                     CelebrationType.LIGHTNING_BOLTS -> {
                         if (random.nextFloat() > 0.9f) {
@@ -385,14 +426,14 @@ class CelebrationManager {
                         }
                     }
                     CelebrationType.BUBBLES -> {
-                        particles.add(Particle(random.nextFloat() * width, height + 50f, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, Color.argb(100, 174, 234, 255), random.nextFloat() * 15 + 5, currentType))
+                        particles.add(Particle(random.nextFloat() * width, height + 50f, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, COLOR_BUBBLE, random.nextFloat() * 15 + 5, currentType))
                     }
                     CelebrationType.GHOSTS, CelebrationType.BROKEN_HEARTS, CelebrationType.CLOUDS -> {
                         if (random.nextFloat() > 0.85f) {
                             val p = when (currentType) {
-                                CelebrationType.GHOSTS -> Particle(random.nextFloat() * width, height + 50f, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, Color.argb(180, 255, 255, 255), random.nextFloat() * 30 + 30, currentType)
+                                CelebrationType.GHOSTS -> Particle(random.nextFloat() * width, height + 50f, random.nextFloat() * 2 - 1, -random.nextFloat() * 2 - 1, COLOR_GHOST, random.nextFloat() * 30 + 30, currentType)
                                 CelebrationType.BROKEN_HEARTS -> Particle(random.nextFloat() * width, -50f, random.nextFloat() * 2 - 1, random.nextFloat() * 2 + 2, Color.RED, random.nextFloat() * 20 + 20, currentType)
-                                else -> Particle(width + 50f, random.nextFloat() * height * 0.4f, -random.nextFloat() * 1 - 0.5f, 0f, Color.argb(200, 189, 189, 189), random.nextFloat() * 60 + 60, currentType)
+                                else -> Particle(width + 50f, random.nextFloat() * height * 0.4f, -random.nextFloat() * 1 - 0.5f, 0f, COLOR_CLOUD, random.nextFloat() * 60 + 60, currentType)
                             }
                             particles.add(p)
                         }
@@ -434,76 +475,80 @@ class CelebrationManager {
                                 canvas.drawOval(-p.size / 2, -p.size, p.size / 2, 0f, paint)
                             }
                             paint.color = Color.YELLOW
+                            paint.alpha = p.alpha
                             canvas.drawCircle(0f, 0f, p.size / 3, paint)
                         } finally {
                             canvas.restoreToCount(sc)
                         }
                     }
-                CelebrationType.BALLOONS -> {
-                    canvas.drawOval(p.x - p.size * 0.7f, p.y - p.size, p.x + p.size * 0.7f, p.y + p.size, paint)
-                    paint.color = Color.WHITE
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = 2f
-                    canvas.drawLine(p.x, p.y + p.size, p.x, p.y + p.size * 2, paint)
-                }
-                CelebrationType.STARS -> {
-                    drawStar(canvas, p.x, p.y, p.size, p.rotation)
-                }
-                CelebrationType.HEARTS -> {
-                    drawHeart(canvas, p.x, p.y, p.size)
-                }
-                CelebrationType.DIAMONDS -> {
-                    drawDiamond(canvas, p.x, p.y, p.size, p.rotation)
-                }
-                CelebrationType.SNOWFLAKES -> {
-                    drawSnowflake(canvas, p.x, p.y, p.size, p.rotation)
-                }
-                CelebrationType.MUSIC_NOTES -> {
-                    drawMusicNote(canvas, p.x, p.y, p.size)
-                }
-                CelebrationType.SPARKLES -> {
-                    drawSparkle(canvas, p.x, p.y, p.size, p.rotation)
-                }
-                CelebrationType.SMILEYS -> {
-                    drawSmiley(canvas, p.x, p.y, p.size)
-                }
-                CelebrationType.RAIN_COINS -> {
-                    drawCoin(canvas, p.x, p.y, p.size, p.rotation)
-                }
-                CelebrationType.FIREWORKS -> {
-                    canvas.drawCircle(p.x, p.y, p.size, paint)
-                }
-                CelebrationType.RAIN_CLOUDS -> {
-                    canvas.drawLine(p.x, p.y, p.x, p.y + p.size, paint)
-                }
-                CelebrationType.GHOSTS -> {
-                    drawGhost(canvas, p.x, p.y, p.size)
-                }
-                CelebrationType.BROKEN_HEARTS -> {
-                    drawBrokenHeart(canvas, p.x, p.y, p.size, p.rotation)
-                }
-                CelebrationType.BUBBLES -> {
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = 2f
-                    canvas.drawCircle(p.x, p.y, p.size, paint)
-                }
-                CelebrationType.FALLING_LEAVES -> {
-                    drawLeaf(canvas, p.x, p.y, p.size, p.rotation)
-                }
-                CelebrationType.FIRE_FLAMES -> {
-                    paint.color = if (Math.random() > 0.5) Color.parseColor("#FF9800") else Color.parseColor("#F44336")
-                    canvas.drawCircle(p.x, p.y, p.size * p.life, paint)
-                }
-                CelebrationType.LIGHTNING_BOLTS -> {
-                    drawLightning(canvas, p.x, p.y, p.size)
-                }
-                CelebrationType.CLOUDS -> {
-                    canvas.drawRoundRect(p.x, p.y, p.x + p.size * 2, p.y + p.size, p.size * 0.5f, p.size * 0.5f, paint)
+                    CelebrationType.BALLOONS -> {
+                        canvas.drawOval(p.x - p.size * 0.7f, p.y - p.size, p.x + p.size * 0.7f, p.y + p.size, paint)
+                        paint.color = Color.WHITE
+                        paint.alpha = p.alpha
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = 2f
+                        canvas.drawLine(p.x, p.y + p.size, p.x, p.y + p.size * 2, paint)
+                    }
+                    CelebrationType.STARS -> {
+                        drawStar(canvas, p.x, p.y, p.size, p.rotation)
+                    }
+                    CelebrationType.HEARTS -> {
+                        drawHeart(canvas, p.x, p.y, p.size)
+                    }
+                    CelebrationType.DIAMONDS -> {
+                        drawDiamond(canvas, p.x, p.y, p.size, p.rotation)
+                    }
+                    CelebrationType.SNOWFLAKES -> {
+                        drawSnowflake(canvas, p.x, p.y, p.size, p.rotation)
+                    }
+                    CelebrationType.MUSIC_NOTES -> {
+                        drawMusicNote(canvas, p.x, p.y, p.size)
+                    }
+                    CelebrationType.SPARKLES -> {
+                        drawSparkle(canvas, p.x, p.y, p.size, p.rotation)
+                    }
+                    CelebrationType.SMILEYS -> {
+                        drawSmiley(canvas, p.x, p.y, p.size, p.alpha)
+                    }
+                    CelebrationType.RAIN_COINS -> {
+                        drawCoin(canvas, p.x, p.y, p.size, p.rotation, p.alpha)
+                    }
+                    CelebrationType.FIREWORKS -> {
+                        canvas.drawCircle(p.x, p.y, p.size, paint)
+                    }
+                    CelebrationType.RAIN_CLOUDS -> {
+                        paint.strokeWidth = 2f
+                        canvas.drawLine(p.x, p.y, p.x, p.y + p.size, paint)
+                    }
+                    CelebrationType.GHOSTS -> {
+                        drawGhost(canvas, p.x, p.y, p.size, p.alpha)
+                    }
+                    CelebrationType.BROKEN_HEARTS -> {
+                        drawBrokenHeart(canvas, p.x, p.y, p.size, p.rotation)
+                    }
+                    CelebrationType.BUBBLES -> {
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = 2f
+                        canvas.drawCircle(p.x, p.y, p.size, paint)
+                    }
+                    CelebrationType.FALLING_LEAVES -> {
+                        drawLeaf(canvas, p.x, p.y, p.size, p.rotation)
+                    }
+                    CelebrationType.FIRE_FLAMES -> {
+                        paint.color = if (random.nextBoolean()) COLOR_FLAME_ORANGE else COLOR_FLAME_RED
+                        paint.alpha = p.alpha
+                        canvas.drawCircle(p.x, p.y, p.size * p.life, paint)
+                    }
+                    CelebrationType.LIGHTNING_BOLTS -> {
+                        drawLightning(canvas, p.x, p.y, p.size)
+                    }
+                    CelebrationType.CLOUDS -> {
+                        canvas.drawRoundRect(p.x, p.y, p.x + p.size * 2, p.y + p.size, p.size * 0.5f, p.size * 0.5f, paint)
+                    }
                 }
             }
         }
     }
-}
 
     fun getRandomVictoryWord(context: Context, gameKey: String? = null): String {
         val resId = when (gameKey) {
@@ -537,10 +582,10 @@ class CelebrationManager {
             else -> R.array.win_generic
         }
         val words = context.resources.getStringArray(resId)
-        return words.random()
+        return if (words.isNotEmpty()) words[random.nextInt(words.size)] else "VICTORY!"
     }
 
-    private fun drawGhost(canvas: Canvas, x: Float, y: Float, size: Float) {
+    private fun drawGhost(canvas: Canvas, x: Float, y: Float, size: Float, alpha: Int) {
         path.reset()
         path.moveTo(x - size, y + size)
         path.lineTo(x - size, y - size * 0.5f)
@@ -554,6 +599,7 @@ class CelebrationManager {
         canvas.drawPath(path, paint)
         
         paint.color = Color.BLACK
+        paint.alpha = alpha
         canvas.drawCircle(x - size * 0.3f, y - size * 0.3f, size * 0.15f, paint)
         canvas.drawCircle(x + size * 0.3f, y - size * 0.3f, size * 0.15f, paint)
     }
@@ -607,6 +653,8 @@ class CelebrationManager {
     }
 
     private fun drawLightning(canvas: Canvas, x: Float, y: Float, size: Float) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (size * 0.12f).coerceAtLeast(3f)
         path.reset()
         path.moveTo(x + size * 0.5f, y - size)
         path.lineTo(x - size * 0.5f, y)
@@ -710,9 +758,10 @@ class CelebrationManager {
         }
     }
 
-    private fun drawSmiley(canvas: Canvas, x: Float, y: Float, size: Float) {
+    private fun drawSmiley(canvas: Canvas, x: Float, y: Float, size: Float, alpha: Int) {
         canvas.drawCircle(x, y, size, paint)
         paint.color = Color.BLACK
+        paint.alpha = alpha
         canvas.drawCircle(x - size * 0.4f, y - size * 0.3f, size * 0.15f, paint)
         canvas.drawCircle(x + size * 0.4f, y - size * 0.3f, size * 0.15f, paint)
         paint.style = Paint.Style.STROKE
@@ -721,16 +770,18 @@ class CelebrationManager {
         canvas.drawArc(rectF, 30f, 120f, false, paint)
     }
 
-    private fun drawCoin(canvas: Canvas, x: Float, y: Float, size: Float, rotation: Float) {
+    private fun drawCoin(canvas: Canvas, x: Float, y: Float, size: Float, rotation: Float, alpha: Int) {
         val sc = canvas.save()
         try {
             canvas.translate(x, y)
             val scaleX = abs(cos(rotation * PI / 180)).toFloat()
             canvas.scale(scaleX, 1.0f)
-            paint.color = Color.parseColor("#FFD700")
+            paint.color = COLOR_GOLD
+            paint.alpha = alpha
             canvas.drawCircle(0f, 0f, size, paint)
             paint.style = Paint.Style.STROKE
-            paint.color = Color.parseColor("#DAA520")
+            paint.color = COLOR_GOLD_DARK
+            paint.alpha = alpha
             paint.strokeWidth = size * 0.1f
             canvas.drawCircle(0f, 0f, size * 0.8f, paint)
         } finally {

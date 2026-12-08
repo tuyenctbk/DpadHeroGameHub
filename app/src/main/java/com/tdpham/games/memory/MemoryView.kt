@@ -28,6 +28,8 @@ class MemoryView @JvmOverloads constructor(
     override var gameKey: String = "memory"
     override var onGameOver: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardRect = RectF()
+    private val glowRect = RectF()
     
     enum class Difficulty(val rows: Int, val cols: Int) {
         LEVEL_1(3, 4),
@@ -62,13 +64,19 @@ class MemoryView @JvmOverloads constructor(
     private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val matchCheckRunnable = Runnable { checkMatch() }
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver) {
+            if (hintShowFrames > 0) hintShowFrames--
+            var keepRunning = !gameOver
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
+                keepRunning = true
             }
             invalidate()
-            handler.postDelayed(this, 50)
+            if (keepRunning) {
+                handler.postDelayed(this, 50)
+            }
         }
     }
 
@@ -93,21 +101,31 @@ class MemoryView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        handler.post(animRunnable)
     }
 
     override fun startGame() {
         requestFocus()
+        if (!gameOver || celebrationManager.isActive()) {
+            handler.removeCallbacks(animRunnable)
+            handler.post(animRunnable)
+        }
     }
 
     override fun pause() {
         handler.removeCallbacks(animRunnable)
+        handler.removeCallbacks(matchCheckRunnable)
     }
 
     override fun resume() {
         requestFocus()
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
+        if (!gameOver || celebrationManager.isActive()) {
+            handler.removeCallbacks(animRunnable)
+            handler.post(animRunnable)
+        }
+        if (isProcessing && !gameOver) {
+            handler.removeCallbacks(matchCheckRunnable)
+            handler.postDelayed(matchCheckRunnable, 400)
+        }
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
@@ -166,11 +184,13 @@ class MemoryView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
                 resetGame()
                 return true
             }
+            return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
@@ -178,14 +198,14 @@ class MemoryView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_DOWN -> cursorR = (cursorR + 1).coerceAtMost(rows - 1)
             KeyEvent.KEYCODE_DPAD_LEFT -> cursorC = (cursorC - 1).coerceAtLeast(0)
             KeyEvent.KEYCODE_DPAD_RIGHT -> cursorC = (cursorC + 1).coerceAtMost(cols - 1)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                if (!isProcessing) flipCard(cursorR * cols + cursorC)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress && !isProcessing) flipCard(cursorR * cols + cursorC)
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -193,6 +213,7 @@ class MemoryView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         MemoryOptionsDialog.show(context) {
             resetGame()
         }
@@ -257,9 +278,8 @@ class MemoryView @JvmOverloads constructor(
             moves++
             isProcessing = true
             invalidate()
-            handler.postDelayed({
-                checkMatch()
-            }, 800)
+            handler.removeCallbacks(matchCheckRunnable)
+            handler.postDelayed(matchCheckRunnable, 800)
         }
     }
 
@@ -287,9 +307,12 @@ class MemoryView @JvmOverloads constructor(
                     width = width.toFloat(),
                     height = height.toFloat(),
                     isWin = true,
+                    isNewHigh = isNewHigh,
                     score = currentScore,
                     highScore = oldHighScore
                 )
+                handler.removeCallbacks(animRunnable)
+                handler.post(animRunnable)
                 SoundManager.playSuccess()
                 onGameOver?.invoke(currentScore)
             }
@@ -305,11 +328,8 @@ class MemoryView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.CHECKERBOARD, paint = paint)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         val margin = 40f
         val topArea = 120f
@@ -388,7 +408,7 @@ class MemoryView @JvmOverloads constructor(
 
     private fun drawCard(canvas: Canvas, x: Float, y: Float, size: Float, card: Card, isCursor: Boolean) {
         val padding = size * 0.1f
-        val rect = RectF(x + padding, y + padding, x + size - padding, y + size - padding)
+        cardRect.set(x + padding, y + padding, x + size - padding, y + size - padding)
         val radius = 16f
 
         if (card.isMatched) {
@@ -396,7 +416,7 @@ class MemoryView @JvmOverloads constructor(
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2f
             paint.color = Color.DKGRAY
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            canvas.drawRoundRect(cardRect, radius, radius, paint)
             paint.style = Paint.Style.FILL
             return
         }
@@ -406,59 +426,66 @@ class MemoryView @JvmOverloads constructor(
             paint.style = Paint.Style.FILL
             paint.color = Color.argb(100, 255, 255, 0)
             val cursorPulse = (Math.sin(System.currentTimeMillis() / 200.0).toFloat() * 4f)
-            canvas.drawRoundRect(RectF(rect).apply { inset(-8f - cursorPulse, -8f - cursorPulse) }, radius + 8, radius + 8, paint)
+            glowRect.set(cardRect)
+            glowRect.inset(-8f - cursorPulse, -8f - cursorPulse)
+            canvas.drawRoundRect(glowRect, radius + 8, radius + 8, paint)
             
             paint.color = Color.YELLOW
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 6f
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            canvas.drawRoundRect(cardRect, radius, radius, paint)
             paint.style = Paint.Style.FILL
         }
 
         if (card.isFlipped) {
             // Front of the card with subtle bevel
             paint.color = Color.WHITE
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            canvas.drawRoundRect(cardRect, radius, radius, paint)
             
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 4f
             paint.color = Color.LTGRAY
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            canvas.drawRoundRect(cardRect, radius, radius, paint)
             paint.style = Paint.Style.FILL
 
             paint.textSize = size * 0.5f
             paint.textAlign = Paint.Align.CENTER
             val fontMetrics = paint.fontMetrics
-            val baseline = rect.centerY() - (fontMetrics.ascent + fontMetrics.descent) / 2
+            val baseline = cardRect.centerY() - (fontMetrics.ascent + fontMetrics.descent) / 2
             
             // Text shadow for depth
             paint.color = Color.argb(40, 0, 0, 0)
-            canvas.drawText(card.symbol, rect.centerX() + 2, baseline + 2, paint)
+            canvas.drawText(card.symbol, cardRect.centerX() + 2, baseline + 2, paint)
             
             paint.color = Color.BLACK
-            canvas.drawText(card.symbol, rect.centerX(), baseline, paint)
+            canvas.drawText(card.symbol, cardRect.centerX(), baseline, paint)
         } else {
             // Back of the card with 3D look
-            paint.color = Color.parseColor("#3F51B5")
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            paint.color = COLOR_CARD_BACK
+            canvas.drawRoundRect(cardRect, radius, radius, paint)
             
             // Highlight (top-left)
             paint.color = Color.argb(80, 255, 255, 255)
-            canvas.drawRect(rect.left + 5, rect.top + 5, rect.right - 5, rect.top + 10, paint)
-            canvas.drawRect(rect.left + 5, rect.top + 5, rect.left + 10, rect.bottom - 5, paint)
+            canvas.drawRect(cardRect.left + 5, cardRect.top + 5, cardRect.right - 5, cardRect.top + 10, paint)
+            canvas.drawRect(cardRect.left + 5, cardRect.top + 5, cardRect.left + 10, cardRect.bottom - 5, paint)
             
             // Shadow (bottom-right)
             paint.color = Color.argb(80, 0, 0, 0)
-            canvas.drawRect(rect.left + 5, rect.bottom - 10, rect.right - 5, rect.bottom - 5, paint)
-            canvas.drawRect(rect.right - 10, rect.top + 5, rect.right - 5, rect.bottom - 5, paint)
+            canvas.drawRect(cardRect.left + 5, cardRect.bottom - 10, cardRect.right - 5, cardRect.bottom - 5, paint)
+            canvas.drawRect(cardRect.right - 10, cardRect.top + 5, cardRect.right - 5, cardRect.bottom - 5, paint)
             
             // Back pattern
-            paint.color = Color.parseColor("#1A237E")
+            paint.color = COLOR_CARD_PATTERN
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 3f
-            canvas.drawCircle(rect.centerX(), rect.centerY(), size * 0.2f, paint)
-            canvas.drawCircle(rect.centerX(), rect.centerY(), size * 0.1f, paint)
+            canvas.drawCircle(cardRect.centerX(), cardRect.centerY(), size * 0.2f, paint)
+            canvas.drawCircle(cardRect.centerX(), cardRect.centerY(), size * 0.1f, paint)
             paint.style = Paint.Style.FILL
         }
+    }
+
+    companion object {
+        private val COLOR_CARD_BACK = Color.parseColor("#3F51B5")
+        private val COLOR_CARD_PATTERN = Color.parseColor("#1A237E")
     }
 }

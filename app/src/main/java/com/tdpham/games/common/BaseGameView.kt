@@ -3,8 +3,6 @@ package com.tdpham.games.common
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.os.Build
 import android.util.AttributeSet
 import android.view.InputDevice
@@ -13,6 +11,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import java.lang.ref.WeakReference
 
 /**
  * High-performance abstract SurfaceView game engine providing:
@@ -41,8 +40,19 @@ abstract class BaseGameView @JvmOverloads constructor(
     @Volatile
     protected var isPaused = false
 
+    @Volatile
+    private var isSurfaceReady = false
+
+    private var pausedByFocusLoss = false
+    private val threadLock = Any()
     private var gameThread: Thread? = null
     private val surfaceHolder: SurfaceHolder = holder
+
+    private val surfaceResumeRunnable = Runnable {
+        if (!isPaused && isSurfaceReady && surfaceHolder.surface?.isValid == true) {
+            resume()
+        }
+    }
 
     // Physics & Frame Timing Constants
     protected var targetUps: Int = 60 // Fixed updates per second
@@ -50,6 +60,7 @@ abstract class BaseGameView @JvmOverloads constructor(
     private val maxFrameSkips = 5
 
     // FPS / Diagnostic metrics
+    @Volatile
     var currentFps: Float = 60f
         private set
     private var frameCount = 0
@@ -57,23 +68,32 @@ abstract class BaseGameView @JvmOverloads constructor(
     private var gameStartTime = System.currentTimeMillis()
 
     // Surface bounds
+    @Volatile
     protected var viewWidth: Int = 0
+    @Volatile
     protected var viewHeight: Int = 0
 
     // Analog stick and controller input tracking for telemetry and crash reports
     private var lastAnalogDirection = DpadDirection.NONE
+    @Volatile
     var lastKeyCodeName: String = "NONE"
         private set
+    @Volatile
     var lastDpadDirectionName: String = "NONE"
         private set
+    @Volatile
     var lastAnalogX: Float = 0f
         private set
+    @Volatile
     var lastAnalogY: Float = 0f
         private set
+    @Volatile
     var lastInputDeviceName: String = "None"
         private set
+    @Volatile
     var lastInputDeviceId: Int = -1
         private set
+    @Volatile
     var lastInputTimestamp: Long = 0L
         private set
 
@@ -99,6 +119,8 @@ abstract class BaseGameView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
+        pause()
+        removeCallbacks(surfaceResumeRunnable)
         super.onDetachedFromWindow()
         if (Thread.getDefaultUncaughtExceptionHandler() === installedExceptionHandler) {
             Thread.setDefaultUncaughtExceptionHandler(originalThreadHandler)
@@ -120,12 +142,18 @@ abstract class BaseGameView @JvmOverloads constructor(
      * and exports all telemetry to Firebase Crashlytics.
      */
     class GameUncaughtExceptionHandler(
-        private val gameView: BaseGameView,
+        gameView: BaseGameView,
         private val defaultHandler: Thread.UncaughtExceptionHandler? = Thread.getDefaultUncaughtExceptionHandler()
     ) : Thread.UncaughtExceptionHandler {
 
+        private val gameViewRef = WeakReference(gameView)
+
         override fun uncaughtException(thread: Thread, throwable: Throwable) {
             try {
+                val gameView = gameViewRef.get()
+                if (gameView == null) {
+                    return
+                }
                 val crashlytics = FirebaseCrashlytics.getInstance()
                 val context = gameView.context
 
@@ -270,6 +298,38 @@ abstract class BaseGameView @JvmOverloads constructor(
         pauseOverlay?.hide { resume() }
     }
 
+    private fun releaseAnalogInput() {
+        val prevDir = lastAnalogDirection
+        if (prevDir != DpadDirection.NONE) {
+            lastAnalogDirection = DpadDirection.NONE
+            lastAnalogX = 0f
+            lastAnalogY = 0f
+            lastDpadDirectionName = DpadDirection.NONE.name
+            onDpadInput(prevDir, false)
+            onAnalogStickMove(0f, 0f)
+        }
+    }
+
+    private fun stopLoop(joinTimeoutMs: Long) {
+        removeCallbacks(surfaceResumeRunnable)
+        val thread: Thread?
+        synchronized(threadLock) {
+            isRunning = false
+            thread = gameThread
+            gameThread = null
+        }
+        if (thread != null) {
+            thread.interrupt()
+            if (Thread.currentThread() !== thread) {
+                try {
+                    thread.join(joinTimeoutMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
+    }
+
     override fun startGame() {
         isPaused = false
         resume()
@@ -277,18 +337,27 @@ abstract class BaseGameView @JvmOverloads constructor(
     }
 
     override fun pause() {
+        pausedByFocusLoss = false
         isPaused = true
-        isRunning = false
-        val thread = gameThread
-        gameThread = null
-        if (thread != null) {
-            thread.interrupt()
-            if (Thread.currentThread() !== thread) {
-                try {
-                    thread.join(200)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                }
+        releaseAnalogInput()
+        stopLoop(250L)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            releaseAnalogInput()
+            if (!isPaused) {
+                pausedByFocusLoss = true
+                isPaused = true
+                stopLoop(250L)
+            }
+        } else if (pausedByFocusLoss) {
+            pausedByFocusLoss = false
+            if (isSurfaceReady && surfaceHolder.surface?.isValid == true) {
+                resume()
+            } else {
+                isPaused = false
             }
         }
     }
@@ -310,14 +379,18 @@ abstract class BaseGameView @JvmOverloads constructor(
     }
 
     override fun resume() {
-        if (gameThread == null || !gameThread!!.isAlive) {
-            isRunning = true
+        pausedByFocusLoss = false
+        synchronized(threadLock) {
             isPaused = false
-            gameThread = Thread(this, "BaseGameEngineThread_${gameKey}").apply {
-                priority = Thread.NORM_PRIORITY + 1
-                uncaughtExceptionHandler = installedExceptionHandler
-                    ?: GameUncaughtExceptionHandler(this@BaseGameView, originalThreadHandler)
-                start()
+            val existing = gameThread
+            if (existing == null || !existing.isAlive) {
+                isRunning = true
+                gameThread = Thread(this, "BaseGameEngineThread_${gameKey}").apply {
+                    priority = Thread.NORM_PRIORITY + 1
+                    uncaughtExceptionHandler = installedExceptionHandler
+                        ?: GameUncaughtExceptionHandler(this@BaseGameView, originalThreadHandler)
+                    start()
+                }
             }
         }
     }
@@ -326,15 +399,13 @@ abstract class BaseGameView @JvmOverloads constructor(
 
     // --- SURFACE CALLBACKS ---
     override fun surfaceCreated(holder: SurfaceHolder) {
+        isSurfaceReady = true
         viewWidth = width
         viewHeight = height
         onSurfaceDimensionsChanged(width, height)
         // Post resume to ensure SurfaceView completes updateSurface and releases internal mSurfaceLock
-        post {
-            if (!isPaused && surfaceHolder.surface.isValid) {
-                resume()
-            }
-        }
+        removeCallbacks(surfaceResumeRunnable)
+        post(surfaceResumeRunnable)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -344,7 +415,9 @@ abstract class BaseGameView @JvmOverloads constructor(
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        pause()
+        isSurfaceReady = false
+        releaseAnalogInput()
+        stopLoop(500L)
     }
 
     // --- HIGH-PRECISION FIXED TIMESTEP GAME LOOP ---
@@ -393,12 +466,13 @@ abstract class BaseGameView @JvmOverloads constructor(
                 val interpolation = (accumulator.toFloat() / fixedDeltaTimeNs.toFloat()).coerceIn(0f, 1f)
 
                 // Render frame if surface is valid and loop is active
-                if (isRunning && !isPaused && surfaceHolder.surface.isValid) {
+                if (isRunning && !isPaused && isSurfaceReady && surfaceHolder.surface?.isValid == true) {
                     var canvas: Canvas? = null
                     try {
-                        if (!isRunning || !surfaceHolder.surface.isValid) break
-                        canvas = surfaceHolder.lockCanvas()
-                        if (canvas != null && isRunning && surfaceHolder.surface.isValid) {
+                        if (isRunning && isSurfaceReady && surfaceHolder.surface?.isValid == true) {
+                            canvas = surfaceHolder.lockCanvas()
+                        }
+                        if (canvas != null && isRunning && isSurfaceReady && surfaceHolder.surface?.isValid == true) {
                             val saveCount = canvas.save()
                             try {
                                 onRender(canvas, interpolation)
@@ -568,10 +642,17 @@ abstract class BaseGameView @JvmOverloads constructor(
         return super.onGenericMotionEvent(event)
     }
 
+    override fun performClick(): Boolean {
+        return super.performClick()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         lastInputDeviceName = "Touchscreen"
         lastInputDeviceId = event.deviceId
         lastInputTimestamp = System.currentTimeMillis()
+        if (event.action == MotionEvent.ACTION_UP && !isClickable) {
+            performClick()
+        }
         return super.onTouchEvent(event)
     }
 }

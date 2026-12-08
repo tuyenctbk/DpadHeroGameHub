@@ -39,9 +39,10 @@ object LeaderboardManager {
      * Retrieve local high scores across all on-device profiles.
      */
     fun getLocalTopScores(context: Context, gameKey: String, level: Int = -1, limit: Int = 10): List<ScoreEntry> {
-        val allProfiles = ProfileManager.getProfiles(context)
+        val appContext = context.applicationContext ?: context
+        val allProfiles = ProfileManager.getProfiles(appContext)
         val entries = mutableListOf<ScoreEntry>()
-        val prefs = context.getSharedPreferences("game_scores", Context.MODE_PRIVATE)
+        val prefs = appContext.getSharedPreferences("game_scores", Context.MODE_PRIVATE)
 
         for (profile in allProfiles) {
             val key = if (level >= 0) "${profile.id}_high_score_${gameKey}_l$level" else "${profile.id}_high_score_$gameKey"
@@ -51,7 +52,7 @@ object LeaderboardManager {
             }
         }
 
-        return entries.sortedByDescending { it.score }.take(limit)
+        return entries.sortedByDescending { it.score }.take(limit.coerceAtLeast(0))
     }
 
     /**
@@ -60,11 +61,12 @@ object LeaderboardManager {
     fun submitGlobalScore(context: Context, gameKey: String, level: Int, score: Int) {
         if (score <= 0) return
 
-        val profile = ProfileManager.getActiveProfile(context)
+        val appContext = context.applicationContext ?: context
+        val profile = ProfileManager.getActiveProfile(appContext)
         val profileName = profile?.name ?: "Arcade Player"
         val avatarId = profile?.avatarId ?: 0
         val avatarColor = profile?.avatarColor ?: -16728065 // Teal default
-        val activeId = ProfileManager.getActiveProfileId(context) ?: "anon_device"
+        val activeId = ProfileManager.getActiveProfileId(appContext) ?: "anon_device"
 
         val compositeGameKey = if (level >= 0) "${gameKey}_l$level" else gameKey
         val docId = "${activeId}_$compositeGameKey"
@@ -98,7 +100,9 @@ object LeaderboardManager {
                 }
             }.addOnFailureListener {
                 // If read failed, attempt direct set
-                docRef.set(scoreData)
+                docRef.set(scoreData).addOnFailureListener { e ->
+                    Log.w(TAG, "Failed fallback global score submission: ${e.message}")
+                }
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Exception while submitting score to Firestore: ${e.message}")
@@ -115,6 +119,8 @@ object LeaderboardManager {
         limit: Int = 10,
         onResult: (List<ScoreEntry>) -> Unit
     ) {
+        val appContext = context.applicationContext ?: context
+        val safeLimit = limit.coerceAtLeast(1)
         val compositeGameKey = if (level >= 0) "${gameKey}_l$level" else gameKey
 
         try {
@@ -122,7 +128,7 @@ object LeaderboardManager {
             db.collection(COLLECTION_SCORES)
                 .whereEqualTo("compositeGameKey", compositeGameKey)
                 .orderBy("score", Query.Direction.DESCENDING)
-                .limit(limit.toLong())
+                .limit(safeLimit.toLong())
                 .get()
                 .addOnSuccessListener { snapshot ->
                     val globalEntries = snapshot.documents.mapNotNull { doc ->
@@ -139,16 +145,16 @@ object LeaderboardManager {
                         onResult(globalEntries)
                     } else {
                         // Fallback to local scores if global collection is empty
-                        onResult(getLocalTopScores(context, gameKey, level, limit))
+                        onResult(getLocalTopScores(appContext, gameKey, level, safeLimit))
                     }
                 }
                 .addOnFailureListener { e ->
                     Log.w(TAG, "Error fetching global scores: ${e.message}. Falling back to local.")
-                    onResult(getLocalTopScores(context, gameKey, level, limit))
+                    onResult(getLocalTopScores(appContext, gameKey, level, safeLimit))
                 }
         } catch (e: Throwable) {
             Log.e(TAG, "Exception fetching global scores: ${e.message}")
-            onResult(getLocalTopScores(context, gameKey, level, limit))
+            onResult(getLocalTopScores(appContext, gameKey, level, safeLimit))
         }
     }
 
@@ -163,6 +169,8 @@ object LeaderboardManager {
         limit: Int = 3,
         onUpdate: (List<ScoreEntry>) -> Unit
     ): com.google.firebase.firestore.ListenerRegistration? {
+        val appContext = context.applicationContext ?: context
+        val safeLimit = limit.coerceAtLeast(1)
         val compositeGameKey = if (level >= 0) "${gameKey}_l$level" else gameKey
 
         return try {
@@ -170,11 +178,11 @@ object LeaderboardManager {
             db.collection(COLLECTION_SCORES)
                 .whereEqualTo("compositeGameKey", compositeGameKey)
                 .orderBy("score", Query.Direction.DESCENDING)
-                .limit(limit.toLong())
+                .limit(safeLimit.toLong())
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         Log.w(TAG, "Snapshot error for $compositeGameKey: ${error.message}")
-                        onUpdate(getLocalTopScores(context, gameKey, level, limit))
+                        onUpdate(getLocalTopScores(appContext, gameKey, level, safeLimit))
                         return@addSnapshotListener
                     }
 
@@ -191,15 +199,15 @@ object LeaderboardManager {
                         if (globalEntries.isNotEmpty()) {
                             onUpdate(globalEntries)
                         } else {
-                            onUpdate(getLocalTopScores(context, gameKey, level, limit))
+                            onUpdate(getLocalTopScores(appContext, gameKey, level, safeLimit))
                         }
                     } else {
-                        onUpdate(getLocalTopScores(context, gameKey, level, limit))
+                        onUpdate(getLocalTopScores(appContext, gameKey, level, safeLimit))
                     }
                 }
         } catch (e: Throwable) {
             Log.e(TAG, "Exception starting snapshot listener: ${e.message}")
-            onUpdate(getLocalTopScores(context, gameKey, level, limit))
+            onUpdate(getLocalTopScores(appContext, gameKey, level, safeLimit))
             null
         }
     }

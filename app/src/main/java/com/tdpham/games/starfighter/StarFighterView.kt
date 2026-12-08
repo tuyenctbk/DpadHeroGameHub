@@ -23,6 +23,38 @@ class StarFighterView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
 
+    companion object {
+        private const val COLOR_PHOENIX_FIRE = 0xFFFF9800.toInt()
+        private const val COLOR_SHIELD_OUTER = 0x6600E5FF.toInt()
+        private const val COLOR_SHIELD_INNER = 0xCC00E5FF.toInt()
+        private const val COLOR_SHIELD_ENEMY = 0xAA00E5FF.toInt()
+        private const val COLOR_BOSS_DARK = 0xFF4A148C.toInt()
+        private const val COLOR_BOSS_BAR = 0xFF9C27B0.toInt()
+        private const val COLOR_BIG_ARMOR = 0xFF880E4F.toInt()
+        private const val COLOR_FAST_STRIPE = 0xFFF57F17.toInt()
+        private const val COLOR_SWARM_CORE = 0xFF00F2FF.toInt()
+        private const val COLOR_BOMBER_DARK = 0xFFE65100.toInt()
+        private const val COLOR_SHIELDED_CORE = 0xFF006064.toInt()
+        private const val COLOR_BULLET_GLOW_ENEMY = 0x44FF0000.toInt()
+        private const val COLOR_BULLET_GLOW_PLAYER = 0x4400E5FF.toInt()
+        private const val COLOR_PU_LIFE = 0xFFE91E63.toInt()
+        private const val COLOR_PU_WEAPON = 0xFF4CAF50.toInt()
+        private const val COLOR_PU_SHIELD = 0xFF00E5FF.toInt()
+        private const val COLOR_SHIP_FAST = 0xFF78909C.toInt()
+        private const val COLOR_SHIP_TANK = 0xFF37474F.toInt()
+        private const val COLOR_SHIP_PHOENIX = 0xFFD84315.toInt()
+        private const val COLOR_SHIP_BALANCED = 0xFF455A64.toInt()
+        private const val COLOR_SHIP_PHOENIX_ACCENT = 0xFFFFD54F.toInt()
+        private const val COLOR_ENGINE_OUTER = 0xFFFF5722.toInt()
+
+        private const val COLOR_ENEMY_FAST = 0xFFFFEB3B.toInt()
+        private const val COLOR_ENEMY_SWARM = 0xFFE040FB.toInt()
+        private const val COLOR_ENEMY_NORMAL = 0xFFF44336.toInt()
+
+        private const val MAX_PARTICLES = 150
+        private const val MAX_BULLETS = 120
+    }
+
     override var gameKey: String = "starfighter"
     override var onGameOver: ((Int) -> Unit)? = null
 
@@ -74,12 +106,29 @@ class StarFighterView @JvmOverloads constructor(
     private val drawRect = RectF()
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || isPaused) {
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                animHandler.postDelayed(this, 33)
             }
-            animHandler.postDelayed(this, 50)
         }
+    }
+    private val strScoreLabel by lazy { context.getString(R.string.score_label) }
+    private val strModeLabel by lazy { context.getString(R.string.mode_label) }
+    private val strBestLabel by lazy { context.getString(R.string.best_label) }
+    private val strMenuHint by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strMissionFailed by lazy { context.getString(R.string.mission_failed_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strGameStarfighter by lazy { context.getString(R.string.game_starfighter) }
+    private val strPaused by lazy { context.getString(R.string.paused) }
+    private val strStartGame by lazy { context.getString(R.string.start_game) }
+    private val strResumeHint by lazy { context.getString(R.string.resume_hint) }
+    private val strDiffLabels by lazy {
+        arrayOf(
+            context.getString(R.string.starfighter_difficulty_1),
+            context.getString(R.string.starfighter_difficulty_2),
+            context.getString(R.string.starfighter_difficulty_3)
+        )
     }
     private val gameLoop = object : Runnable {
         override fun run() {
@@ -98,7 +147,6 @@ class StarFighterView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        animHandler.post(animRunnable)
     }
 
     override fun startGame() {
@@ -106,8 +154,6 @@ class StarFighterView @JvmOverloads constructor(
         isPaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
     }
 
     override fun pause() { 
@@ -119,18 +165,30 @@ class StarFighterView @JvmOverloads constructor(
     
     override fun resume() { 
         requestFocus()
+        if (gameOver) return
         isPaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            pressedKeys.clear()
+        }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasPaused = isPaused
             resetGame()
+            playerX = w / 2f
+            playerY = (h - 250f).coerceIn(playerSize, (h - playerSize).coerceAtLeast(playerSize))
             isInitialized = true
+            if (!wasPaused) {
+                startGame()
+            }
         }
     }
 
@@ -220,8 +278,10 @@ class StarFighterView @JvmOverloads constructor(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (gameOver) {
+            if (event != null && event.repeatCount > 0) return true
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
@@ -232,9 +292,11 @@ class StarFighterView @JvmOverloads constructor(
         if (isPaused) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
+                if (event != null && event.repeatCount > 0) return true
                 startGame(); return true
             }
             if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O) {
@@ -253,7 +315,13 @@ class StarFighterView @JvmOverloads constructor(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                pause()
+                // Fire an instant burst shot on action press (BACK opens the pause menu)
+                val now = System.currentTimeMillis()
+                if (now - lastShoot > 110L && bullets.size < MAX_BULLETS) {
+                    bullets.add(Bullet(playerX, playerY - 40f, -20f))
+                    lastShoot = now
+                    SoundManager.playClick()
+                }
                 return true
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
@@ -306,12 +374,14 @@ class StarFighterView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        pressedKeys.clear()
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     private fun update() {
-        if (isPaused || gameOver) return
+        if (isPaused || gameOver || width <= 0 || height <= 0) return
+        if (hintShowFrames > 0) hintShowFrames--
 
         lastPlayerX = playerX
         targetTilt = 0f
@@ -366,7 +436,7 @@ class StarFighterView @JvmOverloads constructor(
         }
 
         val shootInterval = if (gunLevel >= 3) 250 else 350
-        if (now - lastShoot > shootInterval) {
+        if (now - lastShoot > shootInterval && bullets.size < MAX_BULLETS) {
             if (now > powerUpEndTime) gunLevel = if (currentShipType == 3) 2 else 1
             
             when (gunLevel) {
@@ -402,7 +472,7 @@ class StarFighterView @JvmOverloads constructor(
             }
 
             if (b.isEnemy) {
-                if (now > invulnerableUntil && RectF(playerX - 25, playerY - 25, playerX + 25, playerY + 25).contains(b.x, b.y)) {
+                if (now > invulnerableUntil && abs(b.x - playerX) <= 25f && abs(b.y - playerY) <= 25f) {
                     playerHit()
                     bIter.remove()
                     if (gameOver) return
@@ -420,7 +490,7 @@ class StarFighterView @JvmOverloads constructor(
             } else if (Math.abs(pu.x - playerX) < 50 && Math.abs(pu.y - playerY) < 50) {
                 when(pu.type) {
                     PowerUpType.WEAPON -> { gunLevel = (gunLevel + 1).coerceAtMost(4); powerUpEndTime = now + 15000 }
-                    PowerUpType.LIFE -> { lives = (lives + 1).coerceAtMost(5) }
+                    PowerUpType.LIFE -> { lives = (lives + 1).coerceAtMost(max(5, lives)) }
                     PowerUpType.SHIELD -> { invulnerableUntil = now + 8000L }
                     PowerUpType.BOMB -> {
                         bullets.clear()
@@ -529,7 +599,10 @@ class StarFighterView @JvmOverloads constructor(
                 }
             }
             
-            if (now > invulnerableUntil && RectF(playerX - 35, playerY - 35, playerX + 35, playerY + 35).intersects(e.x - e.size * 0.8f, e.y - e.size * 0.8f, e.x + e.size * 0.8f, e.y + e.size * 0.8f)) {
+            if (now > invulnerableUntil &&
+                playerX + 35f > e.x - e.size * 0.8f && playerX - 35f < e.x + e.size * 0.8f &&
+                playerY + 35f > e.y - e.size * 0.8f && playerY - 35f < e.y + e.size * 0.8f
+            ) {
                 playerHit()
                 spawnExplosion(e.x, e.y, e.color)
                 eIter.remove()
@@ -591,7 +664,7 @@ class StarFighterView @JvmOverloads constructor(
             hasPhoenixRevived = true
             invulnerableUntil = System.currentTimeMillis() + 4000L // 4s shield
             screenShake.trigger(20, 30f)
-            spawnExplosion(playerX, playerY, Color.parseColor("#FF9800")) // Orange fire explosion
+            spawnExplosion(playerX, playerY, COLOR_PHOENIX_FIRE) // Orange fire explosion
             SoundManager.playScore() // Play success sound as rebirth
             return
         }
@@ -606,10 +679,15 @@ class StarFighterView @JvmOverloads constructor(
     }
 
     private fun spawnExplosion(x: Float, y: Float, color: Int) {
-        repeat(20) { particles.add(Particle(x, y, color, random)) }
+        repeat(20) {
+            if (particles.size < MAX_PARTICLES) {
+                particles.add(Particle(x, y, color, random))
+            }
+        }
     }
 
     private fun endGame() {
+        if (gameOver) return
         gameOver = true
         val oldBest = best
         val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, currentDifficultyIndex)
@@ -620,6 +698,10 @@ class StarFighterView @JvmOverloads constructor(
             currentVictoryWord = ""
         }
         celebrationManager.startOutcome(width.toFloat(), height.toFloat(), isWin = false, isNewHigh = isNewHigh, score = score, highScore = oldBest)
+        animHandler.removeCallbacks(animRunnable)
+        if (celebrationManager.isActive()) {
+            animHandler.post(animRunnable)
+        }
         onGameOver?.invoke(score)
     }
 
@@ -629,10 +711,6 @@ class StarFighterView @JvmOverloads constructor(
         try {
         val now = System.currentTimeMillis()
         val needsInvalidate = screenShake.apply(canvas)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         if (playerX == 0f) { playerX = width / 2f; playerY = height - 250f }
         
@@ -647,18 +725,18 @@ class StarFighterView @JvmOverloads constructor(
         paint.alpha = 255
 
         if (!gameOver) {
-            val isInvulnerable = System.currentTimeMillis() < invulnerableUntil
-            if (!isInvulnerable || (System.currentTimeMillis() / 100) % 2 == 0L) {
-                drawPlayerShip(canvas, playerX, playerY)
+            val isInvulnerable = now < invulnerableUntil
+            if (!isInvulnerable || (now / 100) % 2 == 0L) {
+                drawPlayerShip(canvas, playerX, playerY, now)
             }
             if (isInvulnerable) {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 5f
                 val shieldPulse = (sin(now / 100.0).toFloat() + 1f) * 2f
-                paint.color = Color.parseColor("#6600E5FF")
+                paint.color = COLOR_SHIELD_OUTER
                 canvas.drawCircle(playerX, playerY, 48f + shieldPulse, paint)
                 paint.strokeWidth = 2f
-                paint.color = Color.parseColor("#CC00E5FF")
+                paint.color = COLOR_SHIELD_INNER
                 canvas.drawCircle(playerX, playerY, 45f + shieldPulse, paint)
                 paint.style = Paint.Style.FILL
             }
@@ -683,7 +761,7 @@ class StarFighterView @JvmOverloads constructor(
                     canvas.drawPath(tempPath, paint)
 
                     // Side engines (Darker purple/accent)
-                    paint.color = Color.parseColor("#4A148C")
+                    paint.color = COLOR_BOSS_DARK
                     canvas.drawRect(e.x - e.size * 0.8f, e.y - e.size * 0.4f, e.x - e.size * 0.5f, e.y + e.size * 0.3f, paint)
                     canvas.drawRect(e.x + e.size * 0.5f, e.y - e.size * 0.4f, e.x + e.size * 0.8f, e.y + e.size * 0.3f, paint)
 
@@ -713,7 +791,7 @@ class StarFighterView @JvmOverloads constructor(
                     canvas.drawPath(tempPath, paint)
 
                     // Armor plates (Darker red/pink)
-                    paint.color = Color.parseColor("#880E4F")
+                    paint.color = COLOR_BIG_ARMOR
                     canvas.drawRect(e.x - e.size * 0.3f, e.y - e.size * 0.6f, e.x + e.size * 0.3f, e.y + e.size * 0.4f, paint)
 
                     // Bright yellow cockpit
@@ -731,7 +809,7 @@ class StarFighterView @JvmOverloads constructor(
                     canvas.drawPath(tempPath, paint)
 
                     // Side stripe details
-                    paint.color = Color.parseColor("#F57F17") // Gold
+                    paint.color = COLOR_FAST_STRIPE // Gold
                     canvas.drawCircle(e.x - e.size * 0.4f, e.y - e.size * 0.2f, 6f, paint)
                     canvas.drawCircle(e.x + e.size * 0.4f, e.y - e.size * 0.2f, 6f, paint)
                 }
@@ -743,7 +821,7 @@ class StarFighterView @JvmOverloads constructor(
                     tempPath.lineTo(e.x + e.size, e.y - e.size * 0.5f)
                     tempPath.close()
                     canvas.drawPath(tempPath, paint)
-                    paint.color = Color.parseColor("#00F2FF")
+                    paint.color = COLOR_SWARM_CORE
                     canvas.drawCircle(e.x, e.y + e.size * 0.2f, 6f, paint)
                 }
                 EnemyType.BOMBER -> {
@@ -756,7 +834,7 @@ class StarFighterView @JvmOverloads constructor(
                     tempPath.lineTo(e.x - e.size * 0.5f, e.y + e.size * 0.6f)
                     tempPath.close()
                     canvas.drawPath(tempPath, paint)
-                    paint.color = Color.parseColor("#E65100")
+                    paint.color = COLOR_BOMBER_DARK
                     canvas.drawRect(e.x - e.size * 0.4f, e.y - e.size * 0.5f, e.x + e.size * 0.4f, e.y + e.size * 0.2f, paint)
                     paint.color = Color.RED
                     canvas.drawCircle(e.x - e.size * 0.3f, e.y + e.size * 0.3f, 8f, paint)
@@ -766,7 +844,7 @@ class StarFighterView @JvmOverloads constructor(
                     tempPath.reset()
                     tempPath.addCircle(e.x, e.y, e.size * 0.7f, Path.Direction.CW)
                     canvas.drawPath(tempPath, paint)
-                    paint.color = Color.parseColor("#006064")
+                    paint.color = COLOR_SHIELDED_CORE
                     canvas.drawCircle(e.x, e.y, e.size * 0.4f, paint)
                     paint.color = Color.WHITE
                     canvas.drawCircle(e.x, e.y, e.size * 0.2f, paint)
@@ -774,9 +852,9 @@ class StarFighterView @JvmOverloads constructor(
                           paint.style = Paint.Style.STROKE
                           paint.strokeWidth = 5f
                           val pulse = (sin(now / 80.0).toFloat() + 1f) * 2f
-                          paint.color = Color.parseColor("#6600E5FF")
+                          paint.color = COLOR_SHIELD_OUTER
                           canvas.drawCircle(e.x, e.y, e.size * 0.95f + pulse, paint)
-                          paint.color = Color.parseColor("#AA00E5FF")
+                          paint.color = COLOR_SHIELD_ENEMY
                           canvas.drawCircle(e.x, e.y, e.size * 0.8f + pulse, paint)
                           paint.style = Paint.Style.FILL
                     }
@@ -806,7 +884,7 @@ class StarFighterView @JvmOverloads constructor(
 
         bullets.forEach {
             // Bullet Glow
-            paint.color = if (it.isEnemy) Color.parseColor("#44FF0000") else Color.parseColor("#4400E5FF")
+            paint.color = if (it.isEnemy) COLOR_BULLET_GLOW_ENEMY else COLOR_BULLET_GLOW_PLAYER
             canvas.drawCircle(it.x, it.y, 14f, paint)
             
             paint.color = if (it.isEnemy) Color.RED else Color.CYAN
@@ -821,10 +899,10 @@ class StarFighterView @JvmOverloads constructor(
         powerUps.forEach { pu ->
             paint.style = Paint.Style.FILL
             paint.color = when(pu.type) {
-                PowerUpType.LIFE -> Color.parseColor("#E91E63")
-                PowerUpType.WEAPON -> Color.parseColor("#4CAF50")
-                PowerUpType.SHIELD -> Color.parseColor("#00E5FF")
-                PowerUpType.BOMB -> Color.parseColor("#FF9800")
+                PowerUpType.LIFE -> COLOR_PU_LIFE
+                PowerUpType.WEAPON -> COLOR_PU_WEAPON
+                PowerUpType.SHIELD -> COLOR_PU_SHIELD
+                PowerUpType.BOMB -> COLOR_PHOENIX_FIRE
             }
             canvas.drawCircle(pu.x, pu.y, 22f, paint)
             
@@ -837,7 +915,7 @@ class StarFighterView @JvmOverloads constructor(
             paint.isAntiAlias = true
             paint.color = Color.WHITE
             paint.textSize = 24f
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.typeface = Typeface.DEFAULT_BOLD
             paint.textAlign = Paint.Align.CENTER
             val text = when(pu.type) {
                 PowerUpType.LIFE -> "L"
@@ -852,6 +930,7 @@ class StarFighterView @JvmOverloads constructor(
 
         // HUD
         paint.reset()
+        paint.isAntiAlias = true
         paint.color = Color.WHITE
         paint.textSize = 34f
         paint.style = Paint.Style.FILL
@@ -860,23 +939,20 @@ class StarFighterView @JvmOverloads constructor(
         val leftX = max(45f, width * 0.04f)
         val rightX = min(width - 45f, width * 0.96f)
 
-        canvas.drawText("${context.getString(R.string.score_label)}: $score", leftX, hudY, paint)
+        canvas.drawText("$strScoreLabel: $score", leftX, hudY, paint)
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.LTGRAY
-        val modeStr = context.getString(when(currentDifficultyIndex) {
-            0 -> R.string.starfighter_difficulty_1
-            2 -> R.string.starfighter_difficulty_3
-            else -> R.string.starfighter_difficulty_2
-        })
-        canvas.drawText("${context.getString(R.string.mode_label)}: $modeStr", width / 2f, hudY, paint)
+        val modeStr = strDiffLabels[currentDifficultyIndex.coerceIn(0, 2)]
+        val cleanMode = modeStr.substringAfter(":").substringAfter("：").trim().ifEmpty { modeStr }
+        canvas.drawText("$strModeLabel: $cleanMode", width / 2f, hudY, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         paint.color = Color.WHITE
-        canvas.drawText("${context.getString(R.string.best_label)}: $best", rightX, hudY, paint)
+        canvas.drawText("$strBestLabel: ${max(best, score)}", rightX, hudY, paint)
 
         paint.textAlign = Paint.Align.LEFT
         paint.color = Color.RED
-        val livesStr = "❤ ".repeat(lives)
+        val livesStr = "❤ ".repeat(lives.coerceAtLeast(0))
         canvas.drawText(livesStr, leftX, hudY + 42f, paint)
 
         // Quick Hint (Top/Left)
@@ -885,7 +961,7 @@ class StarFighterView @JvmOverloads constructor(
             paint.textSize = 26f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY + 80f, paint)
+            canvas.drawText(strMenuHint, leftX, hudY + 80f, paint)
             paint.alpha = 255
         }
 
@@ -902,8 +978,8 @@ class StarFighterView @JvmOverloads constructor(
             canvas.drawRoundRect(drawRect, 6f, 6f, paint)
 
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#9C27B0")
-            val hpPct = boss.hp.toFloat() / 30f
+            paint.color = COLOR_BOSS_BAR
+            val hpPct = (boss.hp.toFloat() / boss.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
             drawRect.set(barX + 4, barY + 4, barX + 4 + (barW - 8) * hpPct, barY + 20f)
             canvas.drawRoundRect(drawRect, 4f, 4f, paint)
 
@@ -915,25 +991,21 @@ class StarFighterView @JvmOverloads constructor(
 
         if (gameOver) {
             celebrationManager.draw(canvas)
-            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else context.getString(R.string.mission_failed_label)
-            drawOverlay(canvas, title, "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}")
-        }
-        else if (isPaused) {
-            val title = if (score == 0) context.getString(R.string.game_starfighter) else context.getString(R.string.paused)
-            val hint = if (score == 0) context.getString(R.string.start_game) else context.getString(R.string.resume_hint)
+            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else strMissionFailed
+            drawOverlay(canvas, title, "$strScoreLabel: $score\n$strRestartHint")
+        } else if (isPaused) {
+            val title = if (score == 0) strGameStarfighter else strPaused
+            val hint = if (score == 0) strStartGame else strResumeHint
             drawOverlay(canvas, title, hint)
         }
-        
-        if (!isPaused && !gameOver) {
-            celebrationManager.update()
-        }
+
         if (needsInvalidate) invalidate()
         } finally {
             canvas.restoreToCount(saveCount)
         }
     }
 
-    private fun drawPlayerShip(canvas: Canvas, x: Float, y: Float) {
+    private fun drawPlayerShip(canvas: Canvas, x: Float, y: Float, now: Long) {
         canvas.save()
         
         // Use smoothed tilt
@@ -943,17 +1015,17 @@ class StarFighterView @JvmOverloads constructor(
         
         // Colors based on ship type
         val primaryColor = when(currentShipType) {
-            1 -> Color.parseColor("#78909C") // Light Steel (Fast)
-            2 -> Color.parseColor("#37474F") // Dark Metal (Tank)
-            3 -> Color.parseColor("#E65100") // Orange (Solar Flare)
-            4 -> Color.parseColor("#D84315") // Flame Orange (Phoenix)
-            else -> Color.parseColor("#455A64") // Blue Gray (Balanced)
+            1 -> COLOR_SHIP_FAST // Light Steel (Fast)
+            2 -> COLOR_SHIP_TANK // Dark Metal (Tank)
+            3 -> COLOR_BOMBER_DARK // Orange (Solar Flare)
+            4 -> COLOR_SHIP_PHOENIX // Flame Orange (Phoenix)
+            else -> COLOR_SHIP_BALANCED // Blue Gray (Balanced)
         }
         val accentColor = when(currentShipType) {
             1 -> Color.YELLOW // Fast
-            2 -> Color.parseColor("#E91E63") // Tank
+            2 -> COLOR_PU_LIFE // Tank
             3 -> Color.YELLOW // Solar Flare
-            4 -> Color.parseColor("#FFD54F") // Phoenix
+            4 -> COLOR_SHIP_PHOENIX_ACCENT // Phoenix
             else -> Color.CYAN // Balanced
         }
 
@@ -1041,11 +1113,11 @@ class StarFighterView @JvmOverloads constructor(
         paint.color = Color.WHITE
         canvas.drawCircle(x, y - 10, 8f, paint)
 
-        if ((System.currentTimeMillis() / 40) % 2 == 0L) {
+        if ((now / 40) % 2 == 0L) {
             val engineY = if (currentShipType == 2) 55f else 45f
             
             // Outer flame
-            paint.color = Color.parseColor("#FFFF5722") // Deep Orange
+            paint.color = COLOR_ENGINE_OUTER // Deep Orange
             canvas.drawCircle(x, y + engineY + 12, 12f + random.nextFloat() * 5, paint)
             
             // Inner flame
@@ -1096,13 +1168,13 @@ class StarFighterView @JvmOverloads constructor(
         }
         val maxHp = hp
         val color = when(type) {
-            EnemyType.BOSS -> Color.parseColor("#9C27B0")
-            EnemyType.BOMBER -> Color.parseColor("#FF9800")
-            EnemyType.BIG -> Color.parseColor("#E91E63")
-            EnemyType.SHIELDED -> Color.parseColor("#00E5FF")
-            EnemyType.FAST -> Color.parseColor("#FFEB3B")
-            EnemyType.SWARMER -> Color.parseColor("#E040FB")
-            else -> Color.parseColor("#F44336")
+            EnemyType.BOSS -> COLOR_BOSS_BAR
+            EnemyType.BOMBER -> COLOR_PHOENIX_FIRE
+            EnemyType.BIG -> COLOR_PU_LIFE
+            EnemyType.SHIELDED -> COLOR_PU_SHIELD
+            EnemyType.FAST -> COLOR_ENEMY_FAST
+            EnemyType.SWARMER -> COLOR_ENEMY_SWARM
+            else -> COLOR_ENEMY_NORMAL
         }
         var blinkUntil: Long = 0L
         var phase: Float = 0f

@@ -24,10 +24,63 @@ class FruitView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
 
+    companion object {
+        private const val COLOR_BLADE_FLAME_PARTICLE = 0xFFFF7043.toInt()
+        private const val COLOR_BLADE_CYBER = 0xFF00E5FF.toInt()
+        private const val COLOR_BLADE_SHADOW = 0xFF7E57C2.toInt()
+        private const val COLOR_BLADE_FLAME = 0xFFFF5722.toInt()
+        private const val COLOR_BLADE_CYBER_TRAIL = 0xFFE040FB.toInt()
+        private const val COLOR_BLADE_SHADOW_TRAIL = 0xFF311B92.toInt()
+        private const val COLOR_BLADE_STEEL_TRAIL = 0xFFE0F7FA.toInt()
+        private const val COLOR_BLADE_SHADOW_BURST = 0xFF9C27B0.toInt()
+
+        private const val COLOR_FIRE_RED = 0xFFFF3D00.toInt()
+        private const val COLOR_FIRE_ORANGE = 0xFFFF9100.toInt()
+        private const val COLOR_FIRE_YELLOW = 0xFFFFEA00.toInt()
+        private const val COLOR_SMOKE_GRAY = 0xFF424242.toInt()
+        private const val COLOR_FLASH_GOLD = 0xFFFFD54F.toInt()
+
+        private const val COLOR_WOOD_BG = 0xFF4E342E.toInt()
+        private const val COLOR_WOOD_LINE = 0xFF3E2723.toInt()
+        private const val COLOR_SPIKE_BOMB = 0xFF37474F.toInt()
+        private const val COLOR_SPIKE_TIP = 0xFF90A4AE.toInt()
+        private const val COLOR_BOMB_CAP = 0xFF757575.toInt()
+        private const val COLOR_FUSE = 0xFFD7CCC8.toInt()
+
+        private const val COLOR_WM_STRIPE = 0xFF1B5E20.toInt()
+        private const val COLOR_STEM = 0xFF5D4037.toInt()
+        private const val COLOR_ORANGE_INNER = 0xFFE65100.toInt()
+        private const val COLOR_CROWN = 0xFF2E7D32.toInt()
+
+        private const val COLOR_HEART_RED = 0xFFE53935.toInt()
+        private const val COLOR_DIM_BG = 0xD9000000.toInt()
+
+        private val FRUIT_OUTER_COLORS = intArrayOf(
+            0xFF2E7D32.toInt(), 0xFFB71C1C.toInt(), 0xFFFF9800.toInt(), 0xFFFBC02D.toInt(),
+            0xFFC2185B.toInt(), 0xFFF57F17.toInt(), 0xFF4E342E.toInt(), 0xFF311B92.toInt()
+        )
+        private val FRUIT_INNER_COLORS = intArrayOf(
+            0xFFFF1744.toInt(), 0xFFFFF9C4.toInt(), 0xFFFF9800.toInt(), 0xFFFFFDE7.toInt(),
+            0xFFFF1744.toInt(), 0xFFFFEE58.toInt(), 0xFFFFFFFF.toInt(), 0xFF7E57C2.toInt()
+        )
+        private val FRUIT_JUICE_COLORS = intArrayOf(
+            0xFFFF1744.toInt(), 0xFFFFEB3B.toInt(), 0xFFFF9800.toInt(), 0xFFFFFDE7.toInt(),
+            0xFFF48FB1.toInt(), 0xFFFFEB3B.toInt(), 0xFFE0E0E0.toInt(), 0xFFB388FF.toInt()
+        )
+
+        private const val MAX_TRAIL_PARTICLES = 120
+        private const val MAX_SPLATS = 30
+        private const val MAX_SLICED_HALVES = 40
+        private const val MAX_EXPLOSIONS = 10
+    }
+
     override var gameKey: String = "fruit"
     override var onGameOver: ((Int) -> Unit)? = null
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tempPath = Path()
+    private val tempRectF = RectF()
+    private var frameNow = 0L
     private var isInitialized = false
     private var gameOver = false
     private var gamePaused = true
@@ -46,12 +99,19 @@ class FruitView @JvmOverloads constructor(
     // Blade Customization
     // 0: Steel Katana, 1: Flame Blade, 2: Cyber Glow, 3: Shadow Smoke
     private var selectedBlade = 0
-    private val bladeNames get() = arrayOf(
-        context.getString(R.string.fruit_blade_steel),
-        context.getString(R.string.fruit_blade_flame),
-        context.getString(R.string.fruit_blade_cyber),
-        context.getString(R.string.fruit_blade_shadow)
-    )
+    private val bladeNames by lazy {
+        arrayOf(
+            context.getString(R.string.fruit_blade_steel),
+            context.getString(R.string.fruit_blade_flame),
+            context.getString(R.string.fruit_blade_cyber),
+            context.getString(R.string.fruit_blade_shadow)
+        )
+    }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strFinalScore by lazy { context.getString(R.string.final_score_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strGameFruit by lazy { context.getString(R.string.game_fruit) }
+    private val strResumeHint by lazy { context.getString(R.string.resume_hint) }
     private val trailParticles = mutableListOf<TrailParticle>()
     private val explosions = mutableListOf<BombExplosion>()
 
@@ -88,11 +148,11 @@ class FruitView @JvmOverloads constructor(
     private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || gamePaused) {
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                animHandler.postDelayed(this, 33)
             }
-            animHandler.postDelayed(this, 50)
         }
     }
 
@@ -148,27 +208,39 @@ class FruitView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasPaused = gamePaused
             resetGame()
             isInitialized = true
+            if (!wasPaused) {
+                startGame()
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            pressedKeys.clear()
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        pressedKeys.clear()
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun startGame() {
         requestFocus()
         gamePaused = false
         gameStartTime = System.currentTimeMillis()
+        lastSpawnTime = gameStartTime
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
         invalidate()
@@ -182,11 +254,11 @@ class FruitView @JvmOverloads constructor(
     }
 
     override fun resume() {
+        if (gameOver) return
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        invalidate()
     }
 
     override val supportsRevive: Boolean get() = true
@@ -223,12 +295,13 @@ class FruitView @JvmOverloads constructor(
         gameStartTime = System.currentTimeMillis()
         best = ScoreManager.getHighScore(context, gameKey)
         val prefs = context.getSharedPreferences("fruit_settings", Context.MODE_PRIVATE)
-        selectedBlade = prefs.getInt("selected_blade", 0) % 4
+        selectedBlade = prefs.getInt("selected_blade", 0).coerceIn(0, 3)
         gameOver = false
         gamePaused = true
         bombProbability = 0.12f
         lastBombHitTime = 0L
         celebrationManager.clear()
+        animHandler.removeCallbacks(animRunnable)
         invalidate()
     }
 
@@ -278,22 +351,24 @@ class FruitView @JvmOverloads constructor(
 
             // Spawn blade trail particles
             val color = when (selectedBlade) {
-                1 -> Color.parseColor("#FF7043") // Fire Orange
-                2 -> Color.parseColor("#00E5FF") // Cyber Cyan
-                3 -> Color.parseColor("#7E57C2") // Shadow Violet
+                1 -> COLOR_BLADE_FLAME_PARTICLE // Fire Orange
+                2 -> COLOR_BLADE_CYBER // Cyber Cyan
+                3 -> COLOR_BLADE_SHADOW // Shadow Violet
                 else -> Color.WHITE
             }
-            trailParticles.add(
-                TrailParticle(
-                    x = cursorX + Random.nextFloat() * 10f - 5f,
-                    y = cursorY + Random.nextFloat() * 10f - 5f,
-                    vx = -moveDx * 0.15f + (Random.nextFloat() * 4f - 2f),
-                    vy = -moveDy * 0.15f + (Random.nextFloat() * 4f - 2f),
-                    color = color,
-                    size = Random.nextFloat() * 8f + 4f,
-                    alpha = 220
+            if (trailParticles.size < MAX_TRAIL_PARTICLES) {
+                trailParticles.add(
+                    TrailParticle(
+                        x = cursorX + Random.nextFloat() * 10f - 5f,
+                        y = cursorY + Random.nextFloat() * 10f - 5f,
+                        vx = -moveDx * 0.15f + (Random.nextFloat() * 4f - 2f),
+                        vy = -moveDy * 0.15f + (Random.nextFloat() * 4f - 2f),
+                        color = color,
+                        size = Random.nextFloat() * 8f + 4f,
+                        alpha = 220
+                    )
                 )
-            )
+            }
         }
 
         // 1. Spawning items
@@ -346,21 +421,24 @@ class FruitView @JvmOverloads constructor(
                     SoundManager.playExplosion()
 
                     // Spawn visual explosion shockwave ring
-                    explosions.add(BombExplosion(item.x, item.y, 10f, 150f, 255))
+                    if (explosions.size < MAX_EXPLOSIONS) {
+                        explosions.add(BombExplosion(item.x, item.y, 10f, 150f, 255))
+                    }
 
                     // Spawn 40 dense fire and smoke particles flying outward
                     val numParticles = 40
                     val angleStep = (2.0 * Math.PI) / numParticles
                     for (i in 0 until numParticles) {
+                        if (trailParticles.size >= MAX_TRAIL_PARTICLES) break
                         val angle = i * angleStep + Random.nextDouble(-0.1, 0.1)
                         val speed = Random.nextFloat() * 8f + 5f
                         val vx = (Math.cos(angle) * speed).toFloat()
                         val vy = (Math.sin(angle) * speed).toFloat()
                         val color = when (Random.nextInt(4)) {
-                            0 -> Color.parseColor("#FF3D00") // Red-Orange fire
-                            1 -> Color.parseColor("#FF9100") // Orange fire
-                            2 -> Color.parseColor("#FFEA00") // Yellow fire
-                            else -> Color.parseColor("#424242") // Dark Gray Smoke
+                            0 -> COLOR_FIRE_RED // Red-Orange fire
+                            1 -> COLOR_FIRE_ORANGE // Orange fire
+                            2 -> COLOR_FIRE_YELLOW // Yellow fire
+                            else -> COLOR_SMOKE_GRAY // Dark Gray Smoke
                         }
                         val size = Random.nextFloat() * 14f + 8f
                         trailParticles.add(TrailParticle(item.x, item.y, vx, vy, color, size, 255))
@@ -368,12 +446,24 @@ class FruitView @JvmOverloads constructor(
 
                     if (!gameOver && lives <= 0) {
                         gameOver = true
-                        val isNewHigh = score > best
+                        val oldBest = best
+                        val isNewHigh = score > oldBest
                         if (isNewHigh) {
                             ScoreManager.updateHighScore(context, gameKey, score)
                             best = score
                         }
-                        celebrationManager.start(width / 2f, height / 2f)
+                        celebrationManager.startOutcome(
+                            width = width.toFloat(),
+                            height = height.toFloat(),
+                            isWin = false,
+                            isNewHigh = isNewHigh,
+                            score = score,
+                            highScore = oldBest
+                        )
+                        animHandler.removeCallbacks(animRunnable)
+                        if (celebrationManager.isActive()) {
+                            animHandler.post(animRunnable)
+                        }
                         onGameOver?.invoke(score)
                         itemIterator.remove()
                         break
@@ -385,40 +475,45 @@ class FruitView @JvmOverloads constructor(
                     
                     // Add background juice splat
                     val juiceColor = getFruitJuiceColor(item.speciesIndex)
+                    if (splats.size >= MAX_SPLATS) splats.removeAt(0)
                     splats.add(JuiceSplat(item.x, item.y, juiceColor, Random.nextFloat() * 40f + 30f, 220))
 
                     // Spawn flying juice particles
                     repeat(12) {
-                        trailParticles.add(
-                            TrailParticle(
-                                x = item.x,
-                                y = item.y,
-                                vx = Random.nextFloat() * 8f - 4f,
-                                vy = Random.nextFloat() * 8f - 4f,
-                                color = juiceColor,
-                                size = Random.nextFloat() * 6f + 4f,
-                                alpha = 255
+                        if (trailParticles.size < MAX_TRAIL_PARTICLES) {
+                            trailParticles.add(
+                                TrailParticle(
+                                    x = item.x,
+                                    y = item.y,
+                                    vx = Random.nextFloat() * 8f - 4f,
+                                    vy = Random.nextFloat() * 8f - 4f,
+                                    color = juiceColor,
+                                    size = Random.nextFloat() * 6f + 4f,
+                                    alpha = 255
+                                )
                             )
-                        )
+                        }
                     }
 
                     // Create two split halves flying apart
-                    slicedHalves.add(
-                        SlicedHalf(
-                            x = item.x - 10f, y = item.y,
-                            vx = item.vx - 3f - Random.nextFloat() * 3f, vy = item.vy - 2f,
-                            speciesIndex = item.speciesIndex, isLeftHalf = true,
-                            angle = 0f, spinSpeed = -15f, color = juiceColor
+                    if (slicedHalves.size < MAX_SLICED_HALVES) {
+                        slicedHalves.add(
+                            SlicedHalf(
+                                x = item.x - 10f, y = item.y,
+                                vx = item.vx - 3f - Random.nextFloat() * 3f, vy = item.vy - 2f,
+                                speciesIndex = item.speciesIndex, isLeftHalf = true,
+                                angle = 0f, spinSpeed = -15f, color = juiceColor
+                            )
                         )
-                    )
-                    slicedHalves.add(
-                        SlicedHalf(
-                            x = item.x + 10f, y = item.y,
-                            vx = item.vx + 3f + Random.nextFloat() * 3f, vy = item.vy - 2f,
-                            speciesIndex = item.speciesIndex, isLeftHalf = false,
-                            angle = 0f, spinSpeed = 15f, color = juiceColor
+                        slicedHalves.add(
+                            SlicedHalf(
+                                x = item.x + 10f, y = item.y,
+                                vx = item.vx + 3f + Random.nextFloat() * 3f, vy = item.vy - 2f,
+                                speciesIndex = item.speciesIndex, isLeftHalf = false,
+                                angle = 0f, spinSpeed = 15f, color = juiceColor
+                            )
                         )
-                    )
+                    }
                 }
                 itemIterator.remove()
                 continue
@@ -497,10 +592,11 @@ class FruitView @JvmOverloads constructor(
     // --- SPRITE RENDERING METHODS (40+ FRUITS & 3 BOMBS) ---
 
     override fun onDraw(canvas: Canvas) {
-        if (!isInitialized) return
+        if (!isInitialized || width <= 0 || height <= 0) return
 
         // Screen Shake when hitting a bomb
-        val now = System.currentTimeMillis()
+        frameNow = System.currentTimeMillis()
+        val now = frameNow
         val isShaking = now - lastBombHitTime < 500L
         if (isShaking) {
             canvas.save()
@@ -548,13 +644,13 @@ class FruitView @JvmOverloads constructor(
             paint.reset()
             paint.isAntiAlias = true
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#FFD54F") // Yellow flash
+            paint.color = COLOR_FLASH_GOLD // Yellow flash
             paint.alpha = exp.alpha
             canvas.drawCircle(exp.x, exp.y, exp.radius, paint)
 
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 8f
-            paint.color = Color.parseColor("#FF3D00") // Red border
+            paint.color = COLOR_FIRE_RED // Red border
             paint.alpha = exp.alpha
             canvas.drawCircle(exp.x, exp.y, exp.radius, paint)
         }
@@ -575,12 +671,12 @@ class FruitView @JvmOverloads constructor(
         // 8. Overlays
         if (gameOver) {
             celebrationManager.draw(canvas)
-            drawOverlay(canvas, context.getString(R.string.game_over), "${context.getString(R.string.final_score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            drawOverlay(canvas, strGameOver, "$strFinalScore: $score\n$strRestartHint")
         } else if (gamePaused) {
             drawOverlay(
                 canvas,
-                context.getString(R.string.game_fruit),
-                "${context.getString(R.string.fruit_resume_desc, bladeNames[selectedBlade])}\n\n${context.getString(R.string.resume_hint)}"
+                strGameFruit,
+                "${context.getString(R.string.fruit_resume_desc, bladeNames[selectedBlade])}\n\n$strResumeHint"
             )
         }
     }
@@ -588,11 +684,11 @@ class FruitView @JvmOverloads constructor(
     private fun drawWoodenBackground(canvas: Canvas) {
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.parseColor("#4E342E") // Wood brown
+        paint.color = COLOR_WOOD_BG // Wood brown
         canvas.drawColor(paint.color)
 
         // Wooden planks lines
-        paint.color = Color.parseColor("#3E2723")
+        paint.color = COLOR_WOOD_LINE
         paint.strokeWidth = 4f
         val step = height / 6f
         for (i in 1..5) {
@@ -626,28 +722,28 @@ class FruitView @JvmOverloads constructor(
 
         when (type) {
             1 -> { // Cyber Mine (Neon hexagon with flashing red core)
-                paint.color = Color.parseColor("#00E5FF")
-                val path = Path()
+                paint.color = COLOR_BLADE_CYBER
+                tempPath.reset()
                 for (i in 0 until 6) {
                     val angle = Math.toRadians((i * 60).toDouble())
                     val px = (cx + r * Math.cos(angle)).toFloat()
                     val py = (cy + r * Math.sin(angle)).toFloat()
-                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                    if (i == 0) tempPath.moveTo(px, py) else tempPath.lineTo(px, py)
                 }
-                path.close()
-                canvas.drawPath(path, paint)
+                tempPath.close()
+                canvas.drawPath(tempPath, paint)
 
                 // Core
-                paint.color = if ((System.currentTimeMillis() / 200) % 2 == 0L) Color.RED else Color.BLACK
+                paint.color = if ((frameNow / 200) % 2 == 0L) Color.RED else Color.BLACK
                 canvas.drawCircle(cx, cy, r * 0.4f, paint)
             }
             2 -> { // Spike Bomb (Steel sphere with spikes)
-                paint.color = Color.parseColor("#37474F")
+                paint.color = COLOR_SPIKE_BOMB
                 canvas.drawCircle(cx, cy, r, paint)
 
                 // Spikes
                 paint.strokeWidth = 6f
-                paint.color = Color.parseColor("#90A4AE")
+                paint.color = COLOR_SPIKE_TIP
                 paint.style = Paint.Style.STROKE
                 for (i in 0 until 8) {
                     val angle = Math.toRadians((i * 45).toDouble())
@@ -662,23 +758,23 @@ class FruitView @JvmOverloads constructor(
                 canvas.drawCircle(cx, cy, r, paint)
 
                 // Metal cap
-                paint.color = Color.parseColor("#757575")
+                paint.color = COLOR_BOMB_CAP
                 canvas.drawRect(cx - r * 0.25f, cy - r - 3f, cx + r * 0.25f, cy - r + 3f, paint)
 
                 // Fuse line
-                paint.color = Color.parseColor("#D7CCC8")
+                paint.color = COLOR_FUSE
                 paint.strokeWidth = 3f
                 paint.style = Paint.Style.STROKE
-                val fuse = Path()
-                fuse.moveTo(cx, cy - r)
-                fuse.quadTo(cx + r * 0.5f, cy - r - 15f, cx + r * 0.6f, cy - r - 30f)
-                canvas.drawPath(fuse, paint)
+                tempPath.reset()
+                tempPath.moveTo(cx, cy - r)
+                tempPath.quadTo(cx + r * 0.5f, cy - r - 15f, cx + r * 0.6f, cy - r - 30f)
+                canvas.drawPath(tempPath, paint)
 
                 // Spark (Yellow/Orange)
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#FFD54F")
+                paint.color = COLOR_FLASH_GOLD
                 canvas.drawCircle(cx + r * 0.6f, cy - r - 30f, 8f, paint)
-                paint.color = Color.parseColor("#FF9100")
+                paint.color = COLOR_FIRE_ORANGE
                 canvas.drawCircle(cx + r * 0.6f, cy - r - 30f, 4f, paint)
             }
         }
@@ -690,54 +786,57 @@ class FruitView @JvmOverloads constructor(
 
         when (species) {
             0 -> { // Watermelon: green stripe oval
-                canvas.drawOval(RectF(cx - r * 1.2f, cy - r * 0.9f, cx + r * 1.2f, cy + r * 0.9f), paint)
+                tempRectF.set(cx - r * 1.2f, cy - r * 0.9f, cx + r * 1.2f, cy + r * 0.9f)
+                canvas.drawOval(tempRectF, paint)
                 // Dark stripes
-                paint.color = Color.parseColor("#1B5E20")
+                paint.color = COLOR_WM_STRIPE
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 4f
-                canvas.drawArc(RectF(cx - r * 0.8f, cy - r * 0.7f, cx + r * 0.8f, cy + r * 0.7f), 0f, 360f, false, paint)
+                tempRectF.set(cx - r * 0.8f, cy - r * 0.7f, cx + r * 0.8f, cy + r * 0.7f)
+                canvas.drawArc(tempRectF, 0f, 360f, false, paint)
             }
             1 -> { // Apple: Red heart-round with stem
                 canvas.drawCircle(cx, cy, r, paint)
                 // Stem
-                paint.color = Color.parseColor("#5D4037")
+                paint.color = COLOR_STEM
                 paint.strokeWidth = 3.5f
                 paint.style = Paint.Style.STROKE
                 canvas.drawLine(cx, cy - r, cx + 5f, cy - r - 15f, paint)
             }
             2 -> { // Orange: Orange circle with textured circles
                 canvas.drawCircle(cx, cy, r, paint)
-                paint.color = Color.parseColor("#E65100")
+                paint.color = COLOR_ORANGE_INNER
                 canvas.drawCircle(cx, cy, r * 0.8f, paint)
             }
             3 -> { // Banana: Yellow crescent
-                val path = Path()
-                path.moveTo(cx - r * 0.9f, cy)
-                path.quadTo(cx, cy + r * 0.7f, cx + r * 0.9f, cy - r * 0.2f)
-                path.quadTo(cx, cy + r * 0.3f, cx - r * 0.9f, cy)
-                path.close()
-                canvas.drawPath(path, paint)
+                tempPath.reset()
+                tempPath.moveTo(cx - r * 0.9f, cy)
+                tempPath.quadTo(cx, cy + r * 0.7f, cx + r * 0.9f, cy - r * 0.2f)
+                tempPath.quadTo(cx, cy + r * 0.3f, cx - r * 0.9f, cy)
+                tempPath.close()
+                canvas.drawPath(tempPath, paint)
             }
             4 -> { // Strawberry: red heart shape with yellow spots
-                val path = Path()
-                path.moveTo(cx, cy - r)
-                path.quadTo(cx - r * 0.8f, cy - r * 0.5f, cx - r * 0.5f, cy + r * 0.6f)
-                path.lineTo(cx, cy + r)
-                path.lineTo(cx + r * 0.5f, cy + r * 0.6f)
-                path.quadTo(cx + r * 0.8f, cy - r * 0.5f, cx, cy - r)
-                path.close()
-                canvas.drawPath(path, paint)
+                tempPath.reset()
+                tempPath.moveTo(cx, cy - r)
+                tempPath.quadTo(cx - r * 0.8f, cy - r * 0.5f, cx - r * 0.5f, cy + r * 0.6f)
+                tempPath.lineTo(cx, cy + r)
+                tempPath.lineTo(cx + r * 0.5f, cy + r * 0.6f)
+                tempPath.quadTo(cx + r * 0.8f, cy - r * 0.5f, cx, cy - r)
+                tempPath.close()
+                canvas.drawPath(tempPath, paint)
             }
             5 -> { // Pineapple: yellow textured oval + green crown
-                canvas.drawOval(RectF(cx - r * 0.8f, cy - r * 1.1f, cx + r * 0.8f, cy + r * 1.1f), paint)
+                tempRectF.set(cx - r * 0.8f, cy - r * 1.1f, cx + r * 0.8f, cy + r * 1.1f)
+                canvas.drawOval(tempRectF, paint)
                 // Green crown leaves
-                paint.color = Color.parseColor("#2E7D32")
-                val crown = Path()
-                crown.moveTo(cx - r * 0.4f, cy - r * 1.0f)
-                crown.lineTo(cx, cy - r * 1.6f)
-                crown.lineTo(cx + r * 0.4f, cy - r * 1.0f)
-                crown.close()
-                canvas.drawPath(crown, paint)
+                paint.color = COLOR_CROWN
+                tempPath.reset()
+                tempPath.moveTo(cx - r * 0.4f, cy - r * 1.0f)
+                tempPath.lineTo(cx, cy - r * 1.6f)
+                tempPath.lineTo(cx + r * 0.4f, cy - r * 1.0f)
+                tempPath.close()
+                canvas.drawPath(tempPath, paint)
             }
             else -> { // Default round colored fruit
                 canvas.drawCircle(cx, cy, r, paint)
@@ -760,14 +859,14 @@ class FruitView @JvmOverloads constructor(
         
         // Draw Outer shell
         paint.color = getFruitOuterColor(half.speciesIndex)
-        val outer = RectF(-r, -r, r, r)
+        tempRectF.set(-r, -r, r, r)
         val startAngle = if (half.isLeftHalf) 90f else 270f
-        canvas.drawArc(outer, startAngle, 180f, true, paint)
+        canvas.drawArc(tempRectF, startAngle, 180f, true, paint)
 
         // Draw Inner flesh
         paint.color = getFruitInnerColor(half.speciesIndex)
-        val inner = RectF(-r * 0.82f, -r * 0.82f, r * 0.82f, r * 0.82f)
-        canvas.drawArc(inner, startAngle, 180f, true, paint)
+        tempRectF.set(-r * 0.82f, -r * 0.82f, r * 0.82f, r * 0.82f)
+        canvas.drawArc(tempRectF, startAngle, 180f, true, paint)
 
         // Draw Seeds / details for watermelon
         if (half.speciesIndex == 0) { // Watermelon seeds
@@ -780,52 +879,18 @@ class FruitView @JvmOverloads constructor(
         canvas.restore()
     }
 
-    private fun getFruitOuterColor(species: Int): Int {
-        return when (species % 8) {
-            0 -> Color.parseColor("#2E7D32") // Watermelon Green
-            1 -> Color.parseColor("#B71C1C") // Apple Dark Red
-            2 -> Color.parseColor("#FF9800") // Orange
-            3 -> Color.parseColor("#FBC02D") // Banana Yellow
-            4 -> Color.parseColor("#C2185B") // Strawberry Deep Red
-            5 -> Color.parseColor("#F57F17") // Pineapple gold orange
-            6 -> Color.parseColor("#4E342E") // Coconut brown
-            else -> Color.parseColor("#311B92") // Grape Purple
-        }
-    }
+    private fun getFruitOuterColor(species: Int): Int = FRUIT_OUTER_COLORS[(species and 7)]
 
-    private fun getFruitInnerColor(species: Int): Int {
-        return when (species % 8) {
-            0 -> Color.parseColor("#FF1744") // Watermelon red flesh
-            1 -> Color.parseColor("#FFF9C4") // Apple light yellow flesh
-            2 -> Color.parseColor("#FF9800") // Orange
-            3 -> Color.parseColor("#FFFDE7") // Banana white flesh
-            4 -> Color.parseColor("#FF1744") // Strawberry Red
-            5 -> Color.parseColor("#FFEE58") // Pineapple yellow
-            6 -> Color.parseColor("#FFFFFF") // Coconut white inside
-            else -> Color.parseColor("#7E57C2") // Grape light purple
-        }
-    }
+    private fun getFruitInnerColor(species: Int): Int = FRUIT_INNER_COLORS[(species and 7)]
 
-    private fun getFruitJuiceColor(species: Int): Int {
-        return when (species % 8) {
-            0 -> Color.parseColor("#FF1744") // Watermelon Red
-            1 -> Color.parseColor("#FFEB3B") // Apple Yellow-ish
-            2 -> Color.parseColor("#FF9800") // Orange
-            3 -> Color.parseColor("#FFFDE7") // Banana White
-            4 -> Color.parseColor("#F48FB1") // Strawberry pink
-            5 -> Color.parseColor("#FFEB3B") // Pineapple
-            6 -> Color.parseColor("#E0E0E0") // Coconut milky
-            else -> Color.parseColor("#B388FF") // Grape purple
-        }
-    }
+    private fun getFruitJuiceColor(species: Int): Int = FRUIT_JUICE_COLORS[(species and 7)]
 
     // --- SWORD BLADE TRAIL RENDERING ---
 
     private fun drawBladeTrail(canvas: Canvas) {
         if (slashTrail.size < 2) return
 
-        val now = System.currentTimeMillis()
-        val blinkRed = now - lastBombHitTime < 500L
+        val blinkRed = frameNow - lastBombHitTime < 500L
 
         paint.reset()
         paint.isAntiAlias = true
@@ -835,7 +900,7 @@ class FruitView @JvmOverloads constructor(
         // Connect trail points
         for (i in 0 until slashTrail.size - 1) {
             val p1 = slashTrail[i]
-            val p2 = slashTrail[i+1]
+            val p2 = slashTrail[i + 1]
             val ratio = i.toFloat() / slashTrail.size
 
             // Fade opacity and thickness towards the start of the trail
@@ -846,10 +911,10 @@ class FruitView @JvmOverloads constructor(
                 paint.color = Color.RED
             } else {
                 paint.color = when (selectedBlade) {
-                    1 -> Color.parseColor("#FF5722") // Fire Red-Orange
-                    2 -> Color.parseColor("#E040FB") // Neon Pink-Magenta
-                    3 -> Color.parseColor("#311B92") // Shadow Deep Purple
-                    else -> Color.parseColor("#E0F7FA") // Steel white-cyan
+                    1 -> COLOR_BLADE_FLAME // Fire Red-Orange
+                    2 -> COLOR_BLADE_CYBER_TRAIL // Neon Pink-Magenta
+                    3 -> COLOR_BLADE_SHADOW_TRAIL // Shadow Deep Purple
+                    else -> COLOR_BLADE_STEEL_TRAIL // Steel white-cyan
                 }
             }
             paint.alpha = (255 * ratio).toInt().coerceIn(0, 255)
@@ -867,8 +932,7 @@ class FruitView @JvmOverloads constructor(
     private fun drawCursorIndicator(canvas: Canvas) {
         val cx = cursorX
         val cy = cursorY
-        val now = System.currentTimeMillis()
-        val blinkRed = now - lastBombHitTime < 500L
+        val blinkRed = frameNow - lastBombHitTime < 500L
         
         paint.reset()
         paint.isAntiAlias = true
@@ -878,10 +942,10 @@ class FruitView @JvmOverloads constructor(
             Color.RED
         } else {
             when (selectedBlade) {
-                1 -> Color.parseColor("#FF5722") // Flame Orange
-                2 -> Color.parseColor("#00E5FF") // Cyber Cyan
-                3 -> Color.parseColor("#7E57C2") // Shadow Violet
-                else -> Color.parseColor("#FFFFFF") // Steel Katana Silver-White
+                1 -> COLOR_BLADE_FLAME // Flame Orange
+                2 -> COLOR_BLADE_CYBER // Cyber Cyan
+                3 -> COLOR_BLADE_SHADOW // Shadow Violet
+                else -> Color.WHITE // Steel Katana Silver-White
             }
         }
         
@@ -917,7 +981,7 @@ class FruitView @JvmOverloads constructor(
         val rightX = min(width - 45f, width * 0.96f)
         
         // Lives (Hearts)
-        paint.color = Color.parseColor("#E53935")
+        paint.color = COLOR_HEART_RED
         paint.textSize = 34f
         paint.textAlign = Paint.Align.LEFT
         val lifeStr = "♥ ".repeat(lives.coerceAtLeast(0))
@@ -938,7 +1002,7 @@ class FruitView @JvmOverloads constructor(
     private fun drawOverlay(canvas: Canvas, title: String, subtitle: String) {
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.parseColor("#D9000000")
+        paint.color = COLOR_DIM_BG
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
 
         paint.color = Color.WHITE
@@ -974,32 +1038,40 @@ class FruitView @JvmOverloads constructor(
 
         // Spawn burst blade particles
         val color = when (selectedBlade) {
-            1 -> Color.parseColor("#FF5722")
-            2 -> Color.parseColor("#00E5FF")
-            3 -> Color.parseColor("#9C27B0")
+            1 -> COLOR_BLADE_FLAME
+            2 -> COLOR_BLADE_CYBER
+            3 -> COLOR_BLADE_SHADOW_BURST
             else -> Color.WHITE
         }
         repeat(20) {
-            val angle = Random.nextDouble(0.0, Math.PI * 2.0)
-            val speed = Random.nextFloat() * 9f + 4f
-            trailParticles.add(
-                TrailParticle(
-                    x = cursorX,
-                    y = cursorY,
-                    vx = (Math.cos(angle) * speed).toFloat(),
-                    vy = (Math.sin(angle) * speed).toFloat(),
-                    color = color,
-                    size = Random.nextFloat() * 10f + 4f,
-                    alpha = 255
+            if (trailParticles.size < MAX_TRAIL_PARTICLES) {
+                val angle = Random.nextDouble(0.0, Math.PI * 2.0)
+                val speed = Random.nextFloat() * 9f + 4f
+                trailParticles.add(
+                    TrailParticle(
+                        x = cursorX,
+                        y = cursorY,
+                        vx = (Math.cos(angle) * speed).toFloat(),
+                        vy = (Math.sin(angle) * speed).toFloat(),
+                        color = color,
+                        size = Random.nextFloat() * 10f + 4f,
+                        alpha = 255
+                    )
                 )
-            )
+            }
         }
         invalidate()
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (gameOver) {
             if (event.action == MotionEvent.ACTION_DOWN) {
+                performClick()
                 resetGame()
                 startGame()
             }
@@ -1008,6 +1080,7 @@ class FruitView @JvmOverloads constructor(
 
         if (gamePaused) {
             if (event.action == MotionEvent.ACTION_DOWN) {
+                performClick()
                 resume()
             }
             return true
@@ -1018,6 +1091,7 @@ class FruitView @JvmOverloads constructor(
 
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
+                performClick()
                 slashTrail.clear()
                 slashTrail.add(PointF(cursorX, cursorY))
                 SoundManager.playSwoosh()
@@ -1029,22 +1103,24 @@ class FruitView @JvmOverloads constructor(
                 }
                 // Blade particles on swipe
                 val color = when (selectedBlade) {
-                    1 -> Color.parseColor("#FF7043")
-                    2 -> Color.parseColor("#00E5FF")
-                    3 -> Color.parseColor("#7E57C2")
+                    1 -> COLOR_BLADE_FLAME_PARTICLE
+                    2 -> COLOR_BLADE_CYBER
+                    3 -> COLOR_BLADE_SHADOW
                     else -> Color.WHITE
                 }
-                trailParticles.add(
-                    TrailParticle(
-                        x = cursorX,
-                        y = cursorY,
-                        vx = Random.nextFloat() * 4f - 2f,
-                        vy = Random.nextFloat() * 4f - 2f,
-                        color = color,
-                        size = Random.nextFloat() * 8f + 4f,
-                        alpha = 220
+                if (trailParticles.size < MAX_TRAIL_PARTICLES) {
+                    trailParticles.add(
+                        TrailParticle(
+                            x = cursorX,
+                            y = cursorY,
+                            vx = Random.nextFloat() * 4f - 2f,
+                            vy = Random.nextFloat() * 4f - 2f,
+                            color = color,
+                            size = Random.nextFloat() * 8f + 4f,
+                            alpha = 220
+                        )
                     )
-                )
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 // Let trail dissipate naturally
@@ -1056,34 +1132,41 @@ class FruitView @JvmOverloads constructor(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_SPACE) {
+            if (event != null && event.repeatCount > 0) return true
+            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_SPACE) {
                 resetGame()
                 startGame()
                 return true
             }
-            return false
+            return super.onKeyDown(keyCode, event)
         }
 
         if (gamePaused) {
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT -> {
                     selectedBlade = (selectedBlade - 1 + 4) % 4
+                    context.getSharedPreferences("fruit_settings", Context.MODE_PRIVATE)
+                        .edit().putInt("selected_blade", selectedBlade).apply()
                     SoundManager.playClick()
                     invalidate()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     selectedBlade = (selectedBlade + 1) % 4
+                    context.getSharedPreferences("fruit_settings", Context.MODE_PRIVATE)
+                        .edit().putInt("selected_blade", selectedBlade).apply()
                     SoundManager.playClick()
                     invalidate()
                     return true
                 }
-                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE -> {
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE -> {
+                    if (event != null && event.repeatCount > 0) return true
                     resume()
                     return true
                 }
             }
-            return false
+            return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
@@ -1146,7 +1229,7 @@ class FruitView @JvmOverloads constructor(
         pause()
         FruitOptionsDialog.show(context) {
             val prefs = context.getSharedPreferences("fruit_settings", Context.MODE_PRIVATE)
-            selectedBlade = prefs.getInt("selected_blade", 0) % 4
+            selectedBlade = prefs.getInt("selected_blade", 0).coerceIn(0, 3)
             resume()
         }
     }

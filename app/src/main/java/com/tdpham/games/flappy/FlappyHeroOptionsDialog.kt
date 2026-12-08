@@ -40,7 +40,7 @@ object FlappyHeroOptionsDialog {
                     })
                 },
                 onClick = {
-                    val index = prefs.getInt(KEY_DIFFICULTY, 1)
+                    val index = prefs.getInt(KEY_DIFFICULTY, 1).coerceIn(0, 4)
                     val nextIndex = (index + 1) % 5
                     prefs.edit { putInt(KEY_DIFFICULTY, nextIndex) }
                 }
@@ -66,7 +66,7 @@ object FlappyHeroOptionsDialog {
                     })
                 },
                 onClick = {
-                    val index = prefs.getInt(KEY_CHARACTER, 0)
+                    val index = prefs.getInt(KEY_CHARACTER, 0).coerceIn(0, 3)
                     val nextIndex = (index + 1) % 4
                     prefs.edit { putInt(KEY_CHARACTER, nextIndex) }
                 }

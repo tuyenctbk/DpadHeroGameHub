@@ -3,9 +3,11 @@ package com.tdpham.games.hub
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
@@ -75,12 +77,43 @@ import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        private const val COLOR_GOLD: Int = 0xFFFFD700.toInt()
+        private const val COLOR_SKY: Int = 0xFF38BDF8.toInt()
+        private const val LAUNCH_DEBOUNCE_MS = 450L
+
+        private val HERO_AVATARS = intArrayOf(
+            R.drawable.ic_hero_knight, R.drawable.ic_hero_wizard,
+            R.drawable.ic_hero_archer, R.drawable.ic_hero_ninja,
+            R.drawable.ic_hero_viking, R.drawable.ic_hero_dragon,
+            R.drawable.ic_hero_phoenix, R.drawable.ic_hero_shield,
+            R.drawable.ic_hero_sword, R.drawable.ic_hero_crown
+        )
+    }
+
     private lateinit var adOverlayHelper: IdleAdOverlayHelper
     private var firebaseAnalytics: FirebaseAnalytics? = null
     private var currentFocusedButton: View? = null
     private var returnedFromGame = false
+    private var lastGameLaunchMs = 0L
+
+    private var hsvGames: HorizontalScrollView? = null
+    private var spotlightContainer: View? = null
+    private var tvSpotlightGenre: TextView? = null
+    private var tvSpotlightTitle: TextView? = null
+    private var tvSpotlightBest: TextView? = null
+    private var tvSpotlightIndex: TextView? = null
+    private var activeProfileLayout: View? = null
+    private var btnMainLeaderboard: View? = null
+    private var btnSettings: View? = null
+    private var btnMainExit: View? = null
+
+    private var profileMenuDialog: Dialog? = null
+    private var pinDialog: Dialog? = null
+    private var exitDialog: Dialog? = null
 
     private var currentFocusedMeta: GameCardMeta? = null
+    private val scoreFormatter: NumberFormat = NumberFormat.getIntegerInstance(Locale.US)
 
     private data class GameCardMeta(
         val key: String,
@@ -126,11 +159,59 @@ class MainActivity : AppCompatActivity() {
         R.id.btn_trivia to GameCardMeta("trivia", R.string.game_trivia, R.string.genre_brain, 33)
     )
 
+    private val gameIconMap = mapOf(
+        R.id.btn_snake to R.drawable.ic_game_snake,
+        R.id.btn_tetris to R.drawable.ic_game_tetris,
+        R.id.btn_minesweeper to R.drawable.ic_game_minesweeper,
+        R.id.btn_trex to R.drawable.ic_game_trex,
+        R.id.btn_4096 to R.drawable.ic_game_4096,
+        R.id.btn_memory to R.drawable.ic_game_memory,
+        R.id.btn_brick_break to R.drawable.ic_game_brick_break,
+        R.id.btn_syobon to R.drawable.ic_game_syobon,
+        R.id.btn_solitaire to R.drawable.ic_game_solitaire,
+        R.id.btn_lines98 to R.drawable.ic_game_lines98,
+        R.id.btn_mental_math to R.drawable.ic_game_mental_math,
+        R.id.btn_sudoku to R.drawable.ic_game_sudoku,
+        R.id.btn_tictactoe to R.drawable.ic_game_tictactoe,
+        R.id.btn_word_quest to R.drawable.ic_game_word_quest,
+        R.id.btn_sokoban to R.drawable.ic_game_sokoban,
+        R.id.btn_tanks to R.drawable.ic_game_tanks,
+        R.id.btn_starfighter to R.drawable.ic_game_starfighter,
+        R.id.btn_dungeon to R.drawable.ic_game_dungeon,
+        R.id.btn_slide_puzzle to R.drawable.ic_game_slide_puzzle,
+        R.id.btn_hangman to R.drawable.ic_game_hangman,
+        R.id.btn_simon to R.drawable.ic_game_simon,
+        R.id.btn_flappy to R.drawable.ic_game_flappy,
+        R.id.btn_checkers to R.drawable.ic_game_checkers,
+        R.id.btn_spinball to R.drawable.ic_game_spinball,
+        R.id.btn_froggy to R.drawable.ic_game_froggy,
+        R.id.btn_monkey to R.drawable.ic_game_monkey,
+        R.id.btn_retrodriver to R.drawable.ic_game_retrodriver,
+        R.id.btn_frenzy to R.drawable.ic_game_frenzy,
+        R.id.btn_road_racer to R.drawable.ic_game_road_racer,
+        R.id.btn_fruit to R.drawable.ic_game_fruit,
+        R.id.btn_connect_four to R.drawable.ic_game_connect_four,
+        R.id.btn_blackjack to R.drawable.ic_game_blackjack,
+        R.id.btn_trivia to R.drawable.ic_game_trivia
+    )
+
+    private val loadedGameIcons = mutableSetOf<Int>()
     private val spotlightInterpolator = DecelerateInterpolator()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        hsvGames = findViewById(R.id.hsv_games)
+        spotlightContainer = findViewById(R.id.spotlight_container)
+        tvSpotlightGenre = findViewById(R.id.tv_spotlight_genre)
+        tvSpotlightTitle = findViewById(R.id.tv_spotlight_title)
+        tvSpotlightBest = findViewById(R.id.tv_spotlight_best)
+        tvSpotlightIndex = findViewById(R.id.tv_spotlight_index)
+        activeProfileLayout = findViewById(R.id.active_profile_layout)
+        btnMainLeaderboard = findViewById(R.id.btn_main_leaderboard)
+        btnSettings = findViewById(R.id.btn_settings)
+        btnMainExit = findViewById(R.id.btn_main_exit)
 
         adOverlayHelper = IdleAdOverlayHelper(this).apply { init() }
         IdleAdManager.isGameMode = false
@@ -151,8 +232,7 @@ class MainActivity : AppCompatActivity() {
         title.translationY = -40f
         title.animate().alpha(1f).translationY(0f).setDuration(600).setStartDelay(120).setInterpolator(spotlightInterpolator).start()
 
-        val spotlight = findViewById<View>(R.id.spotlight_container)
-        spotlight?.apply {
+        spotlightContainer?.apply {
             alpha = 0f
             translationY = 24f
             animate().alpha(1f).translationY(0f).setDuration(550).setStartDelay(220).setInterpolator(spotlightInterpolator).start()
@@ -160,13 +240,29 @@ class MainActivity : AppCompatActivity() {
 
         val onDownToGameList = View.OnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-                currentFocusedButton?.requestFocus() ?: findViewById<View>(R.id.btn_snake)?.requestFocus()
+                if (currentFocusedButton?.requestFocus() != true) {
+                    findViewById<View>(R.id.btn_snake)?.requestFocus()
+                }
                 true
             } else {
                 false
             }
         }
-        findViewById<View>(R.id.active_profile_layout)?.setOnKeyListener(onDownToGameList)
+
+        activeProfileLayout?.apply {
+            isFocusable = true
+            setOnKeyListener(onDownToGameList)
+            setOnClickListener { showProfileMenu() }
+            setOnFocusChangeListener { view, hasFocus ->
+                if (hasFocus) {
+                    SoundManager.playClick()
+                    HapticManager.vibrateClick(this@MainActivity)
+                    view.animate().scaleX(1.1f).scaleY(1.1f).setDuration(180).start()
+                } else {
+                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+                }
+            }
+        }
 
         // Setup GamePadMonitor Indicator in Header if present in layout
         val layoutControllerId = resources.getIdentifier("layout_controller_indicator", "id", packageName)
@@ -186,58 +282,34 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.btn_main_leaderboard)?.apply {
+        (btnMainLeaderboard as? Button)?.apply {
             setOnClickListener {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this@MainActivity)
                 startActivity(Intent(this@MainActivity, LeaderboardActivity::class.java))
             }
             setOnKeyListener(onDownToGameList)
-            setOnFocusChangeListener { view, hasFocus ->
-                if (hasFocus) {
-                    SoundManager.playClick()
-                    HapticManager.vibrateClick(this@MainActivity)
-                    view.animate().scaleX(1.12f).scaleY(1.12f).setDuration(180).start()
-                } else {
-                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
-                }
-            }
+            setupHeaderButtonFocus(this)
         }
 
-        findViewById<Button>(R.id.btn_settings)?.apply {
+        (btnSettings as? Button)?.apply {
             setOnClickListener {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this@MainActivity)
                 startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
             }
             setOnKeyListener(onDownToGameList)
-            setOnFocusChangeListener { view, hasFocus ->
-                if (hasFocus) {
-                    SoundManager.playClick()
-                    HapticManager.vibrateClick(this@MainActivity)
-                    view.animate().scaleX(1.12f).scaleY(1.12f).setDuration(180).start()
-                } else {
-                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
-                }
-            }
+            setupHeaderButtonFocus(this)
         }
 
-        findViewById<Button>(R.id.btn_main_exit)?.apply {
+        (btnMainExit as? Button)?.apply {
             setOnClickListener {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this@MainActivity)
                 showExitConfirmationDialog()
             }
             setOnKeyListener(onDownToGameList)
-            setOnFocusChangeListener { view, hasFocus ->
-                if (hasFocus) {
-                    SoundManager.playClick()
-                    HapticManager.vibrateClick(this@MainActivity)
-                    view.animate().scaleX(1.12f).scaleY(1.12f).setDuration(180).start()
-                } else {
-                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
-                }
-            }
+            setupHeaderButtonFocus(this)
         }
 
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
@@ -257,27 +329,35 @@ class MainActivity : AppCompatActivity() {
         focusLastPlayed()
     }
 
+    private fun setupHeaderButtonFocus(view: View) {
+        view.setOnFocusChangeListener { v, hasFocus ->
+            if (hasFocus) {
+                SoundManager.playClick()
+                HapticManager.vibrateClick(this@MainActivity)
+                v.animate().scaleX(1.12f).scaleY(1.12f).setDuration(180).start()
+            } else {
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+            }
+        }
+    }
+
     private fun updateSpotlightBar(meta: GameCardMeta, displayTitle: String, animate: Boolean) {
         currentFocusedMeta = meta
-        val container = findViewById<View>(R.id.spotlight_container) ?: return
-        val genreTv = findViewById<TextView>(R.id.tv_spotlight_genre)
-        val titleTv = findViewById<TextView>(R.id.tv_spotlight_title)
-        val bestTv = findViewById<TextView>(R.id.tv_spotlight_best)
-        val indexTv = findViewById<TextView>(R.id.tv_spotlight_index)
+        val container = spotlightContainer ?: return
 
         val bestScore = ScoreManager.getBestScoreAcrossAllLevels(this, meta.key)
         val bestLabel = if (bestScore > 0) {
-            val formatted = NumberFormat.getIntegerInstance(Locale.US).format(bestScore)
+            val formatted = scoreFormatter.format(bestScore)
             "★ ${getString(R.string.best_label)} $formatted"
         } else {
             getString(R.string.spotlight_play_to_set_record)
         }
 
-        genreTv?.text = getString(meta.genreRes)
-        titleTv?.text = displayTitle.ifBlank { getString(meta.defaultTitleRes) }
-        bestTv?.text = bestLabel
-        bestTv?.setTextColor(if (bestScore > 0) Color.parseColor("#FFD700") else Color.parseColor("#38BDF8"))
-        indexTv?.text = String.format(Locale.US, "%02d / %02d", meta.index, gameMetadata.size)
+        tvSpotlightGenre?.text = getString(meta.genreRes)
+        tvSpotlightTitle?.text = displayTitle.ifBlank { getString(meta.defaultTitleRes) }
+        tvSpotlightBest?.text = bestLabel
+        tvSpotlightBest?.setTextColor(if (bestScore > 0) COLOR_GOLD else COLOR_SKY)
+        tvSpotlightIndex?.text = String.format(Locale.US, "%02d / %02d", meta.index, gameMetadata.size)
 
         if (animate) {
             container.animate().cancel()
@@ -293,47 +373,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateProfileDisplay() {
-        val activeProfile = ProfileManager.getActiveProfile(this) ?: return
+        var activeProfile = ProfileManager.getActiveProfile(this)
+        if (activeProfile == null) {
+            ProfileManager.ensureDefaultProfileExists(this)
+            val fallback = ProfileManager.getProfiles(this).firstOrNull() ?: return
+            ProfileManager.setActiveProfileId(this, fallback.id)
+            activeProfile = fallback
+        }
         val nameView = findViewById<TextView>(R.id.active_profile_name)
         val iconView = findViewById<ImageView>(R.id.active_profile_icon)
-        val layout = findViewById<View>(R.id.active_profile_layout)
         val customizationHint = findViewById<TextView>(R.id.hero_customization_hint)
 
         nameView.text = activeProfile.name
         customizationHint.visibility = if (ProfileManager.isDefaultProfile(activeProfile)) View.VISIBLE else View.GONE
-        layout.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
 
-        val avatars = listOf(
-            R.drawable.ic_hero_knight, R.drawable.ic_hero_wizard,
-            R.drawable.ic_hero_archer, R.drawable.ic_hero_ninja,
-            R.drawable.ic_hero_viking, R.drawable.ic_hero_dragon,
-            R.drawable.ic_hero_phoenix, R.drawable.ic_hero_shield,
-            R.drawable.ic_hero_sword, R.drawable.ic_hero_crown
-        )
-
-        if (activeProfile.avatarId in avatars.indices) {
-            iconView.setImageResource(avatars[activeProfile.avatarId])
-            iconView.imageTintList = android.content.res.ColorStateList.valueOf(activeProfile.avatarColor)
-        }
-
-        layout.setOnClickListener {
-            showProfileMenu()
-        }
-        layout.isFocusable = true
-        layout.setOnFocusChangeListener { view, hasFocus ->
-            if (hasFocus) {
-                SoundManager.playClick()
-                view.animate().scaleX(1.1f).scaleY(1.1f).setDuration(180).start()
-                view.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#22FFFFFF"))
-            } else {
-                view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
-                view.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.TRANSPARENT)
-            }
+        if (activeProfile.avatarId in HERO_AVATARS.indices) {
+            iconView.setImageResource(HERO_AVATARS[activeProfile.avatarId])
+            iconView.imageTintList = ColorStateList.valueOf(activeProfile.avatarColor)
         }
     }
 
     private fun animateProfilePulse() {
-        val layout = findViewById<View>(R.id.active_profile_layout)
+        val layout = activeProfileLayout ?: return
         layout.animate()
             .scaleX(1.18f).scaleY(1.18f)
             .setDuration(350)
@@ -343,13 +404,28 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
+    private fun restoreFocusIfNeeded() {
+        if (isFinishing || isDestroyed) return
+        if (currentFocus == null) {
+            if (currentFocusedButton?.requestFocus() != true) {
+                findViewById<View>(R.id.btn_snake)?.requestFocus()
+            }
+        }
+    }
+
     private fun showProfileMenu() {
+        if (isFinishing || isDestroyed) return
+        if (profileMenuDialog?.isShowing == true) return
         val activeProfile = ProfileManager.getActiveProfile(this) ?: return
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_hero_profile_menu)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.68f)
+        }
         dialog.setCancelable(true)
 
         val nameView = dialog.findViewById<TextView>(R.id.tv_hero_menu_name)
@@ -360,20 +436,14 @@ class MainActivity : AppCompatActivity() {
 
         nameView.text = activeProfile.name
 
-        val avatars = listOf(
-            R.drawable.ic_hero_knight, R.drawable.ic_hero_wizard,
-            R.drawable.ic_hero_archer, R.drawable.ic_hero_ninja,
-            R.drawable.ic_hero_viking, R.drawable.ic_hero_dragon,
-            R.drawable.ic_hero_phoenix, R.drawable.ic_hero_shield,
-            R.drawable.ic_hero_sword, R.drawable.ic_hero_crown
-        )
-
-        if (activeProfile.avatarId in avatars.indices) {
-            iconView.setImageResource(avatars[activeProfile.avatarId])
-            iconView.imageTintList = android.content.res.ColorStateList.valueOf(activeProfile.avatarColor)
+        if (activeProfile.avatarId in HERO_AVATARS.indices) {
+            iconView.setImageResource(HERO_AVATARS[activeProfile.avatarId])
+            iconView.imageTintList = ColorStateList.valueOf(activeProfile.avatarColor)
         }
 
         btnEdit.setOnClickListener {
+            SoundManager.playClick()
+            HapticManager.vibrateClick(this)
             dialog.dismiss()
             if (activeProfile.pin != null) {
                 showPinDialog(activeProfile) {
@@ -389,31 +459,55 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnSwitch.setOnClickListener {
+            SoundManager.playClick()
+            HapticManager.vibrateClick(this)
             dialog.dismiss()
             startActivity(Intent(this, ProfileSelectionActivity::class.java))
         }
 
         btnCancel.setOnClickListener {
+            SoundManager.playClick()
+            HapticManager.vibrateClick(this)
             dialog.dismiss()
         }
+
+        setupDialogButtonFocus(btnEdit)
+        setupDialogButtonFocus(btnSwitch)
+        setupDialogButtonFocus(btnCancel)
 
         dialog.setOnKeyListener { _, _, event ->
             com.tdpham.games.common.ControllerNavigationHelper.handleDialogKeyEvent(dialog, event)
         }
+        dialog.setOnDismissListener {
+            profileMenuDialog = null
+            restoreFocusIfNeeded()
+        }
 
+        profileMenuDialog = dialog
         dialog.show()
         btnEdit.requestFocus()
     }
 
     private fun showPinDialog(profile: UserProfile, onSuccess: () -> Unit) {
+        if (isFinishing || isDestroyed) return
+        pinDialog?.dismiss()
+
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_pin_entry)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.68f)
+        }
         dialog.setCancelable(true)
 
         dialog.setOnKeyListener { _, _, event ->
             com.tdpham.games.common.ControllerNavigationHelper.handleDialogKeyEvent(dialog, event)
+        }
+        dialog.setOnDismissListener {
+            pinDialog = null
+            restoreFocusIfNeeded()
         }
 
         val editPin = dialog.findViewById<EditText>(R.id.edit_pin)
@@ -421,29 +515,39 @@ class MainActivity : AppCompatActivity() {
         val titleView = dialog.findViewById<TextView>(R.id.pin_title)
         titleView.text = getString(R.string.edit_profile)
 
+        var isClearingError = false
         editPin.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
+                if (isClearingError) return
                 if (s?.length == 4) {
                     if (s.toString() == profile.pin) {
                         dialog.dismiss()
                         onSuccess()
                     } else {
                         errorView.visibility = View.VISIBLE
+                        isClearingError = true
                         s.clear()
+                        isClearingError = false
                         SoundManager.playError()
                     }
-                } else {
+                } else if (!s.isNullOrEmpty()) {
                     errorView.visibility = View.INVISIBLE
                 }
             }
         })
+        pinDialog = dialog
         dialog.show()
         editPin.requestFocus()
     }
 
-    private val initializedGameButtons = mutableSetOf<Int>()
+    private fun loadCardIconIfNeeded(button: Button) {
+        val id = button.id
+        if (!loadedGameIcons.add(id)) return
+        val iconRes = gameIconMap[id] ?: return
+        com.tdpham.games.common.GlideGameIconLoader.loadButtonTopIcon(this, button, iconRes)
+    }
 
     private fun setupGameButtons() {
         val games = linkedMapOf(
@@ -482,51 +586,14 @@ class MainActivity : AppCompatActivity() {
             R.id.btn_trivia to TriviaActivity::class.java
         )
 
-        val iconMap = mapOf(
-            R.id.btn_snake to R.drawable.ic_game_snake,
-            R.id.btn_tetris to R.drawable.ic_game_tetris,
-            R.id.btn_minesweeper to R.drawable.ic_game_minesweeper,
-            R.id.btn_trex to R.drawable.ic_game_trex,
-            R.id.btn_4096 to R.drawable.ic_game_4096,
-            R.id.btn_memory to R.drawable.ic_game_memory,
-            R.id.btn_brick_break to R.drawable.ic_game_brick_break,
-            R.id.btn_syobon to R.drawable.ic_game_syobon,
-            R.id.btn_solitaire to R.drawable.ic_game_solitaire,
-            R.id.btn_lines98 to R.drawable.ic_game_lines98,
-            R.id.btn_mental_math to R.drawable.ic_game_mental_math,
-            R.id.btn_sudoku to R.drawable.ic_game_sudoku,
-            R.id.btn_tictactoe to R.drawable.ic_game_tictactoe,
-            R.id.btn_word_quest to R.drawable.ic_game_word_quest,
-            R.id.btn_sokoban to R.drawable.ic_game_sokoban,
-            R.id.btn_tanks to R.drawable.ic_game_tanks,
-            R.id.btn_starfighter to R.drawable.ic_game_starfighter,
-            R.id.btn_dungeon to R.drawable.ic_game_dungeon,
-            R.id.btn_slide_puzzle to R.drawable.ic_game_slide_puzzle,
-            R.id.btn_hangman to R.drawable.ic_game_hangman,
-            R.id.btn_simon to R.drawable.ic_game_simon,
-            R.id.btn_flappy to R.drawable.ic_game_flappy,
-            R.id.btn_checkers to R.drawable.ic_game_checkers,
-            R.id.btn_spinball to R.drawable.ic_game_spinball,
-            R.id.btn_froggy to R.drawable.ic_game_froggy,
-            R.id.btn_monkey to R.drawable.ic_game_monkey,
-            R.id.btn_retrodriver to R.drawable.ic_game_retrodriver,
-            R.id.btn_frenzy to R.drawable.ic_game_frenzy,
-            R.id.btn_road_racer to R.drawable.ic_game_road_racer,
-            R.id.btn_fruit to R.drawable.ic_game_fruit,
-            R.id.btn_connect_four to R.drawable.ic_game_connect_four,
-            R.id.btn_blackjack to R.drawable.ic_game_blackjack,
-            R.id.btn_trivia to R.drawable.ic_game_trivia
-        )
+        val orderedIds = games.keys.toList()
+        val buttonMap = HashMap<Int, Button>(orderedIds.size)
 
-        fun bindSingleGameCard(id: Int, activityClass: Class<*>) {
-            if (initializedGameButtons.contains(id)) return
-            val button = findViewById<Button>(id) ?: return
-            initializedGameButtons.add(id)
-
-            val iconRes = iconMap[id]
-            if (iconRes != null) {
-                com.tdpham.games.common.GlideGameIconLoader.loadButtonTopIcon(this, button, iconRes)
-            }
+        // Bind all 33 cards' D-pad focus & click handlers synchronously so fast D-pad
+        // navigation right after launch never lands on an unbound card.
+        for ((id, activityClass) in games) {
+            val button = findViewById<Button>(id) ?: continue
+            buttonMap[id] = button
             setupGameButton(button) {
                 startActivity(Intent(this, activityClass))
                 @Suppress("DEPRECATION")
@@ -537,28 +604,35 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("game_settings", Context.MODE_PRIVATE)
         val lastPlayedKey = prefs.getString("last_played", "snake")
         val lastPlayedId = resolveButtonIdForGameKey(lastPlayedKey)
+        val lastIdx = orderedIds.indexOf(lastPlayedId).coerceAtLeast(0)
 
-        // Immediately bind priority viewport cards (< 200ms initial screen display)
-        val initialIds = listOf(R.id.btn_snake, R.id.btn_tetris, R.id.btn_minesweeper, R.id.btn_monkey, R.id.btn_frenzy, lastPlayedId)
-        for (id in initialIds) {
-            val act = games[id]
-            if (act != null) {
-                bindSingleGameCard(id, act)
+        // Immediately load icons for initial viewport cards plus lastPlayed & its neighbors
+        val priorityIds = linkedSetOf(
+            R.id.btn_snake, R.id.btn_tetris, R.id.btn_minesweeper, R.id.btn_monkey, R.id.btn_frenzy,
+            lastPlayedId
+        )
+        for (offset in -2..2) {
+            val idx = lastIdx + offset
+            if (idx in orderedIds.indices) {
+                priorityIds.add(orderedIds[idx])
             }
+        }
+        for (id in priorityIds) {
+            buttonMap[id]?.let { loadCardIconIfNeeded(it) }
         }
 
         // Preload icons via Glide's async background decoder (initiated on main thread)
         lifecycleScope.launch(Dispatchers.Main) {
-            com.tdpham.games.common.GlideGameIconLoader.preloadIcons(applicationContext, iconMap.values)
+            com.tdpham.games.common.GlideGameIconLoader.preloadIcons(applicationContext, gameIconMap.values)
         }
 
-        // Staggered lazy binding for remaining cards
-        val remainingGames = games.filterKeys { !initializedGameButtons.contains(it) }.toList()
+        // Staggered lazy icon binding for off-screen cards
+        val remainingIds = orderedIds.filter { !loadedGameIcons.contains(it) }
         lifecycleScope.launch(Dispatchers.Main.immediate) {
-            for (chunk in remainingGames.chunked(4)) {
-                kotlinx.coroutines.delay(16)
-                for ((id, act) in chunk) {
-                    bindSingleGameCard(id, act)
+            for (chunk in remainingIds.chunked(4)) {
+                kotlinx.coroutines.delay(16L)
+                for (id in chunk) {
+                    buttonMap[id]?.let { loadCardIconIfNeeded(it) }
                 }
             }
         }
@@ -614,6 +688,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupGameButton(button: Button, action: () -> Unit) {
         button.isFocusableInTouchMode = true
         button.setOnClickListener {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastGameLaunchMs < LAUNCH_DEBOUNCE_MS) return@setOnClickListener
+            lastGameLaunchMs = now
+
             SoundManager.playClick()
             HapticManager.vibrateClick(this)
             returnedFromGame = true
@@ -626,21 +704,20 @@ class MainActivity : AppCompatActivity() {
 
         button.setOnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-                val hsv = findViewById<HorizontalScrollView>(R.id.hsv_games)
-                val leaderboardBtn = findViewById<View>(R.id.btn_main_leaderboard)
-                val settingsBtn = findViewById<View>(R.id.btn_settings)
-                val exitBtn = findViewById<View>(R.id.btn_main_exit)
-                val profileBtn = findViewById<View>(R.id.active_profile_layout)
+                val hsv = hsvGames
                 val relPos = if (hsv != null && hsv.width > 0) {
-                    (button.left + button.width / 2f - hsv.scrollX) / hsv.width.toFloat()
+                    (button.left + hsv.paddingLeft + button.width / 2f - hsv.scrollX) / hsv.width.toFloat()
                 } else {
                     0.5f
                 }
-                when {
-                    relPos < 0.42f -> profileBtn?.requestFocus()
-                    relPos < 0.65f -> leaderboardBtn?.requestFocus() ?: settingsBtn?.requestFocus()
-                    relPos < 0.82f -> settingsBtn?.requestFocus()
-                    else -> exitBtn?.requestFocus() ?: settingsBtn?.requestFocus()
+                val moved = when {
+                    relPos < 0.42f -> activeProfileLayout?.requestFocus() == true
+                    relPos < 0.65f -> btnMainLeaderboard?.requestFocus() == true
+                    relPos < 0.82f -> btnSettings?.requestFocus() == true
+                    else -> btnMainExit?.requestFocus() == true
+                }
+                if (!moved && btnSettings?.requestFocus() != true) {
+                    activeProfileLayout?.requestFocus()
                 }
                 true
             } else {
@@ -648,14 +725,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        FocusHighlightDrawable.attach(button, scaleFactor = 1.18f, elevationZ = 36f) { hasFocus ->
+        FocusHighlightDrawable.attach(button, scaleFactor = 1.12f, elevationZ = 32f) { hasFocus ->
             if (hasFocus) {
                 currentFocusedButton = button
+                loadCardIconIfNeeded(button)
                 gameMetadata[button.id]?.let { meta ->
                     updateSpotlightBar(meta, button.text.toString(), animate = true)
                 }
 
-                val hsv = findViewById<HorizontalScrollView>(R.id.hsv_games)
+                val hsv = hsvGames
                 hsv?.post {
                     val targetScrollX = button.left - (hsv.width - button.width) / 2
                     hsv.smoothScrollTo(targetScrollX.coerceAtLeast(0), 0)
@@ -682,6 +760,8 @@ class MainActivity : AppCompatActivity() {
         val isScanlineOn = SettingsManager.isScanlineEnabled(this)
         findViewById<View>(R.id.main_scanline_overlay)?.visibility = if (isScanlineOn) View.VISIBLE else View.GONE
 
+        restoreFocusIfNeeded()
+
         if (returnedFromGame) {
             returnedFromGame = false
             com.tdpham.games.common.AppEngagementManager.maybeShowRatePrompt(this)
@@ -697,14 +777,15 @@ class MainActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         IdleAdManager.isWaitingMode = !hasFocus
+        if (hasFocus) {
+            restoreFocusIfNeeded()
+        }
     }
 
     override fun onUserInteraction() {
         super.onUserInteraction()
         IdleAdManager.notifyInteraction()
     }
-
-    private var exitDialog: Dialog? = null
 
     fun showExitConfirmationDialog() {
         if (isFinishing || isDestroyed) return
@@ -713,7 +794,11 @@ class MainActivity : AppCompatActivity() {
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_exit_app)
-        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.68f)
+        }
         dialog.setCancelable(true)
 
         val btnExit = dialog.findViewById<Button>(R.id.btn_dialog_exit)
@@ -749,6 +834,7 @@ class MainActivity : AppCompatActivity() {
 
         dialog.setOnDismissListener {
             exitDialog = null
+            restoreFocusIfNeeded()
         }
 
         exitDialog = dialog
@@ -782,6 +868,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        profileMenuDialog?.dismiss()
+        profileMenuDialog = null
+        pinDialog?.dismiss()
+        pinDialog = null
         exitDialog?.dismiss()
         exitDialog = null
         IdleAdManager.unregisterListener(this)

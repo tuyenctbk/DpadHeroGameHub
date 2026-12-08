@@ -31,8 +31,22 @@ object SettingsManager {
         }
     }
 
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
+    @Volatile
+    private var cachedDeadzonePercent: Int = -1
+    @Volatile
+    private var cachedHapticEnabled: Boolean? = null
+    @Volatile
+    private var cachedHapticIntensity: Int = -1
+    private val ZERO_PAIR = Pair(0f, 0f)
+
     private fun getPrefs(context: Context): SharedPreferences {
-        return context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        cachedPrefs?.let { return it }
+        val appContext = context.applicationContext ?: context
+        return appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
+            cachedPrefs = it
+        }
     }
 
     // --- SOUND PROFILES (Arcade, Retro, Modern) ---
@@ -158,7 +172,11 @@ object SettingsManager {
     }
 
     fun getControllerDeadzonePercent(context: Context): Int {
-        return getPrefs(context).getInt(KEY_CONTROLLER_DEADZONE, 25).coerceIn(5, 60)
+        val cached = cachedDeadzonePercent
+        if (cached >= 0) return cached
+        val loaded = getPrefs(context).getInt(KEY_CONTROLLER_DEADZONE, 25).coerceIn(5, 60)
+        cachedDeadzonePercent = loaded
+        return loaded
     }
 
     fun getControllerDeadzone(context: Context): Float {
@@ -167,6 +185,7 @@ object SettingsManager {
 
     fun setControllerDeadzonePercent(context: Context, percent: Int) {
         val safe = percent.coerceIn(5, 60)
+        cachedDeadzonePercent = safe
         getPrefs(context).edit().putInt(KEY_CONTROLLER_DEADZONE, safe).apply()
     }
 
@@ -177,8 +196,8 @@ object SettingsManager {
     fun applyDeadzone(context: Context, x: Float, y: Float): Pair<Float, Float> {
         val deadzone = getControllerDeadzone(context)
         val mag = kotlin.math.sqrt(x * x + y * y)
-        if (mag < deadzone) {
-            return Pair(0f, 0f)
+        if (!mag.isFinite() || mag < deadzone) {
+            return ZERO_PAIR
         }
         // Rescale normalized vector beyond deadzone
         val scale = (mag - deadzone) / (1.0f - deadzone)
@@ -189,19 +208,28 @@ object SettingsManager {
 
     // --- HAPTIC FEEDBACK & VIBRATION INTENSITY ---
     fun isHapticEnabled(context: Context): Boolean {
-        return getPrefs(context).getBoolean(KEY_HAPTIC_ENABLED, true)
+        cachedHapticEnabled?.let { return it }
+        val loaded = getPrefs(context).getBoolean(KEY_HAPTIC_ENABLED, true)
+        cachedHapticEnabled = loaded
+        return loaded
     }
 
     fun setHapticEnabled(context: Context, enabled: Boolean) {
+        cachedHapticEnabled = enabled
         getPrefs(context).edit().putBoolean(KEY_HAPTIC_ENABLED, enabled).apply()
     }
 
     fun getHapticIntensity(context: Context): Int {
-        return getPrefs(context).getInt(KEY_HAPTIC_INTENSITY, 100).coerceIn(0, 100)
+        val cached = cachedHapticIntensity
+        if (cached >= 0) return cached
+        val loaded = getPrefs(context).getInt(KEY_HAPTIC_INTENSITY, 100).coerceIn(0, 100)
+        cachedHapticIntensity = loaded
+        return loaded
     }
 
     fun setHapticIntensity(context: Context, intensity: Int) {
         val safe = intensity.coerceIn(0, 100)
+        cachedHapticIntensity = safe
         getPrefs(context).edit().putInt(KEY_HAPTIC_INTENSITY, safe).apply()
     }
 
@@ -220,5 +248,6 @@ object SettingsManager {
 
     fun setScreenShakeEnabled(context: Context, enabled: Boolean) {
         getPrefs(context).edit().putBoolean(KEY_SCREEN_SHAKE, enabled).apply()
+        ScreenShake.isEnabled = enabled
     }
 }

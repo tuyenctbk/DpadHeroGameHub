@@ -10,26 +10,33 @@ import com.tdpham.games.common.profile.ProfileManager
 object ScoreManager {
     private const val PREFS_NAME = "game_scores"
 
-    private fun getProfileScopedKey(context: Context, gameKey: String, level: Int): String {
-        val activeId = ProfileManager.getActiveProfileId(context) ?: "global"
+    private fun getPrefs(context: Context) =
+        (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun buildProfileKey(activeId: String, gameKey: String, level: Int): String {
         val baseKey = if (level >= 0) "high_score_${gameKey}_l$level" else "high_score_$gameKey"
         return "${activeId}_$baseKey"
     }
 
     fun getHighScore(context: Context, gameKey: String, level: Int = -1): Int {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val key = getProfileScopedKey(context, gameKey, level)
-        return prefs.getInt(key, 0)
+        val prefs = getPrefs(context)
+        val activeId = ProfileManager.getActiveProfileId(context) ?: "global"
+        return prefs.getInt(buildProfileKey(activeId, gameKey, level), 0)
     }
 
     fun getBestScoreAcrossAllLevels(context: Context, gameKey: String): Int {
         val activeId = ProfileManager.getActiveProfileId(context) ?: "global"
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val exactKey = "${activeId}_high_score_$gameKey"
         val levelPrefix = "${activeId}_high_score_${gameKey}_l"
         var best = prefs.getInt(exactKey, 0)
         for ((key, value) in prefs.all) {
-            if (value is Int && key.startsWith(levelPrefix) && value > best) {
+            if (value is Int &&
+                key.startsWith(levelPrefix) &&
+                key.length > levelPrefix.length &&
+                key[levelPrefix.length].isDigit() &&
+                value > best
+            ) {
                 best = value
             }
         }
@@ -37,18 +44,22 @@ object ScoreManager {
     }
 
     fun updateHighScore(context: Context, gameKey: String, newScore: Int, level: Int = -1): Boolean {
-        val currentHigh = getHighScore(context, gameKey, level)
+        val prefs = getPrefs(context)
+        val activeId = ProfileManager.getActiveProfileId(context)
+        val scopedId = activeId ?: "global"
+        val key = buildProfileKey(scopedId, gameKey, level)
+        val currentHigh = prefs.getInt(key, 0)
         if (newScore > currentHigh) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val key = getProfileScopedKey(context, gameKey, level)
-            prefs.edit().putInt(key, newScore).apply()
+            val editor = prefs.edit().putInt(key, newScore)
 
-            // Also update global if active id is not null (for backward compatibility)
-            val activeId = ProfileManager.getActiveProfileId(context)
+            // Also update global if active id is not null and this beats the global best (for backward compatibility)
             if (activeId != null) {
                 val globalKey = if (level >= 0) "high_score_${gameKey}_l$level" else "high_score_$gameKey"
-                prefs.edit().putInt(globalKey, newScore).apply()
+                if (newScore > prefs.getInt(globalKey, 0)) {
+                    editor.putInt(globalKey, newScore)
+                }
             }
+            editor.apply()
 
             // Log high score to Firebase Analytics
             try {
@@ -74,7 +85,7 @@ object ScoreManager {
     }
 
     fun migrateGlobalToProfile(context: Context, profileId: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val allEntries = prefs.all
         val editor = prefs.edit()
         
@@ -91,7 +102,7 @@ object ScoreManager {
 
     fun clearHighScoresForActiveProfile(context: Context) {
         val activeId = ProfileManager.getActiveProfileId(context) ?: "global"
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val allEntries = prefs.all
         val editor = prefs.edit()
 

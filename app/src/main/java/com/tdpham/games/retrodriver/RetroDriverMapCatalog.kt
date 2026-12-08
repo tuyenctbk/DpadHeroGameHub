@@ -318,7 +318,7 @@ object RetroDriverMapCatalog {
                 TrackChunk(25, -15f),
                 TrackChunk(25, 15f),
                 TrackChunk(35, -18f),
-                TrackChunk(65, 0f),
+                TrackChunk(55, 0f),
                 TrackChunk(25, 0f)
             ),
             obstacles = listOf(
@@ -410,7 +410,8 @@ object RetroDriverMapCatalog {
                 TrackChunk(30, -13f),
                 TrackChunk(30, 13f),
                 TrackChunk(45, -15f),
-                TrackChunk(40, 0f)
+                TrackChunk(40, 0f),
+                TrackChunk(20, 0f)
             ),
             obstacles = listOf(
                 ObstacleSpawn(30, 0.0f, 0),
@@ -458,7 +459,7 @@ object RetroDriverMapCatalog {
                 TrackChunk(30, 17f),
                 TrackChunk(30, -17f),
                 TrackChunk(65, 0f),
-                TrackChunk(28, 0f)
+                TrackChunk(35, 0f)
             ),
             obstacles = listOf(
                 ObstacleSpawn(25, 0.0f, 0),
@@ -483,8 +484,8 @@ object RetroDriverMapCatalog {
                 TrackChunk(40, 15f),
                 TrackChunk(30, -18f),
                 TrackChunk(30, 18f),
-                TrackChunk(50, 0f),
-                TrackChunk(25, 0f)
+                TrackChunk(20, 0f),
+                TrackChunk(15, 0f)
             ),
             obstacles = listOf(
                 ObstacleSpawn(30, 0.0f, 0),
@@ -507,6 +508,7 @@ object RetroDriverMapCatalog {
         for (map in maps) {
             if (map.id !in 1..20) return false
             if (map.name.isBlank()) return false
+            if (map.themeIndex !in 0..3) return false
             var totalSegs = 0
             for (chunk in map.chunks) {
                 if (chunk.length <= 0) return false
@@ -514,6 +516,10 @@ object RetroDriverMapCatalog {
                 totalSegs += chunk.length
             }
             if (totalSegs < 240) return false
+            for (obs in map.obstacles) {
+                if (obs.segIndex !in 0 until totalSegs) return false
+                if (obs.type !in 0..2) return false
+            }
         }
         return true
     }

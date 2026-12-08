@@ -48,22 +48,64 @@ class TetrisView @JvmOverloads constructor(
     private val particles = mutableListOf<GameEnvironment.Particle>()
     private val celebrationManager = CelebrationManager()
     private val screenShake = com.tdpham.games.common.ScreenShake()
+    private val boldTypeface: Typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
+    private val strLevel by lazy { context.getString(R.string.level_label) }
+    private val strScore by lazy { context.getString(R.string.score_label) }
+    private val strBest by lazy { context.getString(R.string.best_label) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strNext by lazy { context.getString(R.string.next_label) }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strGameTetris by lazy { context.getString(R.string.game_tetris) }
+    private val strPaused by lazy { context.getString(R.string.paused) }
+    private val strResumeHint by lazy { context.getString(R.string.resume_hint) }
+
     private val handler = Handler(Looper.getMainLooper())
     private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || paused) {
+            var keepRunning = false
+            if (celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
             }
-            if (linesClearing.isNotEmpty()) {
+            if (!paused && !gameOver && hintShowFrames > 0) {
+                hintShowFrames--
+                keepRunning = true
+            }
+            if (particles.isNotEmpty()) {
+                val iterator = particles.iterator()
+                while (iterator.hasNext()) {
+                    val p = iterator.next()
+                    p.y += (p.speed * 0.5f)
+                    p.x += p.vx
+                    p.speed *= 0.92f
+                    if (p.speed < 0.05f) iterator.remove()
+                }
+                if (particles.isNotEmpty()) keepRunning = true
+            }
+            if (!paused && !gameOver && linesClearing.isNotEmpty()) {
                 lineClearAnimationTimer--
                 if (lineClearAnimationTimer <= 0) {
                     finalizeLineClear()
                 }
-                invalidate()
+                if (linesClearing.isNotEmpty() || particles.isNotEmpty() || celebrationManager.isActive()) {
+                    keepRunning = true
+                }
             }
-            animHandler.postDelayed(this, 50)
+            invalidate()
+            if (keepRunning) {
+                animHandler.postDelayed(this, 33)
+            }
+        }
+    }
+
+    private fun ensureAnimRunning() {
+        if (celebrationManager.isActive() || particles.isNotEmpty() ||
+            (!paused && !gameOver && (linesClearing.isNotEmpty() || hintShowFrames > 0))
+        ) {
+            animHandler.removeCallbacks(animRunnable)
+            animHandler.post(animRunnable)
         }
     }
 
@@ -75,12 +117,11 @@ class TetrisView @JvmOverloads constructor(
                 }
                 if (flashFrames > 0) flashFrames--
                 invalidate()
-                val currentLevel = (startLevel + (score / 1000)).coerceAtMost(15)
-                val delay = (450 - (currentLevel - 1) * 30).coerceAtLeast(80).toLong()
-                handler.postDelayed(this, delay)
-            } else if (!paused && !gameOver) {
-                // Keep ticking but skip movement while animating line clear
-                handler.postDelayed(this, 100)
+                if (!paused && !gameOver && linesClearing.isEmpty()) {
+                    val currentLevel = (startLevel + (score / 1000)).coerceAtMost(15)
+                    val delay = (450 - (currentLevel - 1) * 30).coerceAtLeast(80).toLong()
+                    handler.postDelayed(this, delay)
+                }
             }
         }
     }
@@ -92,16 +133,18 @@ class TetrisView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        animHandler.post(animRunnable)
     }
 
     override fun startGame() {
+        if (gameOver) return
         requestFocus()
         paused = false
         handler.removeCallbacks(tick)
-        handler.post(tick)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        if (linesClearing.isEmpty()) {
+            handler.post(tick)
+        }
+        ensureAnimRunning()
+        invalidate()
     }
 
     override fun pause() {
@@ -113,12 +156,17 @@ class TetrisView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
-        if (paused && !gameOver) {
+        if (gameOver) {
+            ensureAnimRunning()
+            return
+        }
+        if (paused) {
             paused = false
             handler.removeCallbacks(tick)
-            handler.post(tick)
+            if (linesClearing.isEmpty()) {
+                handler.post(tick)
+            }
+            ensureAnimRunning()
             invalidate()
         }
     }
@@ -126,6 +174,8 @@ class TetrisView @JvmOverloads constructor(
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
+        handler.removeCallbacks(tick)
+        animHandler.removeCallbacks(animRunnable)
         // Load start level from settings
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         startLevel = prefs.getInt(KEY_START_LEVEL, 1).coerceIn(1, 10)
@@ -134,6 +184,7 @@ class TetrisView @JvmOverloads constructor(
             for (c in 0 until cols) board[r][c] = 0
         }
         score = 0
+        currentVictoryWord = ""
         celebrationManager.clear()
         best = ScoreManager.getHighScore(context, gameKey, startLevel)
         current = spawnPieceData()
@@ -144,18 +195,21 @@ class TetrisView @JvmOverloads constructor(
         linesClearing.clear()
         lineClearAnimationTimer = 0
         particles.clear()
-        handler.removeCallbacks(tick)
         
         hintShowFrames = 100
-        bgType = listOf(GameEnvironment.BackgroundType.GRADIENT, GameEnvironment.BackgroundType.GRID, GameEnvironment.BackgroundType.STRIPES).random()
+        bgType = when (Random.nextInt(3)) {
+            0 -> GameEnvironment.BackgroundType.GRADIENT
+            1 -> GameEnvironment.BackgroundType.GRID
+            else -> GameEnvironment.BackgroundType.STRIPES
+        }
         isNight = Random.nextBoolean()
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(tick)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override val supportsRevive: Boolean get() = true
@@ -164,6 +218,8 @@ class TetrisView @JvmOverloads constructor(
     override fun reviveGame(): Boolean {
         if (!gameOver) return false
         gameOver = false
+        currentVictoryWord = ""
+        flashFrames = 0
         // Clear top 8 rows to give plenty of room to recover
         for (r in 0 until 8) {
             for (c in 0 until cols) {
@@ -175,6 +231,7 @@ class TetrisView @JvmOverloads constructor(
         linesClearing.clear()
         lineClearAnimationTimer = 0
         celebrationManager.clear()
+        animHandler.removeCallbacks(animRunnable)
         paused = false
         handler.removeCallbacks(tick)
         handler.post(tick)
@@ -184,11 +241,13 @@ class TetrisView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
                 startGame()
@@ -197,28 +256,49 @@ class TetrisView @JvmOverloads constructor(
             return super.onKeyDown(keyCode, event)
         }
         if (paused) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 startGame()
                 return true
             }
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O)) {
+                showOptions()
+                return true
+            }
             return super.onKeyDown(keyCode, event)
+        }
+
+        if (linesClearing.isNotEmpty()) {
+            return when (keyCode) {
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
+                    if (isInitialPress) showOptions(); true
+                }
+                KeyEvent.KEYCODE_VOLUME_MUTE -> {
+                    if (isInitialPress) toggleSound(); true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A,
+                KeyEvent.KEYCODE_BUTTON_B -> true
+                else -> super.onKeyDown(keyCode, event)
+            }
         }
 
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_J -> tryMove(current.r, current.c - 1, current.rot, playSound = true)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_L -> tryMove(current.r, current.c + 1, current.rot, playSound = true)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_K -> fastMoveDown()
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_BUTTON_B -> rotate()
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> hardDrop()
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_BUTTON_B -> if (isInitialPress) rotate()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (isInitialPress) hardDrop()
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -245,6 +325,7 @@ class TetrisView @JvmOverloads constructor(
                 startGame()
                 return true
             }
+            if (linesClearing.isNotEmpty()) return true
 
             val x = event.x
             val y = event.y
@@ -319,11 +400,18 @@ class TetrisView @JvmOverloads constructor(
             if (r >= 0) board[r][c] = current.shape + 1
         }
         clearLines()
+        if (linesClearing.isEmpty()) {
+            spawnNextOrGameOver()
+        }
+    }
+
+    private fun spawnNextOrGameOver() {
         current = next
         next = spawnPieceData()
         if (!isValid(current.r, current.c, current.rot)) {
             gameOver = true
             handler.removeCallbacks(tick)
+            val oldBest = best
             val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, startLevel)
             if (isNewHigh) {
                 best = score
@@ -336,8 +424,9 @@ class TetrisView @JvmOverloads constructor(
                 height = height.toFloat(),
                 isNewHigh = isNewHigh,
                 score = score,
-                highScore = best
+                highScore = oldBest
             )
+            ensureAnimRunning()
             SoundManager.playError()
             onGameOver?.invoke(score)
         }
@@ -359,9 +448,11 @@ class TetrisView @JvmOverloads constructor(
         }
 
         if (linesClearing.isNotEmpty()) {
-            lineClearAnimationTimer = 10 // ~500ms at 20fps-ish (animRunnable)
+            handler.removeCallbacks(tick)
+            lineClearAnimationTimer = 10 // ~330ms at 30fps
             screenShake.trigger(10, 8f + linesClearing.size * 4f)
             SoundManager.playScore()
+            ensureAnimRunning()
             invalidate()
         }
     }
@@ -400,7 +491,9 @@ class TetrisView @JvmOverloads constructor(
         // Spawn particles at the end of animation
         for (lineY in linesClearing) {
             for (c in 0 until cols) {
+                if (particles.size >= 80) break
                 repeat(2) {
+                    if (particles.size >= 80) return@repeat
                     val angle = Random.nextDouble() * 2.0 * Math.PI
                     val speed = Random.nextFloat() * 0.4f + 0.1f
                     particles.add(GameEnvironment.Particle(
@@ -416,10 +509,13 @@ class TetrisView @JvmOverloads constructor(
 
         linesClearing.clear()
         lineClearAnimationTimer = 0
+        spawnNextOrGameOver()
         
-        // Resume tick if not paused
-        handler.removeCallbacks(tick)
-        handler.post(tick)
+        // Resume tick if not paused and not game over
+        if (!paused && !gameOver) {
+            handler.removeCallbacks(tick)
+            handler.post(tick)
+        }
         invalidate()
     }
 
@@ -430,46 +526,10 @@ class TetrisView @JvmOverloads constructor(
     }
 
     private fun shapeCells(shape: Int, rot: Int): List<Pair<Int, Int>> {
-        return when (shape) {
-            0 -> // I
-                when (rot % 2) {
-                    0 -> listOf(0 to -1, 0 to 0, 0 to 1, 0 to 2)
-                    else -> listOf(-1 to 0, 0 to 0, 1 to 0, 2 to 0)
-                }
-            1 -> // J
-                when (rot) {
-                    0 -> listOf(0 to -1, 0 to 0, 0 to 1, 1 to 1)
-                    1 -> listOf(-1 to 0, 0 to 0, 1 to 0, 1 to -1)
-                    2 -> listOf(0 to 1, 0 to 0, 0 to -1, -1 to -1)
-                    else -> listOf(1 to 0, 0 to 0, -1 to 0, -1 to 1)
-                }
-            2 -> // L
-                when (rot) {
-                    0 -> listOf(0 to -1, 0 to 0, 0 to 1, 1 to -1)
-                    1 -> listOf(-1 to 0, 0 to 0, 1 to 0, -1 to -1)
-                    2 -> listOf(0 to 1, 0 to 0, 0 to -1, -1 to 1)
-                    else -> listOf(1 to 0, 0 to 0, -1 to 0, 1 to 1)
-                }
-            3 -> listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1) // O
-            4 -> // S
-                when (rot % 2) {
-                    0 -> listOf(0 to 0, 0 to 1, 1 to -1, 1 to 0)
-                    else -> listOf(-1 to 0, 0 to 0, 0 to 1, 1 to 1)
-                }
-            5 -> // Z
-                when (rot % 2) {
-                    0 -> listOf(0 to -1, 0 to 0, 1 to 0, 1 to 1)
-                    else -> listOf(-1 to 1, 0 to 1, 0 to 0, 1 to 0)
-                }
-            6 -> // T
-                when (rot) {
-                    0 -> listOf(0 to -1, 0 to 0, 0 to 1, 1 to 0)
-                    1 -> listOf(-1 to 0, 0 to 0, 1 to 0, 0 to -1)
-                    2 -> listOf(0 to 1, 0 to 0, 0 to -1, -1 to 0)
-                    else -> listOf(1 to 0, 0 to 0, -1 to 0, 0 to 1)
-                }
-            else -> emptyList()
-        }
+        val shapes = SHAPE_TABLES
+        if (shape !in shapes.indices) return emptyList()
+        val rots = shapes[shape]
+        return rots[rot and 3]
     }
 
     private val boardPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -482,11 +542,6 @@ class TetrisView @JvmOverloads constructor(
         val saveCount = canvas.save()
         try {
         val needsInvalidate = screenShake.apply(canvas)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-            invalidate()
-        }
 
         val size = (height / (rows + 2)).coerceAtMost(width / (cols + 8)).toFloat()
         val offsetX = (width - cols * size) / 2f
@@ -498,16 +553,12 @@ class TetrisView @JvmOverloads constructor(
         GameEnvironment.draw(canvas, bgType, isNight = isNight, paint = paint)
 
         // Draw particles
-        val iterator = particles.iterator()
-        while (iterator.hasNext()) {
-            val p = iterator.next()
+        paint.style = Paint.Style.FILL
+        for (i in particles.indices) {
+            val p = particles[i]
             paint.color = p.color
             paint.alpha = (p.speed * 400).toInt().coerceIn(0, 255)
             canvas.drawCircle(offsetX + p.x * size + size / 2, offsetY + p.y * size + size / 2, p.size, paint)
-            p.y += (p.speed * 0.5f) // gravity-like
-            p.x += p.vx
-            p.speed *= 0.92f
-            if (p.speed < 0.05f) iterator.remove()
         }
         paint.alpha = 255
 
@@ -529,13 +580,18 @@ class TetrisView @JvmOverloads constructor(
             boardPaint.alpha = 255
         }
 
-        // Draw ghost piece
-        var ghostR = current.r
-        while (isValid(ghostR + 1, current.c, current.rot)) {
-            ghostR++
-        }
-        for (cell in shapeCells(current.shape, current.rot)) {
-            drawBlock(canvas, offsetX + (current.c + cell.second) * size, offsetY + (ghostR + cell.first) * size, size, colorFor(current.shape + 1), isGhost = true)
+        // Draw ghost piece (only when not clearing lines)
+        if (!paused && !gameOver && linesClearing.isEmpty()) {
+            var ghostR = current.r
+            while (isValid(ghostR + 1, current.c, current.rot)) {
+                ghostR++
+            }
+            for (cell in shapeCells(current.shape, current.rot)) {
+                val drawR = ghostR + cell.first
+                if (drawR >= 0) {
+                    drawBlock(canvas, offsetX + (current.c + cell.second) * size, offsetY + drawR * size, size, colorFor(current.shape + 1), isGhost = true)
+                }
+            }
         }
 
         // Draw settled blocks
@@ -554,60 +610,89 @@ class TetrisView @JvmOverloads constructor(
         }
 
         // Draw current piece
-        if (!paused && !gameOver) {
+        if (!paused && !gameOver && linesClearing.isEmpty()) {
             for (cell in shapeCells(current.shape, current.rot)) {
-                drawBlock(canvas, offsetX + (current.c + cell.second) * size, offsetY + (current.r + cell.first) * size, size, colorFor(current.shape + 1))
+                val drawR = current.r + cell.first
+                if (drawR >= 0) {
+                    drawBlock(canvas, offsetX + (current.c + cell.second) * size, offsetY + drawR * size, size, colorFor(current.shape + 1))
+                }
             }
         }
 
-        // HUD
+        // HUD (kept cleanly inside TV overscan safe area with framed NEXT preview box)
         textPaint.reset()
         textPaint.isAntiAlias = true
-        textPaint.typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD)
+        textPaint.typeface = boldTypeface
         textPaint.color = GamePalette.TEXT_PRIMARY
         textPaint.style = Paint.Style.FILL
-        textPaint.textSize = size * 0.8f
+        textPaint.textSize = size * 0.72f
         textPaint.textAlign = Paint.Align.LEFT
         val hudX = Math.round(offsetX + cols * size + 40).toFloat()
-        val hudY1 = Math.round(offsetY + size).toFloat()
-        val hudY2 = Math.round(offsetY + size * 2.5f).toFloat()
-        val hudY3 = Math.round(offsetY + size * 4.5f).toFloat()
+        val hudY0 = Math.round(offsetY + size * 1.1f).toFloat()
+        val hudY1 = Math.round(offsetY + size * 2.4f).toFloat()
+        val hudY2 = Math.round(offsetY + size * 3.7f).toFloat()
+        val hudY3 = Math.round(offsetY + size * 5.4f).toFloat()
         val currentLevel = (startLevel + (score / 1000)).coerceAtMost(15)
-        canvas.drawText("${context.getString(R.string.level_label)}: $currentLevel", hudX, hudY1 - size * 1.5f, textPaint)
-        canvas.drawText("${context.getString(R.string.score_label)}: $score", hudX, hudY1, textPaint)
+        canvas.drawText("$strLevel: $currentLevel", hudX, hudY0, textPaint)
+        canvas.drawText("$strScore: $score", hudX, hudY1, textPaint)
         textPaint.color = GamePalette.TEXT_SECONDARY
-        canvas.drawText("${context.getString(R.string.best_label)}: $best", hudX, hudY2, textPaint)
-        
+        canvas.drawText("$strBest: $best", hudX, hudY2, textPaint)
+
         // Quick Hint (Top/Left)
         if (hintShowFrames > 0) {
             textPaint.textAlign = Paint.Align.LEFT
             textPaint.textSize = size * 0.5f
             textPaint.color = Color.WHITE
             textPaint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), max(45f, width * 0.04f), max(55f, height * 0.065f), textPaint)
+            canvas.drawText(strMenuOptions, max(45f, width * 0.04f), max(55f, height * 0.065f), textPaint)
             textPaint.alpha = 255
         }
 
-        canvas.drawText("${context.getString(R.string.next_label)}:", hudX, hudY3, textPaint)
+        textPaint.color = GamePalette.TEXT_PRIMARY
+        textPaint.textSize = size * 0.62f
+        canvas.drawText("$strNext:", hudX, hudY3, textPaint)
 
-        // Draw next piece
-        for (cell in shapeCells(next.shape, next.rot)) {
-            drawBlock(canvas, offsetX + (cols + 3 + cell.second) * size, offsetY + (6 + cell.first) * size, size, colorFor(next.shape + 1))
+        // Framed NEXT piece preview panel
+        val nextBoxLeft = hudX
+        val nextBoxTop = hudY3 + size * 0.4f
+        val nextBoxSize = size * 4.4f
+        boardPaint.style = Paint.Style.FILL
+        boardPaint.color = Color.argb(140, 12, 18, 34)
+        canvas.drawRoundRect(nextBoxLeft, nextBoxTop, nextBoxLeft + nextBoxSize, nextBoxTop + nextBoxSize, 14f, 14f, boardPaint)
+        boardPaint.style = Paint.Style.STROKE
+        boardPaint.strokeWidth = 2f
+        boardPaint.color = Color.argb(120, 0, 229, 255)
+        canvas.drawRoundRect(nextBoxLeft, nextBoxTop, nextBoxLeft + nextBoxSize, nextBoxTop + nextBoxSize, 14f, 14f, boardPaint)
+        boardPaint.style = Paint.Style.FILL
+
+        // Center next piece inside preview box
+        val nextCells = shapeCells(next.shape, next.rot)
+        if (nextCells.isNotEmpty()) {
+            var minR = Int.MAX_VALUE; var maxR = Int.MIN_VALUE
+            var minC = Int.MAX_VALUE; var maxC = Int.MIN_VALUE
+            for (cell in nextCells) {
+                if (cell.first < minR) minR = cell.first
+                if (cell.first > maxR) maxR = cell.first
+                if (cell.second < minC) minC = cell.second
+                if (cell.second > maxC) maxC = cell.second
+            }
+            val pieceW = (maxC - minC + 1) * size
+            val pieceH = (maxR - minR + 1) * size
+            val originX = nextBoxLeft + (nextBoxSize - pieceW) / 2f - minC * size
+            val originY = nextBoxTop + (nextBoxSize - pieceH) / 2f - minR * size
+            for (cell in nextCells) {
+                drawBlock(canvas, originX + cell.second * size, originY + cell.first * size, size, colorFor(next.shape + 1))
+            }
         }
 
         if (gameOver) {
             celebrationManager.draw(canvas)
-            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else context.getString(R.string.game_over)
-            drawOverlay(canvas, title, "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else strGameOver
+            drawOverlay(canvas, title, "$strScore: $score\n$strRestartHint")
         }
         else if (paused) {
-            val title = if (score == 0) context.getString(R.string.game_tetris) else context.getString(R.string.paused)
-            drawOverlay(canvas, title, context.getString(R.string.resume_hint))
-        }
-        
-        if (!paused && !gameOver) {
-            celebrationManager.update()
-            invalidate()
+            val title = if (score == 0) strGameTetris else strPaused
+            drawOverlay(canvas, title, strResumeHint)
         }
         } finally {
             canvas.restoreToCount(saveCount)
@@ -657,16 +742,70 @@ class TetrisView @JvmOverloads constructor(
         }
     }
 
-    private fun colorFor(v: Int): Int = when (v) {
-        1 -> Color.parseColor("#00E5FF") // I: Cyan
-        2 -> Color.parseColor("#2979FF") // J: Blue
-        3 -> Color.parseColor("#FF9100") // L: Orange
-        4 -> Color.parseColor("#FFEA00") // O: Yellow
-        5 -> Color.parseColor("#00E676") // S: Green
-        6 -> Color.parseColor("#F44336") // Z: Red
-        7 -> Color.parseColor("#D500F9") // T: Purple
-        else -> Color.GRAY
-    }
+    private fun colorFor(v: Int): Int =
+        if (v in 1..PIECE_COLORS.size) PIECE_COLORS[v - 1] else Color.GRAY
 
     data class Piece(val r: Int, val c: Int, val rot: Int, val shape: Int)
+
+    companion object {
+        private val PIECE_COLORS = intArrayOf(
+            Color.parseColor("#00E5FF"), // I: Cyan
+            Color.parseColor("#2979FF"), // J: Blue
+            Color.parseColor("#FF9100"), // L: Orange
+            Color.parseColor("#FFEA00"), // O: Yellow
+            Color.parseColor("#00E676"), // S: Green
+            Color.parseColor("#F44336"), // Z: Red
+            Color.parseColor("#D500F9")  // T: Purple
+        )
+
+        private val SHAPE_TABLES: Array<Array<List<Pair<Int, Int>>>> = arrayOf(
+            // 0: I
+            arrayOf(
+                listOf(0 to -1, 0 to 0, 0 to 1, 0 to 2),
+                listOf(-1 to 0, 0 to 0, 1 to 0, 2 to 0),
+                listOf(0 to -1, 0 to 0, 0 to 1, 0 to 2),
+                listOf(-1 to 0, 0 to 0, 1 to 0, 2 to 0)
+            ),
+            // 1: J
+            arrayOf(
+                listOf(0 to -1, 0 to 0, 0 to 1, 1 to 1),
+                listOf(-1 to 0, 0 to 0, 1 to 0, 1 to -1),
+                listOf(0 to 1, 0 to 0, 0 to -1, -1 to -1),
+                listOf(1 to 0, 0 to 0, -1 to 0, -1 to 1)
+            ),
+            // 2: L
+            arrayOf(
+                listOf(0 to -1, 0 to 0, 0 to 1, 1 to -1),
+                listOf(-1 to 0, 0 to 0, 1 to 0, -1 to -1),
+                listOf(0 to 1, 0 to 0, 0 to -1, -1 to 1),
+                listOf(1 to 0, 0 to 0, -1 to 0, 1 to 1)
+            ),
+            // 3: O
+            run {
+                val o = listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1)
+                arrayOf(o, o, o, o)
+            },
+            // 4: S
+            arrayOf(
+                listOf(0 to 0, 0 to 1, 1 to -1, 1 to 0),
+                listOf(-1 to 0, 0 to 0, 0 to 1, 1 to 1),
+                listOf(0 to 0, 0 to 1, 1 to -1, 1 to 0),
+                listOf(-1 to 0, 0 to 0, 0 to 1, 1 to 1)
+            ),
+            // 5: Z
+            arrayOf(
+                listOf(0 to -1, 0 to 0, 1 to 0, 1 to 1),
+                listOf(-1 to 1, 0 to 1, 0 to 0, 1 to 0),
+                listOf(0 to -1, 0 to 0, 1 to 0, 1 to 1),
+                listOf(-1 to 1, 0 to 1, 0 to 0, 1 to 0)
+            ),
+            // 6: T
+            arrayOf(
+                listOf(0 to -1, 0 to 0, 0 to 1, 1 to 0),
+                listOf(-1 to 0, 0 to 0, 1 to 0, 0 to -1),
+                listOf(0 to 1, 0 to 0, 0 to -1, -1 to 0),
+                listOf(1 to 0, 0 to 0, -1 to 0, 0 to 1)
+            )
+        )
+    }
 }

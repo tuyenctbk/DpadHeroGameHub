@@ -24,14 +24,14 @@ object FruitOptionsDialog {
             .addOption(
                 label = context.getString(R.string.game_fruit),
                 valueProvider = {
-                    val index = prefs.getInt(KEY_BLADE, 0)
-                    bladeNames[index % bladeNames.size]
+                    val index = prefs.getInt(KEY_BLADE, 0).coerceIn(0, bladeNames.lastIndex)
+                    bladeNames[index]
                 },
                 descProvider = {
                     context.getString(R.string.hero_customization_hint)
                 },
                 onClick = {
-                    val index = prefs.getInt(KEY_BLADE, 0)
+                    val index = prefs.getInt(KEY_BLADE, 0).coerceIn(0, bladeNames.lastIndex)
                     val nextIndex = (index + 1) % bladeNames.size
                     prefs.edit { putInt(KEY_BLADE, nextIndex) }
                 }

@@ -22,6 +22,70 @@ class TRexView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
 
+    companion object {
+        private const val COLOR_METEOR = 0xFFFF5722.toInt()
+        private const val COLOR_THUNDER = 0xFFFFEA00.toInt()
+        private const val COLOR_CRATER = 0xFF0288D1.toInt()
+        private const val COLOR_HIGHSCORE_DAY = 0xFFF57F17.toInt()
+        private const val COLOR_AUTUMN_1 = 0xFFA1887F.toInt()
+        private const val COLOR_AUTUMN_2 = 0xFF795548.toInt()
+        private const val COLOR_PREVIEW_NAME = 0xFFFFEB3B.toInt()
+        private const val COLOR_STRONG = 0xFF81C784.toInt()
+        private const val COLOR_WEAK = 0xFFE57373.toInt()
+        private const val COLOR_GAMEOVER_NIGHT = 0xFFFF5252.toInt()
+
+        private const val COLOR_NIGHT_BG = 0xFF0F0F12.toInt()
+        private const val COLOR_NIGHT_CLOUD_RAIN = 0xFF252528.toInt()
+        private const val COLOR_NIGHT_CLOUD = 0xFF2A2A2E.toInt()
+        private const val COLOR_NIGHT_CAC = 0xFF1B3A1D.toInt()
+        private const val COLOR_NIGHT_TREE = 0xFF122A14.toInt()
+        private const val COLOR_NIGHT_BIRD = 0xFF9C27B0.toInt()
+        private const val COLOR_NIGHT_WINTER_DINO = 0xFF607D8B.toInt()
+        private const val COLOR_NIGHT_WINTER_GROUND = 0xFF0A0E12.toInt()
+        private const val COLOR_NIGHT_WINTER_SEC = 0xFF1A237E.toInt()
+        private const val COLOR_NIGHT_AUTUMN_DINO = 0xFF8D6E63.toInt()
+        private const val COLOR_NIGHT_AUTUMN_GROUND = 0xFF0D0A08.toInt()
+        private const val COLOR_NIGHT_AUTUMN_SEC = 0xFF212121.toInt()
+        private const val COLOR_NIGHT_DEF_DINO = 0xFF66BB6A.toInt()
+        private const val COLOR_NIGHT_DEF_GROUND = 0xFF080D08.toInt()
+        private const val COLOR_NIGHT_DEF_SEC = 0xFF263238.toInt()
+
+        private const val COLOR_DAY_CAC = 0xFF2E7D32.toInt()
+        private const val COLOR_DAY_TREE = 0xFF1B5E20.toInt()
+        private const val COLOR_DAY_SEC = 0xFFCCAB00.toInt()
+        private const val COLOR_SPRING_BG_RAIN = 0xFF607D8B.toInt()
+        private const val COLOR_SPRING_BG = 0xFF6CA4BC.toInt()
+        private const val COLOR_SPRING_CLOUD_RAIN = 0xFF78909C.toInt()
+        private const val COLOR_SPRING_CLOUD = 0xFFBDBDBD.toInt()
+        private const val COLOR_SPRING_GROUND = 0xFF3D8C40.toInt()
+        private const val COLOR_SPRING_BIRD = 0xFFAD1457.toInt()
+        private const val COLOR_SPRING_WEATHER = 0xFF0277BD.toInt()
+        private const val COLOR_SUMMER_BG_RAIN = 0xFF546E7A.toInt()
+        private const val COLOR_SUMMER_BG = 0xFF0099CC.toInt()
+        private const val COLOR_SUMMER_CLOUD = 0xFFCFD8DC.toInt()
+        private const val COLOR_SUMMER_DINO = 0xFFFBC02D.toInt()
+        private const val COLOR_SUMMER_GROUND = 0xFF6F9C3B.toInt()
+        private const val COLOR_SUMMER_BIRD = 0xFFC2185B.toInt()
+        private const val COLOR_AUTUMN_BG_RAIN = 0xFF795548.toInt()
+        private const val COLOR_AUTUMN_BG = 0xFFCCA366.toInt()
+        private const val COLOR_AUTUMN_CLOUD_RAIN = 0xFF5D4037.toInt()
+        private const val COLOR_AUTUMN_CLOUD = 0xFFBCAAA4.toInt()
+        private const val COLOR_AUTUMN_DINO = 0xFFD84315.toInt()
+        private const val COLOR_AUTUMN_GROUND = 0xFF816D65.toInt()
+        private const val COLOR_AUTUMN_BIRD = 0xFFA52714.toInt()
+        private const val COLOR_AUTUMN_WEATHER = 0xFFE65100.toInt()
+        private const val COLOR_WINTER_BG_SNOW = 0xFF455A64.toInt()
+        private const val COLOR_WINTER_BG = 0xFF78909C.toInt()
+        private const val COLOR_WINTER_CLOUD_SNOW = 0xFFECEFF1.toInt()
+        private const val COLOR_WINTER_GROUND = 0xFFBDBFC0.toInt()
+        private const val COLOR_WINTER_BIRD = 0xFF880E4F.toInt()
+
+        private const val MAX_RUN_PARTICLES = 60
+        private const val MAX_EXPLOSIONS = 12
+        private const val MAX_CRATERS = 8
+        private val PTERO_HEIGHTS = floatArrayOf(100f, 150f, 220f, 280f, 350f)
+    }
+
     override var gameKey: String = "trex"
     override var onGameOver: ((Int) -> Unit)? = null
     
@@ -84,6 +148,26 @@ class TRexView @JvmOverloads constructor(
     private var gameRunStartTime = 0L
     
     private var highScoreFlash = 0
+    private var hasPassedHighScore = false
+    private var cachedScoreHud = ""
+    private var cachedHudScore = -1
+    private var cachedHudHigh = -1
+    private val strHighScorePrefix by lazy { context.getString(R.string.high_score_prefix) }
+    private val strPressMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strEarthquake by lazy { context.getString(R.string.trex_earthquake) }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strGameTrex by lazy { context.getString(R.string.game_trex) }
+    private val strSelectChar by lazy { context.getString(R.string.trex_select_character) }
+    private val strStrongPrefix by lazy { context.getString(R.string.trex_strong_prefix) }
+    private val strWeakPrefix by lazy { context.getString(R.string.trex_weak_prefix) }
+    private val strStartGame by lazy { context.getString(R.string.start_game) }
+    private val strScoreLabel by lazy { context.getString(R.string.score_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val monoBoldTypeface: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+    private var cachedPreviewIndex = -1
+    private var cachedPreviewName = ""
+    private var cachedPreviewStrong = ""
+    private var cachedPreviewWeak = ""
     
     // Environment State
     private var isNightMode = Random().nextBoolean()
@@ -134,7 +218,7 @@ class TRexView @JvmOverloads constructor(
 
     private val paint = Paint().apply {
         isAntiAlias = true
-        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        typeface = monoBoldTypeface
     }
 
     enum class Season { SPRING, SUMMER, AUTUMN, WINTER }
@@ -232,48 +316,67 @@ class TRexView @JvmOverloads constructor(
         android.view.Choreographer.getInstance().removeFrameCallback(frameCallback)
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (h > 0) {
+            if (!isJumping) {
+                dinoY = (h * groundY - 23 * dinoScale).coerceAtLeast(0f)
+            }
+            // Re-seed ground decorations once view height is known so grass tufts never float in the sky
+            groundDots.clear()
+            val spanW = w.coerceAtLeast(1000).toFloat()
+            repeat(18) { spawnGroundDot(random.nextFloat() * spanW) }
+        }
+    }
+
+    private fun memberDisplayName(member: DinoMember): String = context.getString(when (member) {
+        DinoMember.DADDY -> R.string.trex_daddy
+        DinoMember.NINJA -> R.string.trex_ninja
+        DinoMember.ASTRONAUT -> R.string.trex_astronaut
+        DinoMember.BABY -> R.string.trex_baby
+        DinoMember.GRANDPA -> R.string.trex_grandpa
+        DinoMember.SCIENTIST -> R.string.trex_scientist
+        DinoMember.PIRATE -> R.string.trex_pirate
+        DinoMember.MUMMY -> R.string.trex_mummy
+        DinoMember.TEENAGER -> R.string.trex_teenager
+        DinoMember.CHEF -> R.string.trex_chef
+        DinoMember.ATHLETE -> R.string.trex_athlete
+        DinoMember.DRAGON -> R.string.trex_dragon
+        DinoMember.ZOMBIE -> R.string.trex_zombie
+        DinoMember.ROBOT -> R.string.trex_robot
+        DinoMember.KING -> R.string.trex_king
+    })
+
     override fun resetGame() {
         score = 0
-        
+        highScoreFlash = 0
+        hasPassedHighScore = false
+        cachedHudScore = -1
+        cachedHudHigh = -1
+
         loadSettings()
         highScore = ScoreManager.getHighScore(context, gameKey, currentMember.ordinal)
         isGameOver = false
         isPaused = true
         causeOfDeath = null
         celebrationManager.clear()
-        
+
         applyMemberProperties()
-        memberName = context.getString(when(currentMember) {
-            DinoMember.DADDY -> R.string.trex_daddy
-            DinoMember.NINJA -> R.string.trex_ninja
-            DinoMember.ASTRONAUT -> R.string.trex_astronaut
-            DinoMember.BABY -> R.string.trex_baby
-            DinoMember.GRANDPA -> R.string.trex_grandpa
-            DinoMember.SCIENTIST -> R.string.trex_scientist
-            DinoMember.PIRATE -> R.string.trex_pirate
-            DinoMember.MUMMY -> R.string.trex_mummy
-            DinoMember.TEENAGER -> R.string.trex_teenager
-            DinoMember.CHEF -> R.string.trex_chef
-            DinoMember.ATHLETE -> R.string.trex_athlete
-            DinoMember.DRAGON -> R.string.trex_dragon
-            DinoMember.ZOMBIE -> R.string.trex_zombie
-            DinoMember.ROBOT -> R.string.trex_robot
-            DinoMember.KING -> R.string.trex_king
-        })
-        nameShowFrames = 120 
+        memberName = memberDisplayName(currentMember)
+        nameShowFrames = 120
         hasDoubleJumped = false
         isNewGame = true
         gameRunStartTime = 0L
 
         earthquakeShake = 0f
         earthquakeTimer = 0
-        
+
         lastEnvironmentChangeTime = System.currentTimeMillis()
         updateEnvironment(force = true)
-        
+
         gameSpeed = 9.6f
         distanceTravelled = 0f
-        dinoY = 0f
+        dinoY = if (height > 0) (height * groundY - 23 * dinoScale).coerceAtLeast(0f) else 0f
         dinoVelocityY = 0f
         isJumping = false
         obstacles.clear()
@@ -304,12 +407,13 @@ class TRexView @JvmOverloads constructor(
         if (!isGameOver) return false
         isGameOver = false
         causeOfDeath = null
-        dinoY = 0f
+        dinoY = if (height > 0) (height * groundY - 23 * dinoScale).coerceAtLeast(0f) else 0f
         dinoVelocityY = 0f
         isJumping = false
         hasDoubleJumped = false
         obstacles.clear()
         pendingObstacles.clear()
+        craters.clear()
         nextObstacleDistance = 650f
         celebrationManager.clear()
         SoundManager.playSuccess()
@@ -320,10 +424,28 @@ class TRexView @JvmOverloads constructor(
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
+    private fun cycleMember(delta: Int) {
+        selectedMemberIndex = (selectedMemberIndex + delta + DinoMember.entries.size) % DinoMember.entries.size
+        currentMember = DinoMember.entries[selectedMemberIndex]
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString("trex_char_mode", "specific").apply()
+        saveSettings()
+        applyMemberProperties()
+        memberName = memberDisplayName(currentMember)
+        highScore = ScoreManager.getHighScore(context, gameKey, currentMember.ordinal)
+        cachedHudHigh = -1
+        if (height > 0) {
+            dinoY = (height * groundY - 23 * dinoScale).coerceAtLeast(0f)
+        }
+        invalidate()
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (isGameOver) {
+            if (event != null && event.repeatCount > 0) return true
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
@@ -343,32 +465,16 @@ class TRexView @JvmOverloads constructor(
                 }
                 true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
                 if (isPaused) resume() else jump()
                 true
             }
             KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (isPaused) {
-                    selectedMemberIndex = (selectedMemberIndex - 1 + DinoMember.entries.size) % DinoMember.entries.size
-                    currentMember = DinoMember.entries[selectedMemberIndex]
-                    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    prefs.edit().putString("trex_char_mode", "specific").apply()
-                    saveSettings()
-                    applyMemberProperties()
-                    invalidate()
-                }
+                if (isPaused) cycleMember(-1)
                 true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (isPaused) {
-                    selectedMemberIndex = (selectedMemberIndex + 1) % DinoMember.entries.size
-                    currentMember = DinoMember.entries[selectedMemberIndex]
-                    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    prefs.edit().putString("trex_char_mode", "specific").apply()
-                    saveSettings()
-                    applyMemberProperties()
-                    invalidate()
-                }
+                if (isPaused) cycleMember(1)
                 true
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_O -> {
@@ -414,7 +520,7 @@ class TRexView @JvmOverloads constructor(
     }
 
     private fun jump() {
-        if (System.currentTimeMillis() - gameRunStartTime < 1000L) {
+        if (System.currentTimeMillis() - gameRunStartTime < 250L) {
             return
         }
         if (!isJumping) {
@@ -438,6 +544,7 @@ class TRexView @JvmOverloads constructor(
         if (isGameOver || isPaused) return
 
         if (nameShowFrames > 0) nameShowFrames--
+        if (highScoreFlash > 0) highScoreFlash--
         animationFrame++
         if (animationFrame % 6 == 0) {
             walkFrame = (walkFrame + 1) % 2
@@ -466,6 +573,11 @@ class TRexView @JvmOverloads constructor(
 
         distanceTravelled += effectiveSpeed * currentMember.scoreMult
         score = (distanceTravelled / 50).toInt()
+        if (!hasPassedHighScore && highScore > 0 && score > highScore) {
+            hasPassedHighScore = true
+            highScoreFlash = 60
+            SoundManager.playScore()
+        }
 
         updateDecorations(effectiveSpeed)
         updateParticles(effectiveSpeed)
@@ -503,7 +615,7 @@ class TRexView @JvmOverloads constructor(
     }
 
     private fun updateParticles(effectiveSpeed: Float) {
-        if (!isJumping && animationFrame % 4 == 0) {
+        if (!isJumping && animationFrame % 4 == 0 && runParticles.size < MAX_RUN_PARTICLES) {
             runParticles.add(RunParticle(120f + random.nextInt(40), height * groundY - 5, random.nextFloat() * 4 + 2, 200, -effectiveSpeed * 0.5f, -random.nextFloat() * 2))
         }
         
@@ -569,10 +681,12 @@ class TRexView @JvmOverloads constructor(
     }
 
     private fun handleObstacleImpact(obs: Obstacle) {
-        val color = if (obs.type == ObstacleType.METEOR) Color.parseColor("#FF5722") else Color.parseColor("#FFEA00")
-        explosions.add(Explosion(obs.x + obs.width / 2, height * groundY, color, 20f, 255))
-        
-        if (obs.type == ObstacleType.METEOR) {
+        val color = if (obs.type == ObstacleType.METEOR) COLOR_METEOR else COLOR_THUNDER
+        if (explosions.size < MAX_EXPLOSIONS) {
+            explosions.add(Explosion(obs.x + obs.width / 2, height * groundY, color, 20f, 255))
+        }
+
+        if (obs.type == ObstacleType.METEOR && craters.size < MAX_CRATERS) {
             craters.add(Crater(obs.x + obs.width / 4, obs.width * 1.8f, 255))
         }
 
@@ -609,10 +723,11 @@ class TRexView @JvmOverloads constructor(
             c.x -= effectiveSpeed
             c.alpha -= 1
             
-            if (!isJumping) {
+            if (!isJumping && !isGameOver) {
                 val dinoCenter = 100f + 12 * dinoScale
                 if (dinoCenter > c.x && dinoCenter < c.x + c.width && c.alpha > 50) {
                     gameOver(ObstacleType.CANYON)
+                    break
                 }
             }
             
@@ -714,7 +829,10 @@ class TRexView @JvmOverloads constructor(
     }
 
     private fun spawnCloud(x: Float) = clouds.add(PointF(x, 80f + random.nextInt(150)))
-    private fun spawnGroundDot(x: Float) = groundDots.add(PointF(x, height * groundY + 5 + random.nextInt(40)))
+    private fun spawnGroundDot(x: Float) {
+        if (height <= 0) return
+        groundDots.add(PointF(x, height * groundY + 12f + random.nextInt(45)))
+    }
 
     private fun spawnObstacle() {
         val baseType = when (random.nextInt(30)) {
@@ -819,8 +937,7 @@ class TRexView @JvmOverloads constructor(
             val y = if (type == ObstacleType.PTEROSAUR) {
                 if (groupBaseY < 0) {
                     // More variety in starting heights
-                    val heights = listOf(100f, 150f, 220f, 280f, 350f)
-                    val h = heights.random()
+                    val h = PTERO_HEIGHTS[random.nextInt(PTERO_HEIGHTS.size)]
                     groupBaseY = (this.height * groundY) - h - random.nextInt(100)
                 }
                 // Keep birds in the same flock at similar heights
@@ -872,6 +989,7 @@ class TRexView @JvmOverloads constructor(
     }
 
     private fun gameOver(type: ObstacleType? = null) {
+        if (isGameOver) return
         causeOfDeath = type
         isGameOver = true
         SoundManager.playError()
@@ -939,10 +1057,11 @@ class TRexView @JvmOverloads constructor(
             paint.color = theme.bgColor
             canvas.drawCircle(width - 125f, 140f, 40f, paint) 
         } else if (currentWeather == Weather.SUNNY) {
+            val sunY = max(195f, height * 0.21f)
             paint.color = Color.argb(40, 255, 235, 59)
-            canvas.drawCircle(width - 150f, 150f, 80f, paint)
+            canvas.drawCircle(width - 150f, sunY, 80f, paint)
             paint.color = theme.secondaryColor
-            canvas.drawCircle(width - 150f, 150f, 55f, paint)
+            canvas.drawCircle(width - 150f, sunY, 55f, paint)
         }
 
         paint.color = theme.cloudColor
@@ -966,7 +1085,7 @@ class TRexView @JvmOverloads constructor(
         for (dot in groundDots) canvas.drawRect(dot.x, dot.y, dot.x + 4, dot.y + 4, paint)
 
         for (c in craters) {
-            paint.color = Color.parseColor("#0288D1")
+            paint.color = COLOR_CRATER
             paint.alpha = (c.alpha * 0.8f).toInt()
             pathBuffer.reset()
             pathBuffer.moveTo(c.x, lineY)
@@ -1011,35 +1130,42 @@ class TRexView @JvmOverloads constructor(
         drawDino(canvas, 100f, dinoY, theme.dinoColor, theme.bgColor)
 
         if (nameShowFrames > 0 && !isPaused) {
-            paint.reset()
-            paint.isAntiAlias = true
+            paint.style = Paint.Style.FILL
+            paint.shader = null
             paint.textAlign = Paint.Align.CENTER
             paint.textSize = 50f
-            paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            paint.typeface = monoBoldTypeface
             paint.color = theme.textColor
             paint.alpha = (nameShowFrames * 4).coerceAtMost(255)
             paint.setShadowLayer(3f, 0f, 0f, if (isNightMode) Color.BLACK else Color.WHITE)
             canvas.drawText(memberName, width / 2f, height * 0.4f, paint)
             paint.clearShadowLayer()
+            paint.alpha = 255
         }
 
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.alpha = 255
+        paint.typeface = monoBoldTypeface
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 45f
-        
+
         if (highScoreFlash > 0 && (highScoreFlash / 5) % 2 == 0) {
-            paint.color = if (isNightMode) Color.YELLOW else Color.parseColor("#F57F17") 
+            paint.color = if (isNightMode) Color.YELLOW else COLOR_HIGHSCORE_DAY
         } else {
             paint.color = theme.textColor
         }
 
         val scoreX = width - max(50f, width * 0.04f)
         val scoreY = max(60f, height * 0.07f)
-        val highScoreStr = String.format(Locale.US, "%05d", highScore)
-        val scoreStr = String.format(Locale.US, "%05d", score)
-        canvas.drawText("${context.getString(R.string.high_score_prefix)} $highScoreStr  $scoreStr", scoreX, scoreY, paint)
+        if (cachedHudScore != score || cachedHudHigh != highScore) {
+            cachedHudScore = score
+            cachedHudHigh = highScore
+            val highScoreStr = String.format(Locale.US, "%05d", highScore)
+            val scoreStr = String.format(Locale.US, "%05d", score)
+            cachedScoreHud = "$strHighScorePrefix $highScoreStr  $scoreStr"
+        }
+        canvas.drawText(cachedScoreHud, scoreX, scoreY, paint)
         paint.clearShadowLayer()
 
         // Quick Hint (Top/Left)
@@ -1048,26 +1174,25 @@ class TRexView @JvmOverloads constructor(
             paint.textSize = 28f
             paint.color = theme.textColor
             paint.alpha = (nameShowFrames * 4).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), max(50f, width * 0.04f), scoreY, paint)
+            canvas.drawText(strPressMenuOptions, max(50f, width * 0.04f), scoreY, paint)
             paint.alpha = 255
         }
 
         if (earthquakeTimer > 150) {
-            paint.reset()
-            paint.isAntiAlias = true
             paint.color = Color.RED
             paint.textSize = 60f
             paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            canvas.drawText(context.getString(R.string.trex_earthquake), width / 2f, height * 0.3f, paint)
+            paint.typeface = monoBoldTypeface
+            canvas.drawText(strEarthquake, width / 2f, height * 0.3f, paint)
         }
 
         if (isGameOver) {
             celebrationManager.draw(canvas)
-            val title = currentVictoryWord.ifEmpty { context.getString(R.string.game_over) }
+            val title = currentVictoryWord.ifEmpty { strGameOver }
             drawOverlay(canvas, title, theme.textColor)
+        } else if (isPaused) {
+            drawOverlay(canvas, strGameTrex, theme.textColor)
         }
-        else if (isPaused) drawOverlay(canvas, context.getString(R.string.game_trex), theme.textColor)
 
         canvas.restore()
     }
@@ -1077,7 +1202,7 @@ class TRexView @JvmOverloads constructor(
     }
 
     private fun drawDino(canvas: Canvas, x: Float, y: Float, color: Int, eyeColor: Int) {
-        TRexDrawer.drawDino(canvas, x, y, color, eyeColor, dinoScale, isGameOver, causeOfDeath, walkFrame, isNightMode, animationFrame, obstacles, paint, pathBuffer, currentMember.name)
+        TRexDrawer.drawDino(canvas, x, y, color, eyeColor, dinoScale, isGameOver, causeOfDeath, walkFrame, isNightMode, animationFrame, obstacles, paint, pathBuffer, currentMember)
     }
 
     private fun drawGroundDecorations(canvas: Canvas, theme: Theme) {
@@ -1095,7 +1220,7 @@ class TRexView @JvmOverloads constructor(
                     canvas.drawRect(dx + 4, dy, dx + 6, dy - 5, paint)
                 }
                 Season.AUTUMN -> {
-                    paint.color = if (random.nextBoolean()) Color.parseColor("#A1887F") else Color.parseColor("#795548")
+                    paint.color = if (((dx.toInt() + dy.toInt()) and 1) == 0) COLOR_AUTUMN_1 else COLOR_AUTUMN_2
                     paint.alpha = if (isNightMode) 80 else 140
                     canvas.drawCircle(dx, dy, 4f, paint)
                 }
@@ -1124,7 +1249,7 @@ class TRexView @JvmOverloads constructor(
             paint.textSize = 80f
             paint.color = textColor
             paint.setShadowLayer(5f, 2f, 2f, if (isNightMode) Color.BLACK else Color.WHITE)
-            canvas.drawText(context.getString(R.string.trex_select_character), width / 2f, height / 2f - 350f, paint)
+            canvas.drawText(strSelectChar, width / 2f, height / 2f - 350f, paint)
             
             val member = DinoMember.entries[selectedMemberIndex]
             val previewScale = 10f 
@@ -1133,43 +1258,32 @@ class TRexView @JvmOverloads constructor(
             
             drawDinoPreview(canvas, previewX, previewY, previewScale, member)
             
+            if (cachedPreviewIndex != selectedMemberIndex) {
+                cachedPreviewIndex = selectedMemberIndex
+                cachedPreviewName = memberDisplayName(member)
+                cachedPreviewStrong = "$strStrongPrefix${context.getString(member.strongPointRes)}"
+                cachedPreviewWeak = "$strWeakPrefix${context.getString(member.weakPointRes)}"
+            }
             paint.textSize = 55f
-            val name = context.getString(when(member) {
-                DinoMember.DADDY -> R.string.trex_daddy
-                DinoMember.NINJA -> R.string.trex_ninja
-                DinoMember.ASTRONAUT -> R.string.trex_astronaut
-                DinoMember.BABY -> R.string.trex_baby
-                DinoMember.GRANDPA -> R.string.trex_grandpa
-                DinoMember.SCIENTIST -> R.string.trex_scientist
-                DinoMember.PIRATE -> R.string.trex_pirate
-                DinoMember.MUMMY -> R.string.trex_mummy
-                DinoMember.TEENAGER -> R.string.trex_teenager
-                DinoMember.CHEF -> R.string.trex_chef
-                DinoMember.ATHLETE -> R.string.trex_athlete
-                DinoMember.DRAGON -> R.string.trex_dragon
-                DinoMember.ZOMBIE -> R.string.trex_zombie
-                DinoMember.ROBOT -> R.string.trex_robot
-                DinoMember.KING -> R.string.trex_king
-            })
-            paint.color = Color.parseColor("#FFEB3B")
+            paint.color = COLOR_PREVIEW_NAME
             paint.setShadowLayer(10f, 0f, 0f, Color.argb(150, 255, 235, 59))
-            canvas.drawText(name, width / 2f, height / 2f + 140f, paint)
+            canvas.drawText(cachedPreviewName, width / 2f, height / 2f + 140f, paint)
             paint.clearShadowLayer()
             
             paint.textSize = 34f
-            paint.color = Color.parseColor("#81C784") 
-            canvas.drawText("${context.getString(R.string.trex_strong_prefix)}${context.getString(member.strongPointRes)}", width / 2f, height / 2f + 195f, paint)
+            paint.color = COLOR_STRONG
+            canvas.drawText(cachedPreviewStrong, width / 2f, height / 2f + 195f, paint)
             
-            paint.color = Color.parseColor("#E57373") 
-            canvas.drawText("${context.getString(R.string.trex_weak_prefix)}${context.getString(member.weakPointRes)}", width / 2f, height / 2f + 245f, paint)
+            paint.color = COLOR_WEAK
+            canvas.drawText(cachedPreviewWeak, width / 2f, height / 2f + 245f, paint)
             
             paint.textSize = 38f
             paint.color = textColor
-            canvas.drawText(context.getString(R.string.start_game), width / 2f, height / 2f + 320f, paint)
+            canvas.drawText(strStartGame, width / 2f, height / 2f + 320f, paint)
         } else {
             paint.textSize = 90f
             paint.color = if (isGameOver) {
-                if (isNightMode) Color.parseColor("#FF5252") else Color.RED
+                if (isNightMode) COLOR_GAMEOVER_NIGHT else Color.RED
             } else textColor
             
             paint.setShadowLayer(5f, 2f, 2f, if (isNightMode) Color.BLACK else Color.WHITE)
@@ -1178,16 +1292,16 @@ class TRexView @JvmOverloads constructor(
             paint.textSize = 35f
             paint.color = textColor
             if (isGameOver) {
-                canvas.drawText("${context.getString(R.string.score_label)}: $score", width / 2f, height / 2f + 50f, paint)
-                canvas.drawText(context.getString(R.string.restart_hint), width / 2f, height / 2f + 100f, paint)
+                canvas.drawText("$strScoreLabel: $score", width / 2f, height / 2f + 50f, paint)
+                canvas.drawText(strRestartHint, width / 2f, height / 2f + 100f, paint)
             }
         }
         paint.clearShadowLayer()
     }
 
     private fun drawDinoPreview(canvas: Canvas, x: Float, y: Float, scale: Float, member: DinoMember) {
-        val theme = getEnvironmentTheme()
-        TRexDrawer.drawDino(canvas, x, y, theme.dinoColor, theme.bgColor, scale, false, null, 0, isNightMode, animationFrame, emptyList(), paint, pathBuffer, member.name)
+        val theme = currentTheme ?: getEnvironmentTheme().also { currentTheme = it }
+        TRexDrawer.drawDino(canvas, x, y, theme.dinoColor, theme.bgColor, scale, false, null, 0, isNightMode, animationFrame, emptyList(), paint, pathBuffer, member)
     }
 
     private fun getEnvironmentTheme(): Theme {
@@ -1195,48 +1309,42 @@ class TRexView @JvmOverloads constructor(
         val isSnowy = currentWeather == Weather.SNOWY
         
         return if (isNightMode) {
-            val bgColor = Color.parseColor("#0F0F12") 
+            val bgColor = COLOR_NIGHT_BG
             val textColor = Color.WHITE
-            val cloudColor = if (isRainy) Color.parseColor("#252528") else Color.parseColor("#2A2A2E")
-            
-            val cac = Color.parseColor("#1B3A1D")
-            val tree = Color.parseColor("#122A14")
+            val cloudColor = if (isRainy) COLOR_NIGHT_CLOUD_RAIN else COLOR_NIGHT_CLOUD
             
             when (currentSeason) {
                 Season.WINTER -> {
-                    Theme(bgColor, textColor, Color.parseColor("#607D8B"), cloudColor, Color.parseColor("#0A0E12"), Color.parseColor("#1A237E"), cac, tree, Color.parseColor("#9C27B0"), Color.WHITE)
+                    Theme(bgColor, textColor, COLOR_NIGHT_WINTER_DINO, cloudColor, COLOR_NIGHT_WINTER_GROUND, COLOR_NIGHT_WINTER_SEC, COLOR_NIGHT_CAC, COLOR_NIGHT_TREE, COLOR_NIGHT_BIRD, Color.WHITE)
                 }
                 Season.AUTUMN -> {
-                    Theme(bgColor, textColor, Color.parseColor("#8D6E63"), cloudColor, Color.parseColor("#0D0A08"), Color.parseColor("#212121"), cac, tree, Color.parseColor("#9C27B0"), Color.WHITE)
+                    Theme(bgColor, textColor, COLOR_NIGHT_AUTUMN_DINO, cloudColor, COLOR_NIGHT_AUTUMN_GROUND, COLOR_NIGHT_AUTUMN_SEC, COLOR_NIGHT_CAC, COLOR_NIGHT_TREE, COLOR_NIGHT_BIRD, Color.WHITE)
                 }
                 else -> {
-                    Theme(bgColor, textColor, Color.parseColor("#66BB6A"), cloudColor, Color.parseColor("#080D08"), Color.parseColor("#263238"), cac, tree, Color.parseColor("#9C27B0"), Color.WHITE)
+                    Theme(bgColor, textColor, COLOR_NIGHT_DEF_DINO, cloudColor, COLOR_NIGHT_DEF_GROUND, COLOR_NIGHT_DEF_SEC, COLOR_NIGHT_CAC, COLOR_NIGHT_TREE, COLOR_NIGHT_BIRD, Color.WHITE)
                 }
             }
         } else {
-            val cac = Color.parseColor("#2E7D32")
-            val tree = Color.parseColor("#1B5E20")
-
             when (currentSeason) {
                 Season.SPRING -> {
-                    val bg = if (isRainy) Color.parseColor("#607D8B") else Color.parseColor("#6CA4BC")
-                    val cloud = if (isRainy) Color.parseColor("#78909C") else Color.parseColor("#BDBDBD")
-                    Theme(bg, Color.BLACK, Color.parseColor("#2E7D32"), cloud, Color.parseColor("#3D8C40"), Color.parseColor("#CCAB00"), cac, tree, Color.parseColor("#AD1457"), Color.parseColor("#0277BD"))
+                    val bg = if (isRainy) COLOR_SPRING_BG_RAIN else COLOR_SPRING_BG
+                    val cloud = if (isRainy) COLOR_SPRING_CLOUD_RAIN else COLOR_SPRING_CLOUD
+                    Theme(bg, Color.BLACK, COLOR_DAY_CAC, cloud, COLOR_SPRING_GROUND, COLOR_DAY_SEC, COLOR_DAY_CAC, COLOR_DAY_TREE, COLOR_SPRING_BIRD, COLOR_SPRING_WEATHER)
                 }
                 Season.SUMMER -> {
-                    val bg = if (isRainy) Color.parseColor("#546E7A") else Color.parseColor("#0099CC")
-                    val cloud = if (isRainy) Color.parseColor("#78909C") else Color.parseColor("#CFD8DC")
-                    Theme(bg, Color.BLACK, Color.parseColor("#FBC02D"), cloud, Color.parseColor("#6F9C3B"), Color.parseColor("#CCAB00"), cac, tree, Color.parseColor("#C2185B"), Color.parseColor("#FBC02D"))
+                    val bg = if (isRainy) COLOR_SUMMER_BG_RAIN else COLOR_SUMMER_BG
+                    val cloud = if (isRainy) COLOR_SPRING_CLOUD_RAIN else COLOR_SUMMER_CLOUD
+                    Theme(bg, Color.BLACK, COLOR_SUMMER_DINO, cloud, COLOR_SUMMER_GROUND, COLOR_DAY_SEC, COLOR_DAY_CAC, COLOR_DAY_TREE, COLOR_SUMMER_BIRD, COLOR_SUMMER_DINO)
                 }
                 Season.AUTUMN -> {
-                    val bg = if (isRainy) Color.parseColor("#795548") else Color.parseColor("#CCA366")
-                    val cloud = if (isRainy) Color.parseColor("#5D4037") else Color.parseColor("#BCAAA4")
-                    Theme(bg, Color.BLACK, Color.parseColor("#D84315"), cloud, Color.parseColor("#816D65"), Color.parseColor("#CCAB00"), cac, tree, Color.parseColor("#A52714"), Color.parseColor("#E65100"))
+                    val bg = if (isRainy) COLOR_AUTUMN_BG_RAIN else COLOR_AUTUMN_BG
+                    val cloud = if (isRainy) COLOR_AUTUMN_CLOUD_RAIN else COLOR_AUTUMN_CLOUD
+                    Theme(bg, Color.BLACK, COLOR_AUTUMN_DINO, cloud, COLOR_AUTUMN_GROUND, COLOR_DAY_SEC, COLOR_DAY_CAC, COLOR_DAY_TREE, COLOR_AUTUMN_BIRD, COLOR_AUTUMN_WEATHER)
                 }
                 Season.WINTER -> {
-                    val bg = if (isSnowy) Color.parseColor("#455A64") else Color.parseColor("#78909C")
-                    val cloud = if (isSnowy) Color.parseColor("#ECEFF1") else Color.parseColor("#CFD8DC")
-                    Theme(bg, Color.BLACK, Color.parseColor("#0277BD"), cloud, Color.parseColor("#BDBFC0"), Color.parseColor("#CCAB00"), cac, tree, Color.parseColor("#880E4F"), Color.WHITE)
+                    val bg = if (isSnowy) COLOR_WINTER_BG_SNOW else COLOR_WINTER_BG
+                    val cloud = if (isSnowy) COLOR_WINTER_CLOUD_SNOW else COLOR_SUMMER_CLOUD
+                    Theme(bg, Color.BLACK, COLOR_SPRING_WEATHER, cloud, COLOR_WINTER_GROUND, COLOR_DAY_SEC, COLOR_DAY_CAC, COLOR_DAY_TREE, COLOR_WINTER_BIRD, Color.WHITE)
                 }
             }
         }

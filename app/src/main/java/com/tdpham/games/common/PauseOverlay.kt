@@ -40,6 +40,7 @@ class PauseOverlay @JvmOverloads constructor(
     var onExitAction: (() -> Unit)? = null
 
     private var isAnimating = false
+    private var isHiding = false
 
     init {
         LayoutInflater.from(context).inflate(R.layout.layout_pause_overlay, this, true)
@@ -82,6 +83,7 @@ class PauseOverlay @JvmOverloads constructor(
         button.isFocusable = true
         button.isFocusableInTouchMode = true
         button.setOnClickListener {
+            if (isHiding) return@setOnClickListener
             SoundManager.playClick()
             HapticManager.vibrateClick(context)
             IdleAdManager.notifyInteraction()
@@ -89,6 +91,7 @@ class PauseOverlay @JvmOverloads constructor(
         }
 
         button.setOnFocusChangeListener { view, hasFocus ->
+            view.animate().cancel()
             if (hasFocus) {
                 SoundManager.playDpadMove()
                 view.animate().scaleX(1.05f).scaleY(1.05f).setDuration(120).start()
@@ -150,9 +153,10 @@ class PauseOverlay @JvmOverloads constructor(
     }
 
     fun show() {
-        animate().cancel()
-        cardContainer.animate().cancel()
-        if (visibility == View.VISIBLE && !isAnimating) return
+        animate().setListener(null).cancel()
+        cardContainer.animate().setListener(null).cancel()
+        if (visibility == View.VISIBLE && !isAnimating && !isHiding) return
+        isHiding = false
         isAnimating = true
         visibility = View.VISIBLE
         alpha = 0f
@@ -162,7 +166,11 @@ class PauseOverlay @JvmOverloads constructor(
         btnResume.isFocusable = true
         btnResume.isFocusableInTouchMode = true
         btnResume.requestFocus()
-        post { btnResume.requestFocus() }
+        post {
+            if (isShowing && !isHiding) {
+                btnResume.requestFocus()
+            }
+        }
 
         animate()
             .alpha(1f)
@@ -175,9 +183,17 @@ class PauseOverlay @JvmOverloads constructor(
             .scaleY(1.0f)
             .setDuration(200)
             .setListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) {
-                    isAnimating = false
-                    btnResume.requestFocus()
+                    if (!cancelled && isShowing && !isHiding) {
+                        isAnimating = false
+                        btnResume.requestFocus()
+                    }
                 }
             })
             .start()
@@ -186,24 +202,52 @@ class PauseOverlay @JvmOverloads constructor(
     }
 
     fun hide(onHidden: (() -> Unit)? = null) {
-        animate().cancel()
-        cardContainer.animate().cancel()
+        // Ignore duplicate hide requests while already fading out (e.g. double-tap button or Back)
+        if (isHiding && onHidden != null) return
+        animate().setListener(null).cancel()
+        cardContainer.animate().setListener(null).cancel()
         if (visibility != View.VISIBLE && !isAnimating) {
+            isHiding = false
             onHidden?.invoke()
             return
         }
+        // Forced teardown (e.g. Activity.onDestroy) hides immediately without running fade animation
+        if (onHidden == null) {
+            visibility = View.GONE
+            alpha = 0f
+            isAnimating = false
+            isHiding = false
+            return
+        }
+        isHiding = true
         isAnimating = true
         animate()
             .alpha(0f)
             .setDuration(150)
             .setListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled) return
                     visibility = View.GONE
                     isAnimating = false
-                    onHidden?.invoke()
+                    isHiding = false
+                    onHidden.invoke()
                 }
             })
             .start()
+    }
+
+    override fun onDetachedFromWindow() {
+        animate().setListener(null).cancel()
+        cardContainer.animate().setListener(null).cancel()
+        isAnimating = false
+        isHiding = false
+        super.onDetachedFromWindow()
     }
 
     val isShowing: Boolean
@@ -217,30 +261,34 @@ class PauseOverlay @JvmOverloads constructor(
             IdleAdManager.notifyInteraction()
             when {
                 ControllerNavigationHelper.isBackKey(keyCode) -> {
-                    hide { onResumeAction?.invoke() }
+                    if (event.repeatCount == 0) hide { onResumeAction?.invoke() }
                     return true
                 }
                 keyCode == KeyEvent.KEYCODE_BUTTON_A -> {
                     val focused = findFocus()
-                    if (focused != null && focused.isClickable) {
-                        focused.performClick()
+                    if (focused != null && focused.isClickable && focused.isEnabled) {
+                        if (event.repeatCount == 0) focused.performClick()
                         return true
                     }
                 }
                 ControllerNavigationHelper.isMenuKey(keyCode) || keyCode == KeyEvent.KEYCODE_M || keyCode == KeyEvent.KEYCODE_O -> {
                     if (btnOptions.visibility == View.VISIBLE) {
-                        hide { onOptionsAction?.invoke() }
+                        if (event.repeatCount == 0) hide { onOptionsAction?.invoke() }
                         return true
                     }
                 }
             }
         } else if (event.action == KeyEvent.ACTION_UP) {
-            if (ControllerNavigationHelper.isBackKey(keyCode)) {
+            if (ControllerNavigationHelper.isBackKey(keyCode) ||
+                ControllerNavigationHelper.isMenuKey(keyCode) ||
+                keyCode == KeyEvent.KEYCODE_M ||
+                keyCode == KeyEvent.KEYCODE_O
+            ) {
                 return true
             }
             if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 val focused = findFocus()
-                if (focused != null && focused.isClickable) {
+                if (focused != null && focused.isClickable && focused.isEnabled) {
                     return true
                 }
             }

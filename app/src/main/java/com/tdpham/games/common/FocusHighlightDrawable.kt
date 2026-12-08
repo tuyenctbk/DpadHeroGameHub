@@ -13,7 +13,7 @@ import android.view.animation.OvershootInterpolator
  * and ambient halo for focused interactive UI elements on Android TV.
  */
 class FocusHighlightDrawable(
-    private var glowColor: Int = Color.parseColor("#00E5FF"),
+    private var glowColor: Int = DEFAULT_GLOW_COLOR,
     private var cornerRadius: Float = 24f,
     private var strokeWidth: Float = 6f
 ) : Drawable() {
@@ -86,6 +86,8 @@ class FocusHighlightDrawable(
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 
     companion object {
+        private const val DEFAULT_GLOW_COLOR = 0xFF00E5FF.toInt()
+
         /**
          * Attaches high-polish TV D-pad focus scaling, glowing elevation, and responsive bounce
          * using ViewPropertyAnimator to any interactive View.
@@ -115,7 +117,7 @@ class FocusHighlightDrawable(
                         .setInterpolator(OvershootInterpolator(3.0f))
                         .setDuration(180)
                         .withEndAction {
-                            if (v.hasFocus()) {
+                            if (v.hasFocus() && v.isAttachedToWindow) {
                                 // Stage 2: Smooth settling bounce back to steady focused size
                                 v.animate()
                                     .scaleX(scaleFactor)
@@ -124,12 +126,16 @@ class FocusHighlightDrawable(
                                     .setInterpolator(DecelerateInterpolator(1.8f))
                                     .setDuration(120)
                                     .withEndAction {
-                                        if (v.hasFocus()) {
+                                        if (v.hasFocus() && v.isAttachedToWindow) {
                                             val pulseAnim = ValueAnimator.ofFloat(scaleFactor, scaleFactor + 0.04f, scaleFactor).apply {
                                                 duration = 1600
                                                 repeatCount = ValueAnimator.INFINITE
                                                 repeatMode = ValueAnimator.RESTART
                                                 addUpdateListener { animator ->
+                                                    if (!v.isAttachedToWindow || !v.hasFocus()) {
+                                                        animator.cancel()
+                                                        return@addUpdateListener
+                                                    }
                                                     val s = animator.animatedValue as Float
                                                     v.scaleX = s
                                                     v.scaleY = s

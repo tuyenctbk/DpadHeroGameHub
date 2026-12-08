@@ -20,11 +20,11 @@ import com.google.android.gms.ads.nativead.NativeAdView
 
 class IdleAdOverlayHelper(private val activity: Activity) {
 
-    private var rootContainer: FrameLayout? = null
     private var adOverlay: View? = null
     private var fullScreenAdDialog: Dialog? = null
     private var cornerAdDialog: Dialog? = null
     private var isAdShowing = false
+    private var isWarningShowing = false
     private var currentAdState: IdleAdManager.IdleState = IdleAdManager.IdleState.ACTIVE
     private val mainHandler = Handler(Looper.getMainLooper())
     private var adLoadTimeoutRunnable: Runnable? = null
@@ -33,9 +33,17 @@ class IdleAdOverlayHelper(private val activity: Activity) {
         // Dialog-based overlays are created lazily when idle states trigger.
     }
 
+    private fun getInflationParent(): ViewGroup {
+        return activity.findViewById<ViewGroup>(android.R.id.content) ?: FrameLayout(activity)
+    }
+
     fun showState(state: IdleAdManager.IdleState, remainingToFull: Int) {
         currentAdState = state
         if (activity.isFinishing || activity.isDestroyed) {
+            hideAd()
+            return
+        }
+        if (state == IdleAdManager.IdleState.ACTIVE || state == IdleAdManager.IdleState.IDLE_YIELD) {
             hideAd()
             return
         }
@@ -54,15 +62,19 @@ class IdleAdOverlayHelper(private val activity: Activity) {
 
     private fun showCornerAd() {
         if (fullScreenAdDialog?.isShowing == true) {
-            fullScreenAdDialog?.dismiss()
+            try {
+                fullScreenAdDialog?.dismiss()
+            } catch (_: Throwable) {}
             fullScreenAdDialog = null
         }
+        isWarningShowing = false
         if (isAdShowing && cornerAdDialog?.isShowing == true) return
         
         val inflater = LayoutInflater.from(activity)
-        adOverlay = inflater.inflate(R.layout.layout_native_ad_corner, null, false)
+        val inflated = inflater.inflate(R.layout.layout_native_ad_corner, getInflationParent(), false)
+        val adView = inflated as? NativeAdView ?: return
+        adOverlay = inflated
         
-        val adView = adOverlay as NativeAdView
         val nativeAd = AdManager.getNextNativeAd(activity)
         if (nativeAd != null) {
             AdManager.populateNativeAdView(nativeAd, adView)
@@ -71,11 +83,11 @@ class IdleAdOverlayHelper(private val activity: Activity) {
         }
         isAdShowing = true
         
-        adOverlay?.let { ensureCornerDialog(it) }
+        ensureCornerDialog(inflated)
         
         // Soft slide-in animation
-        adOverlay?.translationX = 400f
-        adOverlay?.animate()?.translationX(0f)?.setDuration(500)?.start()
+        inflated.translationX = 400f
+        inflated.animate().translationX(0f).setDuration(500).start()
     }
 
     private fun ensureCornerDialog(view: View) {
@@ -108,55 +120,85 @@ class IdleAdOverlayHelper(private val activity: Activity) {
 
     private fun showWarning(seconds: Int) {
         if (cornerAdDialog?.isShowing == true) {
-            cornerAdDialog?.dismiss()
+            try {
+                cornerAdDialog?.dismiss()
+            } catch (_: Throwable) {}
             cornerAdDialog = null
         }
 
+        // Reuse existing warning layout across the 3-second countdown instead of re-inflating every second
+        if (isWarningShowing && fullScreenAdDialog?.isShowing == true) {
+            val existingWarningText = adOverlay?.findViewById<TextView>(R.id.warning_text)
+            if (existingWarningText != null) {
+                existingWarningText.text = activity.getString(R.string.ad_warning_prefix, seconds)
+                return
+            }
+        }
+
         val inflater = LayoutInflater.from(activity)
-        adOverlay = inflater.inflate(R.layout.layout_native_ad_screensaver, null, false)
+        val inflated = inflater.inflate(R.layout.layout_native_ad_screensaver, getInflationParent(), false)
+        adOverlay = inflated
         
-        val warningContainer = adOverlay?.findViewById<View>(R.id.warning_container)
-        val warningText = adOverlay?.findViewById<TextView>(R.id.warning_text)
+        val warningContainer = inflated.findViewById<View>(R.id.warning_container)
+        val warningText = inflated.findViewById<TextView>(R.id.warning_text)
         warningContainer?.visibility = View.VISIBLE
         warningText?.text = activity.getString(R.string.ad_warning_prefix, seconds)
         
         // Hide the ad parts during warning
-        adOverlay?.findViewById<View>(R.id.native_ad_view)?.visibility = View.GONE
+        inflated.findViewById<View>(R.id.native_ad_view)?.visibility = View.GONE
         isAdShowing = true
+        isWarningShowing = true
 
-        adOverlay?.let { ensureFullScreenDialog(it) }
+        ensureFullScreenDialog(inflated)
 
         // Proactively request native ad if not already cached/loading
         AdManager.loadNativeAd(activity)
     }
 
+    private fun clearNativeAdListeners() {
+        AdManager.setOnNativeAdLoadedListener(null)
+        AdManager.setOnNativeAdFailedListener(null)
+    }
+
     private fun showFullScreenAd() {
         if (cornerAdDialog?.isShowing == true) {
-            cornerAdDialog?.dismiss()
+            try {
+                cornerAdDialog?.dismiss()
+            } catch (_: Throwable) {}
             cornerAdDialog = null
         }
+        isWarningShowing = false
 
         val nativeAd = AdManager.getNextNativeAd(activity)
         if (nativeAd == null) {
             cancelAdTimeout()
             val runnable = Runnable {
-                Log.w("IdleAdOverlayHelper", "Ad load timed out at countdown end - displaying fallback test ad")
-                displayFullScreenAdView(null)
+                adLoadTimeoutRunnable = null
+                clearNativeAdListeners()
+                if (currentAdState == IdleAdManager.IdleState.IDLE_FULL || currentAdState == IdleAdManager.IdleState.IDLE_LOOP) {
+                    Log.w("IdleAdOverlayHelper", "Ad load timed out at countdown end - displaying fallback test ad")
+                    displayFullScreenAdView(null)
+                }
             }
             adLoadTimeoutRunnable = runnable
             mainHandler.postDelayed(runnable, 1500)
 
-            AdManager.loadNativeAd(activity)
             AdManager.setOnNativeAdLoadedListener { loadedAd ->
                 cancelAdTimeout()
+                clearNativeAdListeners()
                 if (currentAdState == IdleAdManager.IdleState.IDLE_FULL || currentAdState == IdleAdManager.IdleState.IDLE_LOOP) {
-                    displayFullScreenAdView(loadedAd)
+                    val consumedAd = AdManager.getNextNativeAd(activity) ?: loadedAd
+                    displayFullScreenAdView(consumedAd)
                 }
             }
             AdManager.setOnNativeAdFailedListener {
                 cancelAdTimeout()
-                displayFullScreenAdView(null)
+                clearNativeAdListeners()
+                if (currentAdState == IdleAdManager.IdleState.IDLE_FULL || currentAdState == IdleAdManager.IdleState.IDLE_LOOP) {
+                    displayFullScreenAdView(null)
+                }
             }
+            AdManager.loadNativeAd(activity)
             return
         }
         
@@ -170,11 +212,15 @@ class IdleAdOverlayHelper(private val activity: Activity) {
 
     private fun displayFullScreenAdView(nativeAd: NativeAd?) {
         cancelAdTimeout()
+        clearNativeAdListeners()
         if (activity.isFinishing || activity.isDestroyed) return
+        adOverlay?.findViewById<View>(R.id.drift_container)?.animate()?.setListener(null)?.cancel()
+
         val inflater = LayoutInflater.from(activity)
-        adOverlay = inflater.inflate(R.layout.layout_native_ad_screensaver, null, false)
+        val inflated = inflater.inflate(R.layout.layout_native_ad_screensaver, getInflationParent(), false)
+        adOverlay = inflated
         
-        val adView = adOverlay?.findViewById<NativeAdView>(R.id.native_ad_view)
+        val adView = inflated.findViewById<NativeAdView>(R.id.native_ad_view)
         if (adView != null) {
             if (nativeAd != null) {
                 AdManager.populateNativeAdView(nativeAd, adView)
@@ -184,10 +230,11 @@ class IdleAdOverlayHelper(private val activity: Activity) {
             adView.visibility = View.VISIBLE
         }
         
-        adOverlay?.findViewById<View>(R.id.warning_container)?.visibility = View.GONE
+        inflated.findViewById<View>(R.id.warning_container)?.visibility = View.GONE
         isAdShowing = true
+        isWarningShowing = false
         
-        adOverlay?.let { ensureFullScreenDialog(it) }
+        ensureFullScreenDialog(inflated)
 
         // OLED Drift Animation
         startDriftAnimation()
@@ -206,6 +253,10 @@ class IdleAdOverlayHelper(private val activity: Activity) {
                 requestWindowFeature(Window.FEATURE_NO_TITLE)
                 setCancelable(true)
                 setCanceledOnTouchOutside(true)
+                setOnCancelListener {
+                    IdleAdManager.notifyInteraction()
+                    hideAd()
+                }
                 setOnKeyListener { _, _, event ->
                     if (event.action == KeyEvent.ACTION_DOWN) {
                         IdleAdManager.notifyInteraction()
@@ -227,26 +278,31 @@ class IdleAdOverlayHelper(private val activity: Activity) {
 
     private fun startDriftAnimation() {
         val driftView = adOverlay?.findViewById<View>(R.id.drift_container) ?: return
-        driftView.animate().cancel()
-        val anim = driftView.animate()
-            .translationX(20f).translationY(15f)
+        driftView.animate().setListener(null).cancel()
+        animateDrift(driftView, forward = true)
+    }
+
+    private fun animateDrift(driftView: View, forward: Boolean) {
+        if (activity.isFinishing || activity.isDestroyed || !isAdShowing) return
+        val targetX = if (forward) 20f else -20f
+        val targetY = if (forward) 15f else -15f
+        driftView.animate()
+            .translationX(targetX)
+            .translationY(targetY)
             .setDuration(15000)
             .withEndAction {
-                val nextDrift = adOverlay?.findViewById<View>(R.id.drift_container) ?: return@withEndAction
-                nextDrift.animate()
-                    .translationX(-20f).translationY(-15f)
-                    .setDuration(15000)
-                    .withEndAction { startDriftAnimation() }
-                    .start()
+                if (!activity.isFinishing && !activity.isDestroyed && isAdShowing && driftView.isAttachedToWindow) {
+                    animateDrift(driftView, forward = !forward)
+                }
             }
-        anim.start()
+            .start()
     }
 
     private fun hideAd() {
         cancelAdTimeout()
-        AdManager.setOnNativeAdLoadedListener(null)
-        AdManager.setOnNativeAdFailedListener(null)
-        adOverlay?.findViewById<View>(R.id.drift_container)?.animate()?.cancel()
+        clearNativeAdListeners()
+        adOverlay?.animate()?.setListener(null)?.cancel()
+        adOverlay?.findViewById<View>(R.id.drift_container)?.animate()?.setListener(null)?.cancel()
         
         if (fullScreenAdDialog?.isShowing == true) {
             try {
@@ -268,11 +324,11 @@ class IdleAdOverlayHelper(private val activity: Activity) {
 
         adOverlay = null
         isAdShowing = false
+        isWarningShowing = false
     }
 
     fun destroy() {
         hideAd()
         mainHandler.removeCallbacksAndMessages(null)
-        rootContainer = null
     }
 }

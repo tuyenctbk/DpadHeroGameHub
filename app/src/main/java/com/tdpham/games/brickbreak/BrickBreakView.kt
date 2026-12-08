@@ -36,7 +36,12 @@ class BrickBreakView @JvmOverloads constructor(
     private var lastFrameTimeNanos: Long = 0L
 
     override fun doFrame(frameTimeNanos: Long) {
+        if (!isAttachedToWindow) return
         if (!isGameOver && !isWin) {
+            if (isPaused) {
+                lastFrameTimeNanos = 0L
+                return
+            }
             val dtSec = if (lastFrameTimeNanos == 0L) {
                 0f
             } else {
@@ -44,11 +49,13 @@ class BrickBreakView @JvmOverloads constructor(
             }
             lastFrameTimeNanos = frameTimeNanos
             update(dtSec)
-        } else {
+            invalidate()
+            Choreographer.getInstance().postFrameCallback(this)
+        } else if (celebrationManager.isActive()) {
             celebrationManager.update()
+            invalidate()
+            Choreographer.getInstance().postFrameCallback(this)
         }
-        invalidate()
-        Choreographer.getInstance().postFrameCallback(this)
     }
 
     private data class Brick(val rect: RectF, val row: Int)
@@ -81,6 +88,18 @@ class BrickBreakView @JvmOverloads constructor(
     private var highScore = 0
     private var lives = INITIAL_LIVES
 
+    private val strMenuHint by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strGameBrickBreak by lazy { context.getString(R.string.game_brick_break) }
+    private val strPaused by lazy { context.getString(R.string.paused) }
+    private val strLaunchHint by lazy { context.getString(R.string.launch_hint) }
+    private val strResumeHint by lazy { context.getString(R.string.resume_hint) }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strScoreLabel by lazy { context.getString(R.string.score_label) }
+    private val strLivesLabel by lazy { context.getString(R.string.lives_label) }
+    private val strBestLabel by lazy { context.getString(R.string.best_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strPlayAgainHint by lazy { context.getString(R.string.play_again_hint) }
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
@@ -103,8 +122,10 @@ class BrickBreakView @JvmOverloads constructor(
 
     override fun pause() {
         isPaused = true
+        pressedKeys.clear()
         lastFrameTimeNanos = 0L
         Choreographer.getInstance().removeFrameCallback(this)
+        invalidate()
     }
 
     override fun resume() {
@@ -113,6 +134,7 @@ class BrickBreakView @JvmOverloads constructor(
             lastFrameTimeNanos = 0L
             Choreographer.getInstance().removeFrameCallback(this)
             Choreographer.getInstance().postFrameCallback(this)
+            invalidate()
         }
     }
 
@@ -128,14 +150,14 @@ class BrickBreakView @JvmOverloads constructor(
         isPaused = true
         isBallLaunched = false
         ballSpeedMultiplier = 1.0f
+        pressedKeys.clear()
         celebrationManager.clear()
         highScore = ScoreManager.getHighScore(context, gameKey, sizeIndex)
         brickFlashes.clear()
         initializeBoard(sizeIndex)
         lastFrameTimeNanos = 0L
         Choreographer.getInstance().removeFrameCallback(this)
-        Choreographer.getInstance().postFrameCallback(this)
-        
+
         hintShowFrames = 100
         invalidate()
     }
@@ -182,9 +204,9 @@ class BrickBreakView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (w > 0 && h > 0) {
+        if (w > 0 && h > 0 && (bricks.isEmpty() || oldw == 0 || oldh == 0)) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val sizeIndex = prefs.getInt(KEY_PADDLE_SIZE, 1)
+            val sizeIndex = prefs.getInt(KEY_PADDLE_SIZE, 1).coerceIn(0, 2)
             initializeBoard(sizeIndex)
             highScore = ScoreManager.getHighScore(context, gameKey, sizeIndex)
         }
@@ -266,6 +288,7 @@ class BrickBreakView @JvmOverloads constructor(
     }
 
     private fun update(dtSec: Float) {
+        if (hintShowFrames > 0) hintShowFrames--
         frameCount++
         // Paddle: speed in fractions of screen width per second (smooth, frame-rate independent).
         var dir = 0f
@@ -356,8 +379,8 @@ class BrickBreakView @JvmOverloads constructor(
                 isWin = true
                 isPaused = true
                 currentVictoryWord = celebrationManager.getRandomVictoryWord(context, gameKey)
-                val sizeIndex = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_PADDLE_SIZE, 1)
-                val oldHighScore = ScoreManager.getHighScore(context, gameKey, sizeIndex)
+                val sizeIndex = cachedPaddleSizeIndex
+                val oldHighScore = highScore
                 val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, sizeIndex)
                 if (isNewHigh) highScore = score
                 celebrationManager.startOutcome(
@@ -380,8 +403,8 @@ class BrickBreakView @JvmOverloads constructor(
             if (lives <= 0) {
                 isGameOver = true
                 isPaused = true
-                val sizeIndex = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getInt(KEY_PADDLE_SIZE, 1)
-                val oldHighScore = ScoreManager.getHighScore(context, gameKey, sizeIndex)
+                val sizeIndex = cachedPaddleSizeIndex
+                val oldHighScore = highScore
                 val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, sizeIndex)
                 if (isNewHigh) highScore = score
                 celebrationManager.startOutcome(
@@ -408,11 +431,13 @@ class BrickBreakView @JvmOverloads constructor(
                         keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
                         keyCode == KeyEvent.KEYCODE_DPAD_CENTER || 
                         keyCode == KeyEvent.KEYCODE_ENTER ||
+                        keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                         keyCode == KeyEvent.KEYCODE_SPACE ||
                         keyCode == KeyEvent.KEYCODE_BUTTON_A
 
         if (isGameOver || isWin) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (event != null && event.repeatCount > 0) return true
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 resetGame()
                 resume()
                 requestFocus()
@@ -425,7 +450,8 @@ class BrickBreakView @JvmOverloads constructor(
                 pressedKeys.add(keyCode)
                 true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (event != null && event.repeatCount > 0) return true
                 if (isPaused) {
                     resume()
                     launchBall()
@@ -518,21 +544,13 @@ class BrickBreakView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-            invalidate()
-        }
-        
+        if (width <= 0 || height <= 0) return
         super.onDraw(canvas)
-        // Always try to keep focus on the game view
-        if (!isGameOver && !isWin && !isFocused) {
-            requestFocus()
-        }
 
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.STRIPES, paint = paint)
 
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#2C2C2C")
+        paint.color = COLOR_PLAYFIELD_BG
         canvas.drawRect(0f, height * 0.1f, width.toFloat(), height.toFloat(), paint)
 
         // Draw Ball
@@ -560,7 +578,7 @@ class BrickBreakView @JvmOverloads constructor(
         paint.color = Color.WHITE
         canvas.drawRoundRect(paddle, 12f, 12f, paint)
 
-        paint.color = Color.parseColor("#FFEB3B")
+        paint.color = COLOR_BALL_YELLOW
         canvas.drawOval(ball, paint)
 
         // Add a small shine to the ball
@@ -572,14 +590,13 @@ class BrickBreakView @JvmOverloads constructor(
         // Quick Hint (Top/Left)
         val hudY = max(55f, height * 0.065f)
         val leftX = max(45f, width * 0.04f)
-        val rightX = min(width - 45f, width * 0.96f)
 
         if (hintShowFrames > 0) {
             paint.textAlign = Paint.Align.LEFT
             paint.textSize = 26f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY + 40f, paint)
+            canvas.drawText(strMenuHint, leftX, hudY + 40f, paint)
             paint.alpha = 255
         }
 
@@ -591,16 +608,16 @@ class BrickBreakView @JvmOverloads constructor(
         }
 
         if (isPaused && !isGameOver && !isWin) {
-            val title = if (!isBallLaunched) context.getString(R.string.game_brick_break) else context.getString(R.string.paused)
-            val hint = if (!isBallLaunched) context.getString(R.string.launch_hint) else context.getString(R.string.resume_hint)
+            val title = if (!isBallLaunched) strGameBrickBreak else strPaused
+            val hint = if (!isBallLaunched) strLaunchHint else strResumeHint
             drawOverlay(canvas, title, hint)
         } else if (isGameOver || isWin) {
             celebrationManager.draw(canvas)
             
             if (isGameOver) {
-                drawOverlay(canvas, context.getString(R.string.game_over), "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+                drawOverlay(canvas, strGameOver, "$strScoreLabel: $score\n$strRestartHint")
             } else {
-                drawOverlay(canvas, currentVictoryWord, "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.play_again_hint)}")
+                drawOverlay(canvas, currentVictoryWord, "$strScoreLabel: $score\n$strPlayAgainHint")
             }
         }
     }
@@ -610,13 +627,7 @@ class BrickBreakView @JvmOverloads constructor(
         for (brickItem in bricks) {
             val brick = brickItem.rect
             val row = brickItem.row
-            paint.color = when (row % 5) {
-                0 -> Color.parseColor("#EF5350")
-                1 -> Color.parseColor("#AB47BC")
-                2 -> Color.parseColor("#42A5F5")
-                3 -> Color.parseColor("#66BB6A")
-                else -> Color.parseColor("#FFA726")
-            }
+            paint.color = BRICK_ROW_COLORS[row % 5]
             canvas.drawRoundRect(brick, 8f, 8f, paint)
 
             // Add a highlight and shadow to the brick
@@ -643,11 +654,11 @@ class BrickBreakView @JvmOverloads constructor(
         paint.textSize = 34f
         paint.textAlign = Paint.Align.LEFT
         paint.color = GamePalette.TEXT_PRIMARY
-        canvas.drawText("${context.getString(R.string.score_label)}: $score  ${context.getString(R.string.lives_label)}: $lives", leftX, hudY, paint)
+        canvas.drawText("$strScoreLabel: $score  $strLivesLabel: $lives", leftX, hudY, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         paint.color = GamePalette.SCORE
-        canvas.drawText("${context.getString(R.string.best_label)}: $highScore", rightX, hudY, paint)
+        canvas.drawText("$strBestLabel: $highScore", rightX, hudY, paint)
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, subtitle: String) {
@@ -671,6 +682,15 @@ class BrickBreakView @JvmOverloads constructor(
     }
 
     companion object {
+        private const val COLOR_PLAYFIELD_BG = 0xFF2C2C2C.toInt()
+        private const val COLOR_BALL_YELLOW = 0xFFFFEB3B.toInt()
+        private val BRICK_ROW_COLORS = intArrayOf(
+            0xFFEF5350.toInt(),
+            0xFFAB47BC.toInt(),
+            0xFF42A5F5.toInt(),
+            0xFF66BB6A.toInt(),
+            0xFFFFA726.toInt()
+        )
         private const val BRICK_ROWS = 6
         private const val BRICK_COLUMNS = 10
         private const val BRICK_PADDING = 6f

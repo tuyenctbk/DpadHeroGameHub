@@ -5,33 +5,36 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.view.InputDevice
 import java.util.concurrent.Executors
 
 object HapticManager {
 
     private val hapticExecutor = Executors.newSingleThreadExecutor()
+    private val SUCCESS_TIMINGS = longArrayOf(0, 45, 60, 80)
+    private val EXPLOSION_TIMINGS = longArrayOf(0, 80, 50, 140, 60, 180)
+    private const val MAX_QUEUE_AGE_MS = 200L
 
     fun getVibrator(context: Context): Vibrator? {
+        val appContext = context.applicationContext ?: context
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                val vibratorManager = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vibratorManager?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
         } catch (_: Throwable) {
             null
         }
     }
 
-    private fun isHapticAllowed(context: Context): Boolean {
-        return SettingsManager.isHapticEnabled(context) && SettingsManager.getHapticIntensity(context) > 0
+    private fun getActiveIntensity(context: Context): Int {
+        if (!SettingsManager.isHapticEnabled(context)) return 0
+        return SettingsManager.getHapticIntensity(context)
     }
 
-    private fun scaleAmplitude(context: Context, baseAmplitude: Int): Int {
-        val intensity = SettingsManager.getHapticIntensity(context) // 0..100
+    private fun scaleAmplitude(intensity: Int, baseAmplitude: Int): Int {
         val scaled = (baseAmplitude * (intensity / 100f)).toInt()
         return scaled.coerceIn(1, 255)
     }
@@ -40,19 +43,23 @@ object HapticManager {
      * Subtle 15ms tick for button navigations, focus transitions, card selections.
      */
     fun vibrateClick(context: Context) {
-        if (!isHapticAllowed(context)) return
+        val appContext = context.applicationContext ?: context
+        val intensity = getActiveIntensity(appContext)
+        if (intensity <= 0) return
+        val queuedAt = System.currentTimeMillis()
         hapticExecutor.execute {
+            if (System.currentTimeMillis() - queuedAt > MAX_QUEUE_AGE_MS) return@execute
             try {
-                val vibrator = getVibrator(context) ?: return@execute
+                val vibrator = getVibrator(appContext) ?: return@execute
                 if (!vibrator.hasVibrator()) return@execute
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && vibrator.hasAmplitudeControl()) {
-                    val amp = scaleAmplitude(context, 100)
+                    val amp = scaleAmplitude(intensity, 100)
                     vibrator.vibrate(VibrationEffect.createOneShot(15, amp))
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     vibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK))
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val amp = scaleAmplitude(context, 80)
+                    val amp = scaleAmplitude(intensity, 80)
                     vibrator.vibrate(VibrationEffect.createOneShot(15, amp))
                 } else {
                     @Suppress("DEPRECATION")
@@ -66,14 +73,18 @@ object HapticManager {
      * Crisp 35ms pulse for scoring, eating dots, clearing lines, or flipping cards.
      */
     fun vibrateScore(context: Context) {
-        if (!isHapticAllowed(context)) return
+        val appContext = context.applicationContext ?: context
+        val intensity = getActiveIntensity(appContext)
+        if (intensity <= 0) return
+        val queuedAt = System.currentTimeMillis()
         hapticExecutor.execute {
+            if (System.currentTimeMillis() - queuedAt > MAX_QUEUE_AGE_MS) return@execute
             try {
-                val vibrator = getVibrator(context) ?: return@execute
+                val vibrator = getVibrator(appContext) ?: return@execute
                 if (!vibrator.hasVibrator()) return@execute
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val amp = scaleAmplitude(context, 150)
+                    val amp = scaleAmplitude(intensity, 150)
                     vibrator.vibrate(VibrationEffect.createOneShot(35, amp))
                 } else {
                     @Suppress("DEPRECATION")
@@ -87,21 +98,24 @@ object HapticManager {
      * Distinct dual-pulse waveform for achievements, milestones, revives, level completions.
      */
     fun vibrateSuccess(context: Context) {
-        if (!isHapticAllowed(context)) return
+        val appContext = context.applicationContext ?: context
+        val intensity = getActiveIntensity(appContext)
+        if (intensity <= 0) return
+        val queuedAt = System.currentTimeMillis()
         hapticExecutor.execute {
+            if (System.currentTimeMillis() - queuedAt > MAX_QUEUE_AGE_MS) return@execute
             try {
-                val vibrator = getVibrator(context) ?: return@execute
+                val vibrator = getVibrator(appContext) ?: return@execute
                 if (!vibrator.hasVibrator()) return@execute
 
-                val timings = longArrayOf(0, 45, 60, 80)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val a1 = scaleAmplitude(context, 160)
-                    val a2 = scaleAmplitude(context, 240)
+                    val a1 = scaleAmplitude(intensity, 160)
+                    val a2 = scaleAmplitude(intensity, 240)
                     val amplitudes = intArrayOf(0, a1, 0, a2)
-                    vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+                    vibrator.vibrate(VibrationEffect.createWaveform(SUCCESS_TIMINGS, amplitudes, -1))
                 } else {
                     @Suppress("DEPRECATION")
-                    vibrator.vibrate(timings, -1)
+                    vibrator.vibrate(SUCCESS_TIMINGS, -1)
                 }
             } catch (_: Throwable) {}
         }
@@ -111,14 +125,18 @@ object HapticManager {
      * 70ms thud for player damage, hazard collision, wrong move, or life loss.
      */
     fun vibrateDamage(context: Context) {
-        if (!isHapticAllowed(context)) return
+        val appContext = context.applicationContext ?: context
+        val intensity = getActiveIntensity(appContext)
+        if (intensity <= 0) return
+        val queuedAt = System.currentTimeMillis()
         hapticExecutor.execute {
+            if (System.currentTimeMillis() - queuedAt > MAX_QUEUE_AGE_MS) return@execute
             try {
-                val vibrator = getVibrator(context) ?: return@execute
+                val vibrator = getVibrator(appContext) ?: return@execute
                 if (!vibrator.hasVibrator()) return@execute
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val amp = scaleAmplitude(context, 220)
+                    val amp = scaleAmplitude(intensity, 220)
                     vibrator.vibrate(VibrationEffect.createOneShot(70, amp))
                 } else {
                     @Suppress("DEPRECATION")
@@ -132,22 +150,25 @@ object HapticManager {
      * Heavy rumble waveform for game over, bomb detonation, or boss explosions.
      */
     fun vibrateExplosion(context: Context) {
-        if (!isHapticAllowed(context)) return
+        val appContext = context.applicationContext ?: context
+        val intensity = getActiveIntensity(appContext)
+        if (intensity <= 0) return
+        val queuedAt = System.currentTimeMillis()
         hapticExecutor.execute {
+            if (System.currentTimeMillis() - queuedAt > MAX_QUEUE_AGE_MS) return@execute
             try {
-                val vibrator = getVibrator(context) ?: return@execute
+                val vibrator = getVibrator(appContext) ?: return@execute
                 if (!vibrator.hasVibrator()) return@execute
 
-                val timings = longArrayOf(0, 80, 50, 140, 60, 180)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val a1 = scaleAmplitude(context, 200)
-                    val a2 = scaleAmplitude(context, 255)
-                    val a3 = scaleAmplitude(context, 180)
+                    val a1 = scaleAmplitude(intensity, 200)
+                    val a2 = scaleAmplitude(intensity, 255)
+                    val a3 = scaleAmplitude(intensity, 180)
                     val amplitudes = intArrayOf(0, a1, 0, a2, 0, a3)
-                    vibrator.vibrate(VibrationEffect.createWaveform(timings, amplitudes, -1))
+                    vibrator.vibrate(VibrationEffect.createWaveform(EXPLOSION_TIMINGS, amplitudes, -1))
                 } else {
                     @Suppress("DEPRECATION")
-                    vibrator.vibrate(timings, -1)
+                    vibrator.vibrate(EXPLOSION_TIMINGS, -1)
                 }
             } catch (_: Throwable) {}
         }

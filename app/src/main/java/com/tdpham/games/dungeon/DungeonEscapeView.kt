@@ -52,11 +52,11 @@ class DungeonEscapeView @JvmOverloads constructor(
     private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || gamePaused) {
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                animHandler.postDelayed(this, 50)
             }
-            animHandler.postDelayed(this, 50)
         }
     }
     private val spikePath = Path()
@@ -92,24 +92,28 @@ class DungeonEscapeView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasRunning = !gamePaused && !gameOver
             resetGame()
             isInitialized = true
+            if (wasRunning) {
+                startGame()
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun startGame() {
+        if (gameOver) return
         requestFocus()
         gamePaused = false
         handler.removeCallbacks(gameLoop)
@@ -127,11 +131,16 @@ class DungeonEscapeView @JvmOverloads constructor(
     }
     override fun resume() {
         requestFocus()
+        if (gameOver) {
+            if (celebrationManager.isActive()) {
+                animHandler.removeCallbacks(animRunnable)
+                animHandler.post(animRunnable)
+            }
+            return
+        }
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
     }
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
@@ -146,7 +155,19 @@ class DungeonEscapeView @JvmOverloads constructor(
         gameOver = false
         playerX = spawnPlayerX
         playerY = spawnPlayerY
+        for (s in sentinels) {
+            val dx = playerX - s.x
+            val dy = playerY - s.y
+            if (dx * dx + dy * dy < 9f) {
+                if (s.isVertical) {
+                    s.y = if (playerY < rows / 2) rows - 2f else 1f
+                } else {
+                    s.x = if (playerX < cols / 2) cols - 2f else 1f
+                }
+            }
+        }
         celebrationManager.clear()
+        animHandler.removeCallbacks(animRunnable)
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
@@ -156,6 +177,8 @@ class DungeonEscapeView @JvmOverloads constructor(
     }
 
     override fun resetGame() {
+        handler.removeCallbacks(gameLoop)
+        animHandler.removeCallbacks(animRunnable)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         startingLevel = prefs.getInt(KEY_START_LEVEL, 1).coerceIn(1, 10)
         level = startingLevel
@@ -292,11 +315,13 @@ class DungeonEscapeView @JvmOverloads constructor(
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
                 resume()
@@ -304,13 +329,21 @@ class DungeonEscapeView @JvmOverloads constructor(
             }
             return super.onKeyDown(keyCode, event)
         }
-        if (gamePaused && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+        if (gamePaused) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
-            )) {
-            resume()
-            return true
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
+            ) {
+                resume()
+                return true
+            }
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O)) {
+                showOptions()
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
@@ -319,10 +352,10 @@ class DungeonEscapeView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_J -> movePlayer(-1, 0)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_L -> movePlayer(1, 0)
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -330,6 +363,7 @@ class DungeonEscapeView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         DungeonOptionsDialog.show(context) {
             resetGame()
         }
@@ -392,13 +426,17 @@ class DungeonEscapeView @JvmOverloads constructor(
                 if (hasKey) {
                     level++
                     score += 100 * level
+                    val oldBest = best
+                    val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, startingLevel)
+                    if (isNewHigh) best = score
                     currentVictoryWord = celebrationManager.getRandomVictoryWord(context, gameKey)
                     celebrationManager.startOutcome(
                         width = width.toFloat(),
                         height = height.toFloat(),
                         isWin = true,
+                        isNewHigh = isNewHigh,
                         score = score,
-                        highScore = best
+                        highScore = oldBest
                     )
                     SoundManager.playSuccess()
                     setupLevel()
@@ -408,18 +446,13 @@ class DungeonEscapeView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-            invalidate()
-        }
+        if (width <= 0 || height <= 0) return
 
         cellS = (width / cols).coerceAtMost(height / rows).toFloat()
         offsetX = (width - cols * cellS) / 2f
         offsetY = (height - rows * cellS) / 2f
 
-        // update() - Moved to gameLoop
-
-        canvas.drawColor(Color.parseColor("#150E0C")) // Dark stone background
+        canvas.drawColor(COLOR_BG_STONE) // Dark stone background
 
         for (r in 0 until rows) for (c in 0 until cols) {
             val x = offsetX + c * cellS
@@ -428,12 +461,12 @@ class DungeonEscapeView @JvmOverloads constructor(
             
             if (type == 1) { // Wall: bricks
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#3E2723") // Dark brick
+                paint.color = COLOR_WALL_BRICK // Dark brick
                 gridRect.set(x + 1, y + 1, x + cellS - 1, y + cellS - 1)
                 canvas.drawRect(gridRect, paint)
 
                 // Horizontal brick lines
-                paint.color = Color.parseColor("#271510")
+                paint.color = COLOR_WALL_JOINT
                 paint.strokeWidth = 3f
                 canvas.drawLine(x, y + cellS * 0.33f, x + cellS, y + cellS * 0.33f, paint)
                 canvas.drawLine(x, y + cellS * 0.66f, x + cellS, y + cellS * 0.66f, paint)
@@ -445,43 +478,43 @@ class DungeonEscapeView @JvmOverloads constructor(
                 canvas.drawLine(x + cellS * 0.5f, y + cellS * 0.66f, x + cellS * 0.5f, y + cellS, paint)
 
                 // Bevel glow
-                paint.color = Color.parseColor("#5D4037")
+                paint.color = COLOR_WALL_BEVEL
                 canvas.drawLine(x, y, x + cellS, y, paint)
                 canvas.drawLine(x, y, x, y + cellS, paint)
             } else if (type == 0) { // Floor
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#211512")
+                paint.color = COLOR_FLOOR
                 gridRect.set(x + 1, y + 1, x + cellS - 1, y + cellS - 1)
                 canvas.drawRect(gridRect, paint)
 
                 // Stone joints
-                paint.color = Color.parseColor("#150E0C")
+                paint.color = COLOR_BG_STONE
                 paint.strokeWidth = 2f
                 paint.style = Paint.Style.STROKE
                 canvas.drawRect(gridRect, paint)
 
                 // Floor cracks
                 if ((r * 7 + c * 13) % 11 == 0) {
-                    paint.color = Color.parseColor("#1B110E")
+                    paint.color = COLOR_FLOOR_CRACK
                     canvas.drawLine(x + cellS * 0.2f, y + cellS * 0.2f, x + cellS * 0.5f, y + cellS * 0.6f, paint)
                     canvas.drawLine(x + cellS * 0.5f, y + cellS * 0.6f, x + cellS * 0.8f, y + cellS * 0.5f, paint)
                 }
             } else if (type == 3) { // Key
                 // Draw floor background first
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#211512")
+                paint.color = COLOR_FLOOR
                 gridRect.set(x + 1, y + 1, x + cellS - 1, y + cellS - 1)
                 canvas.drawRect(gridRect, paint)
 
                 // Draw Golden Key
-                paint.color = Color.parseColor("#FFD600")
+                paint.color = COLOR_KEY_GOLD
                 paint.style = Paint.Style.FILL
                 // Handle ring
                 canvas.drawCircle(x + cellS * 0.4f, y + cellS * 0.5f, cellS * 0.15f, paint)
-                paint.color = Color.parseColor("#211512")
+                paint.color = COLOR_FLOOR
                 canvas.drawCircle(x + cellS * 0.4f, y + cellS * 0.5f, cellS * 0.08f, paint)
                 // Stem
-                paint.color = Color.parseColor("#FFD600")
+                paint.color = COLOR_KEY_GOLD
                 paint.strokeWidth = 4f
                 canvas.drawLine(x + cellS * 0.55f, y + cellS * 0.5f, x + cellS * 0.85f, y + cellS * 0.5f, paint)
                 // Teeth
@@ -497,33 +530,33 @@ class DungeonEscapeView @JvmOverloads constructor(
             } else if (type == 4) { // Door
                 paint.style = Paint.Style.FILL
                 // Wooden planks
-                paint.color = if (hasKey) Color.parseColor("#388E3C") else Color.parseColor("#5D4037")
+                paint.color = if (hasKey) COLOR_DOOR_OPEN else COLOR_WALL_BEVEL
                 gridRect.set(x + 1, y + 1, x + cellS - 1, y + cellS - 1)
                 canvas.drawRect(gridRect, paint)
 
                 // Vertical planks lines
-                paint.color = Color.parseColor("#271510")
+                paint.color = COLOR_WALL_JOINT
                 paint.strokeWidth = 3f
                 canvas.drawLine(x + cellS * 0.33f, y, x + cellS * 0.33f, y + cellS, paint)
                 canvas.drawLine(x + cellS * 0.66f, y, x + cellS * 0.66f, y + cellS, paint)
 
                 // Iron bands
-                paint.color = Color.parseColor("#78909C")
+                paint.color = COLOR_IRON_BAND
                 canvas.drawRect(x + 4f, y + cellS * 0.2f, x + cellS - 4f, y + cellS * 0.32f, paint)
                 canvas.drawRect(x + 4f, y + cellS * 0.7f, x + cellS - 4f, y + cellS * 0.82f, paint)
 
                 // Golden handle
-                paint.color = Color.parseColor("#FFD600")
+                paint.color = COLOR_KEY_GOLD
                 canvas.drawCircle(x + cellS * 0.8f, y + cellS * 0.5f, 6f, paint)
             } else if (type == 2) { // Spikes
                 // Floor background first
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#211512")
+                paint.color = COLOR_FLOOR
                 gridRect.set(x + 1, y + 1, x + cellS - 1, y + cellS - 1)
                 canvas.drawRect(gridRect, paint)
 
                 // Draw spikes
-                paint.color = Color.parseColor("#B0BEC5")
+                paint.color = COLOR_SPIKE
                 spikePath.reset()
                 // Left spike
                 spikePath.moveTo(x + cellS * 0.15f, y + cellS * 0.85f)
@@ -539,7 +572,8 @@ class DungeonEscapeView @JvmOverloads constructor(
         }
 
         // Draw Sentinels (Moving Spikes)
-        paint.color = Color.parseColor("#FF1744")
+        paint.style = Paint.Style.FILL
+        paint.color = COLOR_SENTINEL
         for (s in sentinels) {
             val sx = offsetX + s.x * cellS
             val sy = offsetY + s.y * cellS
@@ -558,25 +592,25 @@ class DungeonEscapeView @JvmOverloads constructor(
         val radius = cellS * 0.35f * jumpScale
 
         // Draw Plume (Red)
-        paint.color = Color.parseColor("#D32F2F")
+        paint.color = COLOR_PLUME
         canvas.drawCircle(px, py - radius * 0.9f, radius * 0.3f, paint)
 
         // Draw Armor/Body (Iron gray)
-        paint.color = Color.parseColor("#455A64")
+        paint.color = COLOR_ARMOR
         canvas.drawCircle(px, py, radius, paint)
 
         // Draw Helmet Visor (Black)
-        paint.color = Color.parseColor("#212121")
+        paint.color = COLOR_VISOR
         visorRect.set(px - radius * 0.7f, py - radius * 0.4f, px + radius * 0.7f, py)
         canvas.drawRoundRect(visorRect, 4f, 4f, paint)
 
         // Glowing Eyes
-        paint.color = Color.parseColor("#00E676") // Glowing green eyes
+        paint.color = COLOR_EYES // Glowing green eyes
         canvas.drawCircle(px - radius * 0.3f, py - radius * 0.2f, radius * 0.1f, paint)
         canvas.drawCircle(px + radius * 0.3f, py - radius * 0.2f, radius * 0.1f, paint)
 
         // Shield (Silver)
-        paint.color = Color.parseColor("#B0BEC5")
+        paint.color = COLOR_SPIKE
         shieldPath.reset()
         shieldPath.moveTo(px - radius * 0.8f, py + radius * 0.1f)
         shieldPath.lineTo(px - radius * 0.3f, py + radius * 0.1f)
@@ -591,29 +625,42 @@ class DungeonEscapeView @JvmOverloads constructor(
             canvas.drawCircle(px, py, torchSize, paint)
         }
 
-        // HUD
+        // HUD with translucent dark pills so text never blends into top dungeon brick walls
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.WHITE
-        paint.textSize = 34f
+        paint.textSize = 32f
         paint.style = Paint.Style.FILL
         val hudY = max(55f, height * 0.065f)
         val leftX = max(45f, width * 0.04f)
         val rightX = min(width - 45f, width * 0.96f)
-        
+
+        val leftText = "$strLevel: $level  $strScore: $score"
+        val leftW = paint.measureText(leftText)
+        paint.color = Color.argb(175, 10, 8, 8)
+        canvas.drawRoundRect(leftX - 18f, hudY - 34f, leftX + leftW + 18f, hudY + 12f, 16f, 16f, paint)
+
+        val rightText = "$strBest: $best"
+        val rightW = paint.measureText(rightText)
+        canvas.drawRoundRect(rightX - rightW - 18f, hudY - 34f, rightX + 18f, hudY + 12f, 16f, 16f, paint)
+
+        paint.color = Color.WHITE
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("$strLevel: $level  $strScore: $score", leftX, hudY, paint)
+        canvas.drawText(leftText, leftX, hudY, paint)
         
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("$strBest: $best", rightX, hudY, paint)
+        canvas.drawText(rightText, rightX, hudY, paint)
 
-        // Quick Hint (Top/Left)
+        // Quick Hint (Top/Left) with dark pill
         if (hintShowFrames > 0) {
             paint.textAlign = Paint.Align.LEFT
-            paint.textSize = 26f
+            paint.textSize = 24f
+            val alpha = (hintShowFrames * 3).coerceAtMost(230)
+            val hintW = paint.measureText(strMenuOptions)
+            paint.color = Color.argb((alpha * 0.72f).toInt(), 10, 8, 8)
+            canvas.drawRoundRect(leftX - 14f, hudY + 16f, leftX + hintW + 14f, hudY + 52f, 12f, 12f, paint)
             paint.color = Color.WHITE
-            paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(strMenuOptions, leftX, hudY + 40f, paint)
+            paint.alpha = alpha
+            canvas.drawText(strMenuOptions, leftX, hudY + 42f, paint)
             paint.alpha = 255
         }
 
@@ -624,16 +671,15 @@ class DungeonEscapeView @JvmOverloads constructor(
         }
 
         celebrationManager.draw(canvas)
-
-        if (!gamePaused && !gameOver) {
-            celebrationManager.update()
-        }
     }
 
     private fun update() {
+        if (gamePaused || gameOver) return
         val now = System.currentTimeMillis()
         if (lastUpdate == 0L) lastUpdate = now
         lastUpdate = now
+        if (hintShowFrames > 0) hintShowFrames--
+        if (celebrationManager.isActive()) celebrationManager.update()
 
         for (s in sentinels) {
             s.x += s.dx
@@ -648,16 +694,20 @@ class DungeonEscapeView @JvmOverloads constructor(
             // Collision with Player
             val dx = (playerX - s.x)
             val dy = (playerY - s.y)
-            if (Math.sqrt((dx * dx + dy * dy).toDouble()) < 0.7) {
+            if (dx * dx + dy * dy < 0.49f) {
                 die()
+                return
             }
         }
     }
 
     private fun die() {
+        if (gameOver) return
         SoundManager.playError()
         gameOver = true
         gamePaused = true
+        handler.removeCallbacks(gameLoop)
+        val oldBest = best
         val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, startingLevel)
         if (isNewHigh) best = score
         celebrationManager.startOutcome(
@@ -666,9 +716,29 @@ class DungeonEscapeView @JvmOverloads constructor(
             isWin = false,
             isNewHigh = isNewHigh,
             score = score,
-            highScore = best
+            highScore = oldBest
         )
+        animHandler.removeCallbacks(animRunnable)
+        animHandler.post(animRunnable)
         onGameOver?.invoke(score)
+    }
+
+    companion object {
+        private val COLOR_BG_STONE = Color.parseColor("#150E0C")
+        private val COLOR_WALL_BRICK = Color.parseColor("#3E2723")
+        private val COLOR_WALL_JOINT = Color.parseColor("#271510")
+        private val COLOR_WALL_BEVEL = Color.parseColor("#5D4037")
+        private val COLOR_FLOOR = Color.parseColor("#211512")
+        private val COLOR_FLOOR_CRACK = Color.parseColor("#1B110E")
+        private val COLOR_KEY_GOLD = Color.parseColor("#FFD600")
+        private val COLOR_DOOR_OPEN = Color.parseColor("#388E3C")
+        private val COLOR_IRON_BAND = Color.parseColor("#78909C")
+        private val COLOR_SPIKE = Color.parseColor("#B0BEC5")
+        private val COLOR_SENTINEL = Color.parseColor("#FF1744")
+        private val COLOR_PLUME = Color.parseColor("#D32F2F")
+        private val COLOR_ARMOR = Color.parseColor("#455A64")
+        private val COLOR_VISOR = Color.parseColor("#212121")
+        private val COLOR_EYES = Color.parseColor("#00E676")
     }
 
     private fun drawSpike(canvas: Canvas, x: Float, y: Float) {

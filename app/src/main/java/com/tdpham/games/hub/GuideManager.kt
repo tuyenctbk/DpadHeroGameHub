@@ -1,19 +1,22 @@
 package com.tdpham.games.hub
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
-import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.util.Log
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.Window
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.TextView
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.tdpham.games.R
 import com.tdpham.games.common.IdleAdManager
-import com.tdpham.games.trex.TRexOptionsDialog
 
 object GuideManager {
     private const val PREFS_NAME = "game_guides"
@@ -34,7 +37,7 @@ object GuideManager {
         if (!prefs.getBoolean("show_$gameKey", true)) {
             val launchCount = prefs.getInt("launch_count_$gameKey", 0)
             if (launchCount <= 10) return true
-            
+
             // Reduced rate after 10 sessions: 10/launchCount probability
             val chance = 10.0 / launchCount
             return Math.random() < chance
@@ -53,7 +56,7 @@ object GuideManager {
         onBackPress: (() -> Unit)? = null,
         onDismiss: () -> Unit
     ) {
-        val activity = context as? android.app.Activity
+        val activity = context as? Activity
         if (activity != null && (activity.isFinishing || activity.isDestroyed)) {
             onDismiss()
             return
@@ -73,12 +76,19 @@ object GuideManager {
         checkBox.visibility = if (showCheckbox) View.VISIBLE else View.GONE
         buttonText?.let { btnClose.text = it }
 
+        var callbackInvoked = false
+        fun invokeOnce(action: () -> Unit) {
+            if (callbackInvoked) return
+            callbackInvoked = true
+            action()
+        }
+
         if (onOptionsClick != null) {
             btnOptions.visibility = View.VISIBLE
             btnOptions.setOnClickListener {
                 IdleAdManager.notifyInteraction()
                 dialog.dismiss()
-                onOptionsClick()
+                invokeOnce(onOptionsClick)
             }
             setupFocusEffect(btnOptions)
         } else {
@@ -101,45 +111,58 @@ object GuideManager {
                 prefs.edit().putBoolean("show_$gameKey", false).apply()
             }
             dialog.dismiss()
-            onDismiss()
+            invokeOnce(onDismiss)
         }
 
         setupFocusEffect(btnClose)
         setupFocusEffect(checkBox)
 
+        val lifecycleOwner = context as? LifecycleOwner
+        val destroyObserver = object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                }
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(destroyObserver)
+
         dialog.setOnCancelListener {
-            onBackPress?.invoke() ?: onDismiss()
+            invokeOnce { onBackPress?.invoke() ?: onDismiss() }
+        }
+        dialog.setOnDismissListener {
+            lifecycleOwner?.lifecycle?.removeObserver(destroyObserver)
         }
 
         dialog.setOnKeyListener { _, keyCode, event ->
-            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
                 IdleAdManager.notifyInteraction()
                 if (com.tdpham.games.common.ControllerNavigationHelper.isBackKey(keyCode)) {
                     dialog.dismiss()
-                    onBackPress?.invoke() ?: onDismiss()
+                    invokeOnce { onBackPress?.invoke() ?: onDismiss() }
                     return@setOnKeyListener true
                 }
-                if (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A) {
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                     val focused = dialog.currentFocus
                     if (focused != null && focused.isClickable) {
                         focused.performClick()
                         return@setOnKeyListener true
                     }
                 }
-                if (keyCode == android.view.KeyEvent.KEYCODE_M || keyCode == android.view.KeyEvent.KEYCODE_O ||
-                    keyCode == android.view.KeyEvent.KEYCODE_MENU || keyCode == android.view.KeyEvent.KEYCODE_SETTINGS ||
-                    keyCode == android.view.KeyEvent.KEYCODE_BUTTON_START) {
+                if (keyCode == KeyEvent.KEYCODE_M || keyCode == KeyEvent.KEYCODE_O ||
+                    keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS ||
+                    keyCode == KeyEvent.KEYCODE_BUTTON_START) {
                     if (onOptionsClick != null) {
                         dialog.dismiss()
-                        onOptionsClick()
+                        invokeOnce(onOptionsClick)
                         return@setOnKeyListener true
                     }
                 }
-            } else if (event.action == android.view.KeyEvent.ACTION_UP) {
+            } else if (event.action == KeyEvent.ACTION_UP) {
                 if (com.tdpham.games.common.ControllerNavigationHelper.isBackKey(keyCode)) {
                     return@setOnKeyListener true
                 }
-                if (keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A) {
+                if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                     val focused = dialog.currentFocus
                     if (focused != null && focused.isClickable) {
                         return@setOnKeyListener true
@@ -149,8 +172,14 @@ object GuideManager {
             false
         }
 
-        dialog.show()
-        btnClose.requestFocus()
+        try {
+            dialog.show()
+            btnClose.requestFocus()
+        } catch (t: Throwable) {
+            lifecycleOwner?.lifecycle?.removeObserver(destroyObserver)
+            Log.e("GuideManager", "Failed to show guide dialog: ${t.message}")
+            invokeOnce(onDismiss)
+        }
     }
 
     private fun setupFocusEffect(view: View) {

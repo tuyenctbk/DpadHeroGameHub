@@ -58,6 +58,8 @@
             android:textColor="#FFFFFF"
             android:textSize="20sp"
             android:textStyle="bold"
+            android:focusable="true"
+            android:nextFocusRight="@id/btn_update_now"
             android:elevation="4dp" />
 
         <Button
@@ -71,6 +73,8 @@
             android:textColor="#FFFFFF"
             android:textSize="20sp"
             android:textStyle="bold"
+            android:focusable="true"
+            android:nextFocusLeft="@id/btn_update_later"
             android:elevation="4dp" />
 
     </LinearLayout>

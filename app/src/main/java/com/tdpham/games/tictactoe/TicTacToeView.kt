@@ -46,28 +46,57 @@ class TicTacToeView @JvmOverloads constructor(
     private var currentVictoryWord = ""
     private var turnStarter = 1 // 1 for Player, 2 for CPU
     private var isPlayerTurn = true
+    private val strYourTurn by lazy { context.getString(R.string.your_turn_label) }
+    private val strCpuStarting by lazy { context.getString(R.string.cpu_starting_label) }
+    private val strVictory by lazy { context.getString(R.string.victory_label) }
+    private val strCpuThinking by lazy { context.getString(R.string.cpu_thinking_label) }
+    private val strCpuWins by lazy { context.getString(R.string.cpu_wins_label) }
+    private val strDraw by lazy { context.getString(R.string.draw_label) }
+    private val strWins by lazy { context.getString(R.string.wins_label) }
+    private val strMode by lazy { context.getString(R.string.mode_label) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+
     private var animationFrame = 0
     private val animationHandler = Handler(Looper.getMainLooper())
     private val animationRunnable = object : Runnable {
         override fun run() {
             animationFrame++
-            if (isEndCelebration) celebrationManager.update()
+            if (hintShowFrames > 0) hintShowFrames--
+            var keepRunning = !gameOver
+            if (isEndCelebration) {
+                if (celebrationManager.isActive()) {
+                    celebrationManager.update()
+                    keepRunning = true
+                } else {
+                    isEndCelebration = false
+                }
+            }
             invalidate()
-            animationHandler.postDelayed(this, 50)
+            if (keepRunning) {
+                animationHandler.postDelayed(this, 50)
+            }
         }
     }
     private val handler = Handler(Looper.getMainLooper())
     private val cpuMoveRunnable = Runnable { cpuMove() }
 
+    private fun ensureAnimRunning() {
+        if (!gameOver || (isEndCelebration && celebrationManager.isActive())) {
+            animationHandler.removeCallbacks(animationRunnable)
+            animationHandler.post(animationRunnable)
+        }
+    }
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        animationHandler.post(animationRunnable)
     }
 
     override fun startGame() {
         requestFocus()
+        ensureAnimRunning()
     }
     
     override fun pause() {
@@ -77,8 +106,7 @@ class TicTacToeView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        animationHandler.removeCallbacks(animationRunnable)
-        animationHandler.post(animationRunnable)
+        ensureAnimRunning()
         if (!gameOver && !isPlayerTurn) {
             handler.removeCallbacks(cpuMoveRunnable)
             handler.postDelayed(cpuMoveRunnable, 400)
@@ -88,6 +116,8 @@ class TicTacToeView @JvmOverloads constructor(
 
     override fun resetGame() {
         handler.removeCallbacks(cpuMoveRunnable)
+        animationHandler.removeCallbacks(animationRunnable)
+        celebrationManager.clear()
         
         // Load size from settings
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -108,9 +138,10 @@ class TicTacToeView @JvmOverloads constructor(
         wins = ScoreManager.getHighScore(context, gameKey, level)
         
         isPlayerTurn = (turnStarter == 1)
-        status = if (isPlayerTurn) context.getString(R.string.your_turn_label) else context.getString(R.string.cpu_starting_label)
+        status = if (isPlayerTurn) strYourTurn else strCpuStarting
         
         hintShowFrames = 100
+        ensureAnimRunning()
         invalidate()
         
         if (!isPlayerTurn) {
@@ -119,19 +150,22 @@ class TicTacToeView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         TicTacToeOptionsDialog.show(context) {
             resetGame()
         }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
                 // Switch who starts for next match
                 turnStarter = if (turnStarter == 1) 2 else 1
                 resetGame()
                 return true
             }
+            return super.onKeyDown(keyCode, event)
         }
         
         when (keyCode) {
@@ -139,12 +173,12 @@ class TicTacToeView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_DOWN -> { cursorR = (cursorR + 1).coerceAtMost(gridSize - 1); SoundManager.playClick() }
             KeyEvent.KEYCODE_DPAD_LEFT -> { cursorC = (cursorC - 1).coerceAtLeast(0); SoundManager.playClick() }
             KeyEvent.KEYCODE_DPAD_RIGHT -> { cursorC = (cursorC + 1).coerceAtMost(gridSize - 1); SoundManager.playClick() }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (isPlayerTurn) playerMove()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (isInitialPress && isPlayerTurn) playerMove()
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -190,7 +224,7 @@ class TicTacToeView @JvmOverloads constructor(
         handler.removeCallbacks(cpuMoveRunnable)
         board[cursorR][cursorC] = 1
         SoundManager.playClick()
-        if (resolveEnd(context.getString(R.string.victory_label), notifyCallback = false)) {
+        if (resolveEnd(strVictory, notifyCallback = false)) {
             if (winner() == 1) {
                 val oldBest = wins
                 val newScore = wins + 1
@@ -208,16 +242,18 @@ class TicTacToeView @JvmOverloads constructor(
                     width = width.toFloat(),
                     height = height.toFloat(),
                     isWin = true,
+                    isNewHigh = isNewHigh,
                     score = newScore,
                     highScore = oldBest
                 )
+                ensureAnimRunning()
             }
             onGameOver?.invoke(wins)
             invalidate()
             return
         }
         isPlayerTurn = false
-        status = context.getString(R.string.cpu_thinking_label)
+        status = strCpuThinking
         invalidate()
         handler.postDelayed(cpuMoveRunnable, 600)
     }
@@ -234,10 +270,10 @@ class TicTacToeView @JvmOverloads constructor(
         
         board[move.first][move.second] = 2
         SoundManager.playClick()
-        if (!resolveEnd(context.getString(R.string.cpu_wins_label))) {
+        if (!resolveEnd(strCpuWins)) {
             isPlayerTurn = true
-            status = context.getString(R.string.your_turn_label)
-        } else {
+            status = strYourTurn
+        } else if (winner() == 2) {
             isEndCelebration = true
             celebrationManager.startOutcome(
                 width = width.toFloat(),
@@ -246,14 +282,15 @@ class TicTacToeView @JvmOverloads constructor(
                 score = 0,
                 highScore = 100
             )
+            ensureAnimRunning()
         }
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(cpuMoveRunnable)
-        animationHandler.removeCallbacks(animationRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animationHandler.removeCallbacksAndMessages(null)
     }
 
     private fun findBestMove(): Pair<Int, Int>? {
@@ -295,12 +332,12 @@ class TicTacToeView @JvmOverloads constructor(
         return if (win != 0) {
             gameOver = true
             status = winLabel
-            SoundManager.playSuccess()
+            if (win == 1) SoundManager.playSuccess() else SoundManager.playError()
             if (notifyCallback) onGameOver?.invoke(wins)
             true
         } else if (isDraw()) {
             gameOver = true
-            status = context.getString(R.string.draw_label)
+            status = strDraw
             isEndCelebration = true
             celebrationManager.startOutcome(
                 width = width.toFloat(),
@@ -309,6 +346,7 @@ class TicTacToeView @JvmOverloads constructor(
                 score = wins,
                 highScore = wins
             )
+            ensureAnimRunning()
             SoundManager.playError()
             if (notifyCallback) onGameOver?.invoke(wins)
             true
@@ -364,12 +402,9 @@ class TicTacToeView @JvmOverloads constructor(
     private fun isDraw(): Boolean = board.all { row -> row.none { it == 0 } }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         // Draw Wooden Background
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.WOOD, paint = paint)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         val size = width.coerceAtMost(height) * 0.65f
         val left = (width - size) / 2f
@@ -394,12 +429,12 @@ class TicTacToeView @JvmOverloads constructor(
             } else 1.0f
 
             if (board[r][c] == 1) {
-                paint.color = if (winningCells.contains(r to c)) Color.WHITE else Color.parseColor("#81C784")
+                paint.color = if (winningCells.contains(r to c)) Color.WHITE else COLOR_X
                 paint.textAlign = Paint.Align.CENTER
                 paint.textSize = cell * 0.6f * scale
                 canvas.drawText("X", cx, cy + (cell * 0.2f) * scale, paint)
             } else if (board[r][c] == 2) {
-                paint.color = if (winningCells.contains(r to c)) Color.WHITE else Color.parseColor("#E57373")
+                paint.color = if (winningCells.contains(r to c)) Color.WHITE else COLOR_O
                 paint.textAlign = Paint.Align.CENTER
                 paint.textSize = cell * 0.6f * scale
                 canvas.drawText("O", cx, cy + (cell * 0.2f) * scale, paint)
@@ -429,10 +464,10 @@ class TicTacToeView @JvmOverloads constructor(
         val leftX = max(45f, width * 0.04f)
         val rightX = min(width - 45f, width * 0.96f)
 
-        canvas.drawText("${context.getString(R.string.wins_label)}: $wins", leftX, hudY1, paint)
+        canvas.drawText("$strWins: $wins", leftX, hudY1, paint)
         
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${context.getString(R.string.mode_label)}: ${gridSize}x$gridSize", rightX, hudY1, paint)
+        canvas.drawText("$strMode: ${gridSize}x$gridSize", rightX, hudY1, paint)
 
         // Quick Hint (Top/Left)
         if (hintShowFrames > 0) {
@@ -440,7 +475,7 @@ class TicTacToeView @JvmOverloads constructor(
             paint.textSize = 26f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY1 + 40f, paint)
+            canvas.drawText(strMenuOptions, leftX, hudY1 + 40f, paint)
             paint.alpha = 255
         }
 
@@ -448,13 +483,19 @@ class TicTacToeView @JvmOverloads constructor(
         paint.textSize = 42f
         val centerX = Math.round(width / 2f).toFloat()
         val hudY2 = Math.round(top - 30f).toFloat()
-        canvas.drawText(if (isEndCelebration && status == context.getString(R.string.victory_label)) currentVictoryWord else status, centerX, hudY2, paint)
+        val winDisplay = if (status == strVictory && currentVictoryWord.isNotEmpty()) currentVictoryWord else status
+        canvas.drawText(winDisplay, centerX, hudY2, paint)
         
         if (isEndCelebration) celebrationManager.draw(canvas)
 
         if (gameOver) {
-            drawOverlay(canvas, if (isEndCelebration && status == context.getString(R.string.victory_label)) currentVictoryWord else status, context.getString(R.string.restart_hint))
+            drawOverlay(canvas, winDisplay, strRestartHint)
         }
+    }
+
+    companion object {
+        private val COLOR_X = Color.parseColor("#81C784")
+        private val COLOR_O = Color.parseColor("#E57373")
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, sub: String) {

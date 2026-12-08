@@ -27,6 +27,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:src="@drawable/ic_trophy"
+                android:contentDescription="@null"
                 android:layout_marginEnd="16dp" />
 
             <TextView
@@ -44,22 +45,25 @@
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="@drawable/game_item_background"
-                android:backgroundTint="#141C2E"
+                android:background="@drawable/bg_settings_card"
                 android:padding="4dp"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:clipChildren="false"
+                android:clipToPadding="false">
 
                 <Button
                     android:id="@+id/btn_mode_local"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
-                    android:background="@drawable/game_item_background"
-                    android:backgroundTint="#00E5FF"
+                    android:background="@drawable/bg_pill_cyan"
                     android:text="@string/tab_local"
                     android:textColor="#0A0E17"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:focusable="true"
+                    android:nextFocusUp="@id/btn_mode_local"
+                    android:nextFocusLeft="@id/btn_mode_local"
+                    android:nextFocusRight="@id/btn_mode_global"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp" />
 
@@ -67,13 +71,15 @@
                     android:id="@+id/btn_mode_global"
                     android:layout_width="wrap_content"
                     android:layout_height="40dp"
-                    android:background="@drawable/game_item_background"
-                    android:backgroundTint="#22FFFFFF"
+                    android:background="@drawable/bg_pill_dark"
                     android:text="@string/tab_worldwide"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:focusable="true"
+                    android:nextFocusUp="@id/btn_mode_global"
+                    android:nextFocusLeft="@id/btn_mode_local"
+                    android:nextFocusRight="@id/btn_mode_global"
                     android:layout_marginStart="6dp"
                     android:paddingStart="16dp"
                     android:paddingEnd="16dp" />
@@ -85,11 +91,39 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:scrollbars="none"
-            android:layout_marginBottom="16dp">
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:layout_marginBottom="12dp">
             <LinearLayout
                 android:id="@+id/game_tabs_container"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <HorizontalScrollView
+            android:id="@+id/level_tab_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fillViewport="true"
+            android:scrollbars="none"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:layout_marginBottom="12dp"
+            android:visibility="gone">
+            <LinearLayout
+                android:id="@+id/level_tabs_container"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:clipChildren="false"
+                android:clipToPadding="false"
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
@@ -112,12 +146,11 @@
         <Button
             android:id="@+id/btn_back"
             android:layout_width="200dp"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_gravity="center_horizontal"
             android:layout_marginTop="16dp"
             android:text="@string/back"
-            android:background="@drawable/game_item_background"
-            android:backgroundTint="#333333"
+            android:background="@drawable/bg_btn_neutral_selector"
             android:textColor="#FFFFFF"
             android:textStyle="bold"
             android:focusable="true"

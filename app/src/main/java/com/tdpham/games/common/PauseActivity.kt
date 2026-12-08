@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Button
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.tdpham.games.R
 
@@ -53,7 +54,9 @@ class PauseActivity : AppCompatActivity() {
         val buttons = listOf(btnResume, btnSound, btnMusic, btnOptions, btnRestart, btnExit)
         buttons.forEach { button ->
             button.setOnFocusChangeListener { view, hasFocus ->
+                view.animate().cancel()
                 if (hasFocus) {
+                    IdleAdManager.notifyInteraction()
                     SoundManager.playClick()
                     HapticManager.vibrateClick(this)
                     view.animate().scaleX(1.05f).scaleY(1.05f).setDuration(150).start()
@@ -122,6 +125,15 @@ class PauseActivity : AppCompatActivity() {
         }
 
         btnResume.requestFocus()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                SoundManager.playClick()
+                HapticManager.vibrateClick(this@PauseActivity)
+                setResult(RESULT_RESUME)
+                finish()
+            }
+        })
     }
 
     private fun updateSoundButtonText() {
@@ -136,27 +148,34 @@ class PauseActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
+            IdleAdManager.notifyInteraction()
             when {
                 ControllerNavigationHelper.isConfirmKey(event.keyCode) -> {
                     val focused = currentFocus
-                    if (focused != null && focused.isClickable) {
-                        focused.performClick()
+                    if (focused != null && focused.isClickable && focused.isEnabled) {
+                        if (event.repeatCount == 0) focused.performClick()
                         return true
                     }
                 }
                 ControllerNavigationHelper.isBackKey(event.keyCode) -> {
-                    SoundManager.playClick()
-                    HapticManager.vibrateClick(this)
-                    setResult(RESULT_RESUME)
-                    finish()
+                    if (event.repeatCount == 0) {
+                        SoundManager.playClick()
+                        HapticManager.vibrateClick(this)
+                        setResult(RESULT_RESUME)
+                        finish()
+                    }
                     return true
                 }
             }
         } else if (event.action == KeyEvent.ACTION_UP) {
-            if (ControllerNavigationHelper.isBackKey(event.keyCode) ||
-                ControllerNavigationHelper.isConfirmKey(event.keyCode)
-            ) {
+            if (ControllerNavigationHelper.isBackKey(event.keyCode)) {
                 return true
+            }
+            if (ControllerNavigationHelper.isConfirmKey(event.keyCode)) {
+                val focused = currentFocus
+                if (focused != null && focused.isClickable && focused.isEnabled) {
+                    return true
+                }
             }
         }
         return super.dispatchKeyEvent(event)

@@ -1,28 +1,28 @@
 package com.tdpham.games.common
 
-import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.firebase.Firebase
 import com.google.firebase.remoteconfig.remoteConfig
-import com.google.firebase.remoteconfig.remoteConfigSettings
 import com.tdpham.games.BuildConfig
 import com.tdpham.games.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.lang.ref.WeakReference
 
 /**
  * Smart manager for calculating and displaying:
@@ -40,12 +40,17 @@ object AppEngagementManager {
     private const val KEY_RATE_DECLINED = "rate_declined"
     private const val KEY_LAST_RATE_PROMPT = "last_rate_prompt_time"
     private const val KEY_LAST_SHARE_PROMPT = "last_share_prompt_time"
-    private const val KEY_LAST_UPDATE_CHECK = "last_update_check_time"
 
     private const val RATE_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000L // 3 days
     private const val SHARE_COOLDOWN_MS = 5 * 24 * 60 * 60 * 1000L // 5 days
 
-    private var isDialogOpen = false
+    private var activeDialogRef: WeakReference<AlertDialog>? = null
+    private val isDialogOpen: Boolean
+        get() = activeDialogRef?.get()?.isShowing == true
+
+    private fun getInflationParent(activity: AppCompatActivity): ViewGroup {
+        return activity.findViewById<ViewGroup>(android.R.id.content) ?: FrameLayout(activity)
+    }
 
     /**
      * Call when main hub or game activity is resumed.
@@ -89,7 +94,7 @@ object AppEngagementManager {
         if (!skipPrompt && (isWin || isNewHighScore)) {
             // High positive sentiment: attempt Rate dialog, or milestone Share dialog.
             activity.window?.decorView?.postDelayed({
-                if (activity.isFinishing || activity.isDestroyed) return@postDelayed
+                if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) return@postDelayed
                 if (!hasUserRated(activity) && shouldPromptRate(activity)) {
                     showRateDialog(activity)
                 } else if (wins > 0 && wins % 5 == 0 && shouldPromptShare(activity)) {
@@ -140,12 +145,11 @@ object AppEngagementManager {
      */
     fun showRateDialog(activity: AppCompatActivity, onDismiss: (() -> Unit)? = null) {
         if (isDialogOpen || activity.isFinishing || activity.isDestroyed) return
-        isDialogOpen = true
 
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putLong(KEY_LAST_RATE_PROMPT, System.currentTimeMillis()).apply()
 
-        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_rate_app, null)
+        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_rate_app, getInflationParent(activity), false)
         val dialog = AlertDialog.Builder(activity)
             .setView(view)
             .setCancelable(true)
@@ -180,19 +184,22 @@ object AppEngagementManager {
         }
 
         dialog.setOnDismissListener {
-            isDialogOpen = false
+            if (activeDialogRef?.get() === dialog) {
+                activeDialogRef = null
+            }
             onDismiss?.invoke()
         }
 
         try {
             if (!activity.isFinishing && !activity.isDestroyed) {
+                activeDialogRef = WeakReference(dialog)
                 dialog.show()
                 btnRate.requestFocus()
-            } else {
-                isDialogOpen = false
             }
         } catch (_: Throwable) {
-            isDialogOpen = false
+            if (activeDialogRef?.get() === dialog) {
+                activeDialogRef = null
+            }
         }
     }
 
@@ -201,12 +208,11 @@ object AppEngagementManager {
      */
     fun showShareDialog(activity: AppCompatActivity, onDismiss: (() -> Unit)? = null) {
         if (isDialogOpen || activity.isFinishing || activity.isDestroyed) return
-        isDialogOpen = true
 
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putLong(KEY_LAST_SHARE_PROMPT, System.currentTimeMillis()).apply()
 
-        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_share_app, null)
+        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_share_app, getInflationParent(activity), false)
         val dialog = AlertDialog.Builder(activity)
             .setView(view)
             .setCancelable(true)
@@ -233,19 +239,22 @@ object AppEngagementManager {
         }
 
         dialog.setOnDismissListener {
-            isDialogOpen = false
+            if (activeDialogRef?.get() === dialog) {
+                activeDialogRef = null
+            }
             onDismiss?.invoke()
         }
 
         try {
             if (!activity.isFinishing && !activity.isDestroyed) {
+                activeDialogRef = WeakReference(dialog)
                 dialog.show()
                 btnShare.requestFocus()
-            } else {
-                isDialogOpen = false
             }
         } catch (_: Throwable) {
-            isDialogOpen = false
+            if (activeDialogRef?.get() === dialog) {
+                activeDialogRef = null
+            }
         }
     }
 
@@ -259,9 +268,8 @@ object AppEngagementManager {
         onDismiss: (() -> Unit)? = null
     ) {
         if (isDialogOpen || activity.isFinishing || activity.isDestroyed) return
-        isDialogOpen = true
 
-        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_update_app, null)
+        val view = LayoutInflater.from(activity).inflate(R.layout.dialog_update_app, getInflationParent(activity), false)
         val dialog = AlertDialog.Builder(activity)
             .setView(view)
             .setCancelable(!isForce)
@@ -279,13 +287,22 @@ object AppEngagementManager {
 
         dialog.setOnKeyListener { _, _, event ->
             if (isForce) {
-                if (ControllerNavigationHelper.isBackKey(event.keyCode) && event.action == android.view.KeyEvent.ACTION_UP) {
-                    activity.finish()
-                    true
-                } else if (ControllerNavigationHelper.isConfirmKey(event.keyCode) && event.action == android.view.KeyEvent.ACTION_UP) {
-                    btnUpdate.performClick()
-                    true
-                } else false
+                val keyCode = event.keyCode
+                when {
+                    ControllerNavigationHelper.isBackKey(keyCode) -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            activity.finish()
+                        }
+                        true
+                    }
+                    keyCode == KeyEvent.KEYCODE_BUTTON_A -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            btnUpdate.performClick()
+                        }
+                        true
+                    }
+                    else -> false
+                }
             } else {
                 ControllerNavigationHelper.handleDialogKeyEvent(dialog, event)
             }
@@ -308,19 +325,22 @@ object AppEngagementManager {
         }
 
         dialog.setOnDismissListener {
-            isDialogOpen = false
+            if (activeDialogRef?.get() === dialog) {
+                activeDialogRef = null
+            }
             onDismiss?.invoke()
         }
 
         try {
             if (!activity.isFinishing && !activity.isDestroyed) {
+                activeDialogRef = WeakReference(dialog)
                 dialog.show()
                 btnUpdate.requestFocus()
-            } else {
-                isDialogOpen = false
             }
         } catch (_: Throwable) {
-            isDialogOpen = false
+            if (activeDialogRef?.get() === dialog) {
+                activeDialogRef = null
+            }
         }
     }
 
@@ -404,11 +424,13 @@ object AppEngagementManager {
         } catch (e: Throwable) {
             // Fallback for Android TV or devices without standard share intent handlers: copy to clipboard!
             try {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                val clip = android.content.ClipData.newPlainText("Share Link", shareText)
-                clipboard.setPrimaryClip(clip)
-                val msg = context.getString(R.string.share_copied)
-                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                if (clipboard != null) {
+                    val clip = android.content.ClipData.newPlainText("Share Link", shareText)
+                    clipboard.setPrimaryClip(clip)
+                    val msg = context.getString(R.string.share_copied)
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+                }
             } catch (ignored: Throwable) {}
         }
     }

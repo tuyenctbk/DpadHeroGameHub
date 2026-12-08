@@ -1,7 +1,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root_container"
     android:layout_width="600dp"
-    android:layout_height="440dp"
+    android:layout_height="wrap_content"
     android:background="@drawable/dialog_background"
     android:orientation="vertical"
     android:padding="32dp"
@@ -21,8 +21,7 @@
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
         android:clipChildren="false"
         android:clipToPadding="false"
         android:fadeScrollbars="false"

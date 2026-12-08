@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/podium_container"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:gravity="bottom|center_horizontal"
@@ -29,6 +30,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:padding="14dp"
+                android:contentDescription="@null"
                 android:scaleType="fitCenter" />
         </FrameLayout>
 
@@ -81,6 +83,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:src="@drawable/ic_trophy"
+            android:contentDescription="@null"
             android:layout_marginBottom="4dp" />
 
         <FrameLayout
@@ -96,6 +99,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:padding="18dp"
+                android:contentDescription="@null"
                 android:scaleType="fitCenter" />
         </FrameLayout>
 
@@ -155,6 +159,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:padding="14dp"
+                android:contentDescription="@null"
                 android:scaleType="fitCenter" />
         </FrameLayout>
 

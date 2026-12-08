@@ -4,18 +4,21 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.ToneGenerator
-import android.os.Handler
-import android.os.Looper
 import android.view.InputDevice
 import com.tdpham.games.R
 import java.util.concurrent.Executors
 
 object SoundManager {
     private var toneGenerator: ToneGenerator? = null
+    @Volatile
     private var isSoundEnabled = true
+    @Volatile
     private var isMusicEnabled = true
+    @Volatile
     private var soundEffectsVolume = 100
+    @Volatile
     private var musicVolume = 80
+    @Volatile
     private var prefs: SharedPreferences? = null
     private const val PREFS_NAME = "game_settings"
     private const val KEY_SOUND_ENABLED = "sound_enabled"
@@ -24,18 +27,58 @@ object SoundManager {
     private const val KEY_MUSIC_VOLUME = "music_volume"
 
     private val soundExecutor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
 
+    private val musicLock = Any()
+    @Volatile
     private var isMusicPlaying = false
     private var musicThread: Thread? = null
 
+    private val INTRO_TONES = intArrayOf(
+        ToneGenerator.TONE_DTMF_0,
+        ToneGenerator.TONE_DTMF_3,
+        ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_A,
+        ToneGenerator.TONE_PROP_PROMPT
+    )
+    private val TRIVIA_WIN_TONES = intArrayOf(
+        ToneGenerator.TONE_DTMF_1,
+        ToneGenerator.TONE_DTMF_4,
+        ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_C,
+        ToneGenerator.TONE_PROP_PROMPT
+    )
+    private val CONNECT4_WIN_TONES = intArrayOf(
+        ToneGenerator.TONE_DTMF_3,
+        ToneGenerator.TONE_DTMF_5,
+        ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_9
+    )
+    private val POWERUP_TONES = intArrayOf(
+        ToneGenerator.TONE_DTMF_1,
+        ToneGenerator.TONE_DTMF_4,
+        ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_A
+    )
+    private val LEVELUP_TONES = intArrayOf(
+        ToneGenerator.TONE_DTMF_4,
+        ToneGenerator.TONE_DTMF_6,
+        ToneGenerator.TONE_DTMF_8,
+        ToneGenerator.TONE_PROP_PROMPT
+    )
+    private val AMBIENT_MELODY = intArrayOf(
+        ToneGenerator.TONE_DTMF_1, ToneGenerator.TONE_DTMF_3,
+        ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_8, ToneGenerator.TONE_DTMF_5
+    )
+
     fun init(context: Context) {
-        val applicationContext = context.applicationContext
-        prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        isSoundEnabled = prefs?.getBoolean(KEY_SOUND_ENABLED, true) ?: true
-        isMusicEnabled = prefs?.getBoolean(KEY_MUSIC_ENABLED, true) ?: true
-        soundEffectsVolume = prefs?.getInt(KEY_SOUND_VOLUME, 100) ?: 100
-        musicVolume = prefs?.getInt(KEY_MUSIC_VOLUME, 80) ?: 80
+        val applicationContext = context.applicationContext ?: context
+        val sp = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs = sp
+        isSoundEnabled = sp.getBoolean(KEY_SOUND_ENABLED, true)
+        isMusicEnabled = sp.getBoolean(KEY_MUSIC_ENABLED, true)
+        soundEffectsVolume = sp.getInt(KEY_SOUND_VOLUME, 100).coerceIn(0, 100)
+        musicVolume = sp.getInt(KEY_MUSIC_VOLUME, 80).coerceIn(0, 100)
         activePreset = SettingsManager.getSoundProfilePreset(applicationContext)
 
         soundExecutor.execute {
@@ -80,7 +123,7 @@ object SoundManager {
         return if (gamepads.isEmpty()) {
             context.getString(R.string.no_external_gamepad)
         } else {
-            val names = gamepads.joinToString(", ") { it.name }
+            val names = gamepads.joinToString(", ") { it.name ?: "Gamepad" }
             context.getString(R.string.gamepad_connected_format, names)
         }
     }
@@ -178,8 +221,74 @@ object SoundManager {
         val queuedAt = System.currentTimeMillis()
         soundExecutor.execute {
             // Drop stale short SFX if rapid D-pad navigation backed up the queue
-            if (System.currentTimeMillis() - queuedAt > 250L) return@execute
+            if (!isSoundEnabled || soundEffectsVolume <= 0 || System.currentTimeMillis() - queuedAt > 250L) return@execute
             playToneDirect(toneType, durationMs)
+        }
+    }
+
+    private fun playTwoTone(
+        tone1: Int,
+        dur1: Int,
+        delayMs: Long,
+        tone2: Int,
+        dur2: Int,
+        maxAgeMs: Long = 250L
+    ) {
+        if (!isSoundEnabled || soundEffectsVolume <= 0) return
+        val queuedAt = System.currentTimeMillis()
+        soundExecutor.execute {
+            if (!isSoundEnabled || soundEffectsVolume <= 0 || System.currentTimeMillis() - queuedAt > maxAgeMs) return@execute
+            try {
+                playToneDirect(tone1, dur1)
+                Thread.sleep(delayMs)
+                if (!isSoundEnabled || soundEffectsVolume <= 0) return@execute
+                playToneDirect(tone2, dur2)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun playThreeTone(
+        tone1: Int,
+        dur1: Int,
+        delay1Ms: Long,
+        tone2: Int,
+        dur2: Int,
+        delay2Ms: Long,
+        tone3: Int,
+        dur3: Int,
+        maxAgeMs: Long = 350L
+    ) {
+        if (!isSoundEnabled || soundEffectsVolume <= 0) return
+        val queuedAt = System.currentTimeMillis()
+        soundExecutor.execute {
+            if (!isSoundEnabled || soundEffectsVolume <= 0 || System.currentTimeMillis() - queuedAt > maxAgeMs) return@execute
+            try {
+                playToneDirect(tone1, dur1)
+                Thread.sleep(delay1Ms)
+                if (!isSoundEnabled || soundEffectsVolume <= 0) return@execute
+                playToneDirect(tone2, dur2)
+                Thread.sleep(delay2Ms)
+                if (!isSoundEnabled || soundEffectsVolume <= 0) return@execute
+                playToneDirect(tone3, dur3)
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun playMelody(tones: IntArray, durationMs: Int, stepDelayMs: Long, maxAgeMs: Long = 450L) {
+        if (!isSoundEnabled || soundEffectsVolume <= 0) return
+        val queuedAt = System.currentTimeMillis()
+        soundExecutor.execute {
+            if (!isSoundEnabled || soundEffectsVolume <= 0 || System.currentTimeMillis() - queuedAt > maxAgeMs) return@execute
+            try {
+                for (i in tones.indices) {
+                    if (!isSoundEnabled || soundEffectsVolume <= 0) break
+                    playToneDirect(tones[i], durationMs)
+                    if (i < tones.lastIndex) {
+                        Thread.sleep(stepDelayMs)
+                    }
+                }
+            } catch (_: InterruptedException) {
+            } catch (_: Throwable) {}
         }
     }
 
@@ -191,40 +300,31 @@ object SoundManager {
     fun playGameOver() = playTone(ToneGenerator.TONE_SUP_ERROR, 350)
 
     fun playArcadeIntroSequence() {
-        if (!isSoundEnabled || soundEffectsVolume <= 0) return
-        soundExecutor.execute {
-            try {
-                val tones = intArrayOf(
-                    ToneGenerator.TONE_DTMF_0,
-                    ToneGenerator.TONE_DTMF_3,
-                    ToneGenerator.TONE_DTMF_7,
-                    ToneGenerator.TONE_DTMF_A,
-                    ToneGenerator.TONE_PROP_PROMPT
-                )
-                for (tone in tones) {
-                    playToneDirect(tone, 70)
-                    Thread.sleep(90)
-                }
-            } catch (_: InterruptedException) {}
-        }
+        playMelody(INTRO_TONES, 70, 90L, maxAgeMs = 600L)
     }
 
     fun playRetroSplashChime() {
         if (!isSoundEnabled || soundEffectsVolume <= 0) return
+        val queuedAt = System.currentTimeMillis()
         soundExecutor.execute {
+            if (!isSoundEnabled || soundEffectsVolume <= 0 || System.currentTimeMillis() - queuedAt > 600L) return@execute
             try {
                 playToneDirect(ToneGenerator.TONE_DTMF_1, 60)
                 Thread.sleep(80)
+                if (!isSoundEnabled) return@execute
                 playToneDirect(ToneGenerator.TONE_DTMF_5, 60)
                 Thread.sleep(80)
+                if (!isSoundEnabled) return@execute
                 playToneDirect(ToneGenerator.TONE_DTMF_9, 80)
                 Thread.sleep(100)
+                if (!isSoundEnabled) return@execute
                 playToneDirect(ToneGenerator.TONE_PROP_PROMPT, 180)
             } catch (_: InterruptedException) {}
         }
     }
 
     // --- SOUND PROFILES & PRESETS (Arcade, Retro, Modern) ---
+    @Volatile
     private var activePreset: SettingsManager.SoundProfilePreset = SettingsManager.SoundProfilePreset.ARCADE
 
     fun setSoundProfilePreset(preset: SettingsManager.SoundProfilePreset) {
@@ -384,28 +484,12 @@ object SoundManager {
     }
 
     fun playDpadSelect() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_4, 50)
-                    Thread.sleep(40)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_8, 60)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_4, 50, 40L, ToneGenerator.TONE_DTMF_8, 60)
     }
 
     // --- SNAKE SFX ---
     fun playSnakeEat() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_5, 50)
-                    Thread.sleep(35)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_9, 65)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_5, 50, 35L, ToneGenerator.TONE_DTMF_9, 65)
     }
 
     fun playSnakeTurn() {
@@ -415,15 +499,7 @@ object SoundManager {
     }
 
     fun playSnakeDie() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_SUP_ERROR, 160)
-                    Thread.sleep(120)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_1, 180)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_SUP_ERROR, 160, 120L, ToneGenerator.TONE_DTMF_1, 180, maxAgeMs = 400L)
     }
 
     // --- TRIVIA SFX ---
@@ -434,176 +510,54 @@ object SoundManager {
     }
 
     fun playTriviaCorrect() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_6, 60)
-                    Thread.sleep(50)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_9, 70)
-                    Thread.sleep(60)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_C, 100)
-                } catch (_: Throwable) {}
-            }
-        }
+        playThreeTone(ToneGenerator.TONE_DTMF_6, 60, 50L, ToneGenerator.TONE_DTMF_9, 70, 60L, ToneGenerator.TONE_DTMF_C, 100)
     }
 
     fun playTriviaWrong() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_SUP_ERROR, 120)
-                    Thread.sleep(90)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_1, 140)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_SUP_ERROR, 120, 90L, ToneGenerator.TONE_DTMF_1, 140, maxAgeMs = 350L)
     }
 
     fun playTriviaLifeline() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_3, 50)
-                    Thread.sleep(40)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_7, 60)
-                    Thread.sleep(50)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_B, 80)
-                } catch (_: Throwable) {}
-            }
-        }
+        playThreeTone(ToneGenerator.TONE_DTMF_3, 50, 40L, ToneGenerator.TONE_DTMF_7, 60, 50L, ToneGenerator.TONE_DTMF_B, 80)
     }
 
     fun playTriviaGauntletWin() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                val victoryTones = intArrayOf(
-                    ToneGenerator.TONE_DTMF_1,
-                    ToneGenerator.TONE_DTMF_4,
-                    ToneGenerator.TONE_DTMF_7,
-                    ToneGenerator.TONE_DTMF_C,
-                    ToneGenerator.TONE_PROP_PROMPT
-                )
-                for (t in victoryTones) {
-                    try {
-                        ensureToneGenerator()?.startTone(t, 90)
-                        Thread.sleep(85)
-                    } catch (_: Throwable) {}
-                }
-            }
-        }
+        playMelody(TRIVIA_WIN_TONES, 90, 85L, maxAgeMs = 600L)
     }
 
     // --- CASINO SFX ---
     fun playCardDeal() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_D, 40)
-                    Thread.sleep(30)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_PROP_BEEP, 35)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_D, 40, 30L, ToneGenerator.TONE_PROP_BEEP, 35)
     }
 
     fun playChipBet() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_8, 35)
-                    Thread.sleep(25)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_A, 45)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_8, 35, 25L, ToneGenerator.TONE_DTMF_A, 45)
     }
 
     fun playBlackjackWin() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_5, 70)
-                    Thread.sleep(60)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_9, 80)
-                    Thread.sleep(70)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_PROP_PROMPT, 130)
-                } catch (_: Throwable) {}
-            }
-        }
+        playThreeTone(ToneGenerator.TONE_DTMF_5, 70, 60L, ToneGenerator.TONE_DTMF_9, 80, 70L, ToneGenerator.TONE_PROP_PROMPT, 130, maxAgeMs = 500L)
     }
 
     fun playBust() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_SUP_ERROR, 160)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTone(ToneGenerator.TONE_SUP_ERROR, 160)
     }
 
     // --- CONNECT FOUR SFX ---
     fun playConnectFourDrop() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_7, 45)
-                    Thread.sleep(35)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_3, 55)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_7, 45, 35L, ToneGenerator.TONE_DTMF_3, 55)
     }
 
     fun playConnectFourWin() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                val winTones = intArrayOf(
-                    ToneGenerator.TONE_DTMF_3,
-                    ToneGenerator.TONE_DTMF_5,
-                    ToneGenerator.TONE_DTMF_7,
-                    ToneGenerator.TONE_DTMF_9
-                )
-                for (t in winTones) {
-                    try {
-                        ensureToneGenerator()?.startTone(t, 80)
-                        Thread.sleep(70)
-                    } catch (_: Throwable) {}
-                }
-            }
-        }
+        playMelody(CONNECT4_WIN_TONES, 80, 70L, maxAgeMs = 500L)
     }
 
     // --- GENERAL RETRO SFX ---
     fun playLaser() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_C, 35)
-                    Thread.sleep(25)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_7, 45)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_C, 35, 25L, ToneGenerator.TONE_DTMF_7, 45, maxAgeMs = 150L)
     }
 
     fun playPowerUp() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                val tones = intArrayOf(
-                    ToneGenerator.TONE_DTMF_1,
-                    ToneGenerator.TONE_DTMF_4,
-                    ToneGenerator.TONE_DTMF_7,
-                    ToneGenerator.TONE_DTMF_A
-                )
-                for (t in tones) {
-                    try {
-                        ensureToneGenerator()?.startTone(t, 60)
-                        Thread.sleep(50)
-                    } catch (_: Throwable) {}
-                }
-            }
-        }
+        playMelody(POWERUP_TONES, 60, 50L, maxAgeMs = 400L)
     }
 
     fun playCombo(combo: Int) {
@@ -624,115 +578,59 @@ object SoundManager {
     }
 
     fun playLevelUp() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                val melody = intArrayOf(
-                    ToneGenerator.TONE_DTMF_4,
-                    ToneGenerator.TONE_DTMF_6,
-                    ToneGenerator.TONE_DTMF_8,
-                    ToneGenerator.TONE_PROP_PROMPT
-                )
-                for (t in melody) {
-                    try {
-                        ensureToneGenerator()?.startTone(t, 90)
-                        Thread.sleep(80)
-                    } catch (_: Throwable) {}
-                }
-            }
-        }
+        playMelody(LEVELUP_TONES, 90, 80L, maxAgeMs = 500L)
     }
 
     fun playExplosion() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_SUP_ERROR, 250)
-                    Thread.sleep(150)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_0, 200)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_SUP_ERROR, 250, 150L, ToneGenerator.TONE_DTMF_0, 200, maxAgeMs = 400L)
     }
 
     fun playJump() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_4, 70)
-                    Thread.sleep(50)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_8, 70)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_4, 70, 50L, ToneGenerator.TONE_DTMF_8, 70, maxAgeMs = 200L)
     }
 
     fun playSwoosh() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_D, 50)
-                    Thread.sleep(40)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_B, 50)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_D, 50, 40L, ToneGenerator.TONE_DTMF_B, 50, maxAgeMs = 180L)
     }
 
     fun playSlice() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_2, 80)
-                    Thread.sleep(40)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_6, 80)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_2, 80, 40L, ToneGenerator.TONE_DTMF_6, 80, maxAgeMs = 180L)
     }
 
     fun playMonkeyEat() {
-        if (isSoundEnabled && soundEffectsVolume > 0) {
-            soundExecutor.execute {
-                try {
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_8, 70)
-                    Thread.sleep(50)
-                    ensureToneGenerator()?.startTone(ToneGenerator.TONE_DTMF_A, 90)
-                } catch (_: Throwable) {}
-            }
-        }
+        playTwoTone(ToneGenerator.TONE_DTMF_8, 70, 50L, ToneGenerator.TONE_DTMF_A, 90, maxAgeMs = 200L)
     }
 
     fun startAmbientMusic() {
-        if (!isMusicEnabled || musicVolume <= 0 || isMusicPlaying) return
-        isMusicPlaying = true
-        musicThread = Thread {
-            val melody = intArrayOf(
-                ToneGenerator.TONE_DTMF_1, ToneGenerator.TONE_DTMF_3,
-                ToneGenerator.TONE_DTMF_5, ToneGenerator.TONE_DTMF_7,
-                ToneGenerator.TONE_DTMF_8, ToneGenerator.TONE_DTMF_5
-            )
-            var index = 0
-            while (isMusicPlaying && isMusicEnabled) {
-                try {
-                    if (musicVolume > 0) {
-                        playTone(melody[index % melody.size], 90)
-                    }
-                    index++
-                    Thread.sleep(800)
-                } catch (_: InterruptedException) {
-                    break
-                } catch (_: Throwable) {}
+        synchronized(musicLock) {
+            if (!isMusicEnabled || musicVolume <= 0 || isMusicPlaying) return
+            isMusicPlaying = true
+            musicThread = Thread({
+                var index = 0
+                while (isMusicPlaying && isMusicEnabled && !Thread.currentThread().isInterrupted) {
+                    try {
+                        if (musicVolume > 0) {
+                            playTone(AMBIENT_MELODY[index % AMBIENT_MELODY.size], 90)
+                        }
+                        index++
+                        Thread.sleep(800)
+                    } catch (_: InterruptedException) {
+                        break
+                    } catch (_: Throwable) {}
+                }
+            }, "SoundManagerAmbientMusic").apply {
+                isDaemon = true
+                start()
             }
-        }.apply {
-            isDaemon = true
-            start()
         }
     }
 
     fun stopAmbientMusic() {
-        isMusicPlaying = false
-        musicThread?.interrupt()
-        musicThread = null
+        synchronized(musicLock) {
+            isMusicPlaying = false
+            musicThread?.interrupt()
+            musicThread = null
+        }
     }
 
     fun release() {

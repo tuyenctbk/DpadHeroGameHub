@@ -13,7 +13,6 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Collections
 import java.util.concurrent.Executors
 
 /**
@@ -111,6 +110,7 @@ class TriviaEngine(private val context: Context) {
     private var timerRunnable: Runnable? = null
     private var advanceRunnable: Runnable? = null
     @Volatile private var isReleased = false
+    @Volatile private var gauntletGeneration = 0
     private var isPaused = false
 
     init {
@@ -119,7 +119,7 @@ class TriviaEngine(private val context: Context) {
 
     fun loadSettings() {
         val prefs = context.getSharedPreferences("trivia_settings", Context.MODE_PRIVATE)
-        val catIdx = prefs.getInt(TriviaOptionsDialog.KEY_CATEGORY, 0)
+        val catIdx = prefs.getInt(TriviaOptionsDialog.KEY_CATEGORY, 0).coerceIn(0, 4)
         categoryIndex = catIdx
         categoryFilter = when (catIdx) {
             1 -> "Gaming"
@@ -136,14 +136,16 @@ class TriviaEngine(private val context: Context) {
             else -> 0
         }
         isUntimed = (timeLimitSeconds == 0)
-        gauntletLength = prefs.getInt(TriviaOptionsDialog.KEY_GAUNTLET_LENGTH, 10)
+        gauntletLength = prefs.getInt(TriviaOptionsDialog.KEY_GAUNTLET_LENGTH, 10).coerceIn(5, 30)
     }
 
     /**
      * Starts a new gauntlet by loading questions from API (with local JSON fallback).
      */
     fun startGauntlet(fetchFromApi: Boolean = true) {
+        val gen = ++gauntletGeneration
         stopTimer()
+        advanceRunnable = null
         mainHandler.removeCallbacksAndMessages(null)
         loadSettings()
 
@@ -164,9 +166,9 @@ class TriviaEngine(private val context: Context) {
             if (!backgroundExecutor.isShutdown) {
                 backgroundExecutor.execute {
                     val questions = fetchQuestionsFromApiOrFallback()
-                    if (!isReleased) {
+                    if (!isReleased && gen == gauntletGeneration) {
                         mainHandler.post {
-                            if (!isReleased) setupQuestions(questions)
+                            if (!isReleased && gen == gauntletGeneration) setupQuestions(questions)
                         }
                     }
                 }
@@ -282,11 +284,14 @@ class TriviaEngine(private val context: Context) {
         )
 
         val nextTask = Runnable {
+            advanceRunnable = null
             currentIndex++
             presentCurrentQuestion()
         }
         advanceRunnable = nextTask
-        mainHandler.postDelayed(nextTask, 2800L)
+        if (!isPaused) {
+            mainHandler.postDelayed(nextTask, 2800L)
+        }
     }
 
     /**
@@ -336,9 +341,7 @@ class TriviaEngine(private val context: Context) {
         listener?.onEngineStateChanged(state)
 
         // Track and persist score in Local Prefs & Firebase Leaderboard
-        val prefs = context.getSharedPreferences("trivia_settings", Context.MODE_PRIVATE)
-        val catIdx = prefs.getInt(TriviaOptionsDialog.KEY_CATEGORY, 0)
-        val isNewHigh = ScoreManager.updateHighScore(context, "trivia", score, catIdx)
+        val isNewHigh = ScoreManager.updateHighScore(context, "trivia", score, categoryIndex)
 
         if (correctCount >= (activeQuestions.size / 2)) {
             SoundManager.playTriviaGauntletWin()

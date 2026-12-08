@@ -11,6 +11,41 @@ object SoundEffectLibrary {
 
     private val audioExecutor = Executors.newSingleThreadExecutor()
 
+    private val LINE_CLEAR_TONES = intArrayOf(
+        ToneGenerator.TONE_DTMF_1,
+        ToneGenerator.TONE_DTMF_4,
+        ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_A
+    )
+    private val COMBO_TONES = intArrayOf(
+        ToneGenerator.TONE_DTMF_3,
+        ToneGenerator.TONE_DTMF_5,
+        ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_9,
+        ToneGenerator.TONE_DTMF_B,
+        ToneGenerator.TONE_DTMF_D
+    )
+    private val LEVEL_UP_MELODY = intArrayOf(
+        ToneGenerator.TONE_DTMF_1,
+        ToneGenerator.TONE_DTMF_3,
+        ToneGenerator.TONE_DTMF_5,
+        ToneGenerator.TONE_DTMF_7,
+        ToneGenerator.TONE_DTMF_9,
+        ToneGenerator.TONE_DTMF_D
+    )
+    private val VICTORY_NOTES = intArrayOf(
+        ToneGenerator.TONE_DTMF_1,
+        ToneGenerator.TONE_DTMF_5,
+        ToneGenerator.TONE_DTMF_1,
+        ToneGenerator.TONE_DTMF_5,
+        ToneGenerator.TONE_DTMF_9,
+        ToneGenerator.TONE_DTMF_D
+    )
+    private val VICTORY_DURATIONS = intArrayOf(80, 80, 80, 80, 140, 260)
+
+    private fun isAudioActive(): Boolean =
+        SoundManager.isSoundEnabled() && SoundManager.getSoundEffectsVolume() > 0
+
     enum class SoundEffectEvent {
         MOVE,
         JUMP,
@@ -36,6 +71,7 @@ object SoundEffectLibrary {
      * Universal dispatcher for game events with optional combo multiplier level.
      */
     fun play(event: SoundEffectEvent, comboLevel: Int = 1) {
+        if (!isAudioActive()) return
         when (event) {
             SoundEffectEvent.MOVE -> SoundManager.playDpadMove()
             SoundEffectEvent.JUMP -> playJump()
@@ -60,7 +96,10 @@ object SoundEffectLibrary {
 
     // --- RANK 2: 4096 / 2048 TILE MERGE PITCH SCALING ---
     fun playTileMerge(tileValue: Int) {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 200L) return@execute
             val tone = when (tileValue) {
                 4 -> ToneGenerator.TONE_DTMF_1
                 8 -> ToneGenerator.TONE_DTMF_2
@@ -79,7 +118,9 @@ object SoundEffectLibrary {
             if (tileValue >= 256) {
                 try {
                     Thread.sleep(45)
-                    SoundManager.playTone(ToneGenerator.TONE_DTMF_D, 90)
+                    if (isAudioActive()) {
+                        SoundManager.playTone(ToneGenerator.TONE_DTMF_D, 90)
+                    }
                 } catch (_: InterruptedException) {}
             }
         }
@@ -87,12 +128,17 @@ object SoundEffectLibrary {
 
     // --- RANK 4: RETRO DRIVER / ROAD RACER ---
     fun playEngineBoost() {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 250L) return@execute
             SoundManager.playTone(ToneGenerator.TONE_DTMF_3, 40)
             try {
                 Thread.sleep(30)
+                if (!isAudioActive()) return@execute
                 SoundManager.playTone(ToneGenerator.TONE_DTMF_6, 60)
                 Thread.sleep(40)
+                if (!isAudioActive()) return@execute
                 SoundManager.playTone(ToneGenerator.TONE_DTMF_9, 80)
             } catch (_: InterruptedException) {}
         }
@@ -104,29 +150,36 @@ object SoundEffectLibrary {
 
     // --- RANK 5: TETRIS / BRICK BREAK / STARFIGHTER ---
     fun playLineClear(lineCount: Int) {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
-            val steps = lineCount.coerceIn(1, 4)
-            val tones = intArrayOf(
-                ToneGenerator.TONE_DTMF_1,
-                ToneGenerator.TONE_DTMF_4,
-                ToneGenerator.TONE_DTMF_7,
-                ToneGenerator.TONE_DTMF_A
-            )
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 300L) return@execute
+            val steps = lineCount.coerceIn(1, LINE_CLEAR_TONES.size)
             for (i in 0 until steps) {
-                SoundManager.playTone(tones[i], 50)
-                try {
-                    Thread.sleep(45)
-                } catch (_: InterruptedException) {}
+                if (!isAudioActive()) break
+                SoundManager.playTone(LINE_CLEAR_TONES[i], 50)
+                if (i < steps - 1) {
+                    try {
+                        Thread.sleep(45)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
             }
         }
     }
 
     fun playJump() {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 200L) return@execute
             SoundManager.playTone(ToneGenerator.TONE_DTMF_1, 35)
             try {
                 Thread.sleep(25)
-                SoundManager.playTone(ToneGenerator.TONE_DTMF_5, 55)
+                if (isAudioActive()) {
+                    SoundManager.playTone(ToneGenerator.TONE_DTMF_5, 55)
+                }
             } catch (_: InterruptedException) {}
         }
     }
@@ -140,11 +193,16 @@ object SoundEffectLibrary {
     }
 
     fun playLaserFire() {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 150L) return@execute
             SoundManager.playTone(ToneGenerator.TONE_DTMF_D, 30)
             try {
                 Thread.sleep(20)
-                SoundManager.playTone(ToneGenerator.TONE_DTMF_9, 40)
+                if (isAudioActive()) {
+                    SoundManager.playTone(ToneGenerator.TONE_DTMF_9, 40)
+                }
             } catch (_: InterruptedException) {}
         }
     }
@@ -154,60 +212,59 @@ object SoundEffectLibrary {
     }
 
     fun playComboArpeggio(combo: Int) {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
-            val tones = intArrayOf(
-                ToneGenerator.TONE_DTMF_3,
-                ToneGenerator.TONE_DTMF_5,
-                ToneGenerator.TONE_DTMF_7,
-                ToneGenerator.TONE_DTMF_9,
-                ToneGenerator.TONE_DTMF_B,
-                ToneGenerator.TONE_DTMF_D
-            )
-            val count = (combo + 1).coerceIn(2, tones.size)
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 300L) return@execute
+            val count = (combo + 1).coerceIn(2, COMBO_TONES.size)
             for (i in 0 until count) {
-                SoundManager.playTone(tones[i], 45)
-                try {
-                    Thread.sleep(40)
-                } catch (_: InterruptedException) {}
+                if (!isAudioActive()) break
+                SoundManager.playTone(COMBO_TONES[i], 45)
+                if (i < count - 1) {
+                    try {
+                        Thread.sleep(40)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
             }
         }
     }
 
     fun playLevelUp() {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
-            val melody = intArrayOf(
-                ToneGenerator.TONE_DTMF_1,
-                ToneGenerator.TONE_DTMF_3,
-                ToneGenerator.TONE_DTMF_5,
-                ToneGenerator.TONE_DTMF_7,
-                ToneGenerator.TONE_DTMF_9,
-                ToneGenerator.TONE_DTMF_D
-            )
-            for (tone in melody) {
-                SoundManager.playTone(tone, 65)
-                try {
-                    Thread.sleep(55)
-                } catch (_: InterruptedException) {}
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 500L) return@execute
+            for (i in LEVEL_UP_MELODY.indices) {
+                if (!isAudioActive()) break
+                SoundManager.playTone(LEVEL_UP_MELODY[i], 65)
+                if (i < LEVEL_UP_MELODY.lastIndex) {
+                    try {
+                        Thread.sleep(55)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
             }
         }
     }
 
     fun playVictoryFanfare() {
+        if (!isAudioActive()) return
+        val queuedAt = System.currentTimeMillis()
         audioExecutor.execute {
-            val victoryNotes = intArrayOf(
-                ToneGenerator.TONE_DTMF_1,
-                ToneGenerator.TONE_DTMF_5,
-                ToneGenerator.TONE_DTMF_1,
-                ToneGenerator.TONE_DTMF_5,
-                ToneGenerator.TONE_DTMF_9,
-                ToneGenerator.TONE_DTMF_D
-            )
-            val durations = intArrayOf(80, 80, 80, 80, 140, 260)
-            for (i in victoryNotes.indices) {
-                SoundManager.playTone(victoryNotes[i], durations[i])
-                try {
-                    Thread.sleep(durations[i] + 30L)
-                } catch (_: InterruptedException) {}
+            if (!isAudioActive() || System.currentTimeMillis() - queuedAt > 600L) return@execute
+            for (i in VICTORY_NOTES.indices) {
+                if (!isAudioActive()) break
+                SoundManager.playTone(VICTORY_NOTES[i], VICTORY_DURATIONS[i])
+                if (i < VICTORY_NOTES.lastIndex) {
+                    try {
+                        Thread.sleep(VICTORY_DURATIONS[i] + 30L)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                }
             }
         }
     }

@@ -25,9 +25,64 @@ class FroggyCrossView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
+    companion object {
+        private const val COLOR_LOG_BROWN = 0xFF8D6E63.toInt()
+        private const val COLOR_GRASS_BG = 0xFF2E7D32.toInt()
+        private const val COLOR_GRASS_TUFT = 0xFF1B5E20.toInt()
+        private const val COLOR_ROAD_BG = 0xFF212121.toInt()
+        private const val COLOR_ROAD_DASH = 0xFFFFD54F.toInt()
+        private const val COLOR_RIVER_BG = 0xFF0277BD.toInt()
+        private const val COLOR_RAIL_BG = 0xFF37474F.toInt()
+        private const val COLOR_RAIL_TIE = 0xFF4E342E.toInt()
+        private const val COLOR_RAIL_STEEL = 0xFFB0BEC5.toInt()
+        private const val COLOR_LAVA_BG = 0xFFBF360C.toInt()
+        private const val COLOR_LAVA_GLOW = 0xFFFF6D00.toInt()
+
+        private const val COLOR_FROG_GOLD = 0xFFFFD700.toInt()
+        private const val COLOR_FROG_PURPLE = 0xFF673AB7.toInt()
+        private const val COLOR_FROG_GREEN = 0xFF4CAF50.toInt()
+        private const val COLOR_FROG_BLUE_LIMB = 0xFF1E88E5.toInt()
+        private const val COLOR_FROG_PURPLE_LIMB = 0xFF4527A0.toInt()
+        private const val COLOR_FROG_RED_SPOT = 0xFFE53935.toInt()
+        private const val COLOR_FROG_PINK_CHEEK = 0xFFFFCDD2.toInt()
+        private const val COLOR_FROG_SHADOW = 0x33000000
+        private const val COLOR_FROG_YELLOW_THROAT = 0xFFFFEB3B.toInt()
+        private const val COLOR_FROG_ORANGE_EYE = 0xFFFF9800.toInt()
+
+        private const val COLOR_TRUCK_BODY = 0xFFF57C00.toInt()
+        private const val COLOR_TRUCK_CAB = 0xFFFFE082.toInt()
+        private const val COLOR_MOTO_CYAN = 0xFF00E5FF.toInt()
+        private const val COLOR_CAR_PURPLE = 0xFF8E24AA.toInt()
+        private const val COLOR_WINDSHIELD = 0xFFB3E5FC.toInt()
+        private const val COLOR_TURTLE_SHELL = 0xFF00695C.toInt()
+        private const val COLOR_TURTLE_LIMB = 0xFF00897B.toInt()
+        private const val COLOR_LOG_DARK = 0xFF5D4037.toInt()
+        private const val COLOR_LOG_BARK = 0xFF3E2723.toInt()
+        private const val COLOR_TRAIN_FRONT = 0xFF263238.toInt()
+        private const val COLOR_TRAIN_CAR_RED = 0xFFC62828.toInt()
+        private const val COLOR_TRAIN_CAR_BLUE = 0xFF1565C0.toInt()
+        private const val COLOR_BULLET_BODY = 0xFFECEFF1.toInt()
+        private const val COLOR_BULLET_STRIPE = 0xFFD50000.toInt()
+        private const val COLOR_SKULL_EYES = 0xFFDD2C00.toInt()
+        private const val COLOR_OBSIDIAN_GLOW = 0xFFFF3D00.toInt()
+    }
+
     override var gameKey: String = "froggy_cross"
     override var onGameOver: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var frameNow = 0L
+
+    private val strScoreLabel by lazy { context.getString(R.string.score_label) }
+    private val strLivesLabel by lazy { context.getString(R.string.lives_label) }
+    private val strBestLabel by lazy { context.getString(R.string.best_label) }
+    private val strLevelLabel by lazy { context.getString(R.string.level_label) }
+    private val strMenuHint by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strVictory by lazy { context.getString(R.string.victory_label) }
+    private val strContinueHint by lazy { context.getString(R.string.continue_hint) }
+    private val strGameFroggy by lazy { context.getString(R.string.game_froggy) }
+    private val strStartGame by lazy { context.getString(R.string.start_game) }
 
     enum class TerrainType {
         GRASS,
@@ -84,11 +139,11 @@ class FroggyCrossView @JvmOverloads constructor(
     private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || isLevelCleared) {
+            if ((gameOver || isLevelCleared) && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                animHandler.postDelayed(this, 33)
             }
-            animHandler.postDelayed(this, 50)
         }
     }
 
@@ -116,21 +171,24 @@ class FroggyCrossView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasPaused = gamePaused
             resetGame()
             isInitialized = true
+            if (!wasPaused) {
+                startGame()
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun startGame() {
@@ -148,11 +206,11 @@ class FroggyCrossView @JvmOverloads constructor(
     }
     override fun resume() {
         requestFocus()
+        if (gameOver || isLevelCleared) return
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        invalidate()
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
@@ -239,7 +297,7 @@ class FroggyCrossView @JvmOverloads constructor(
                         else -> 4.5f
                     }
                     repeat(3) { i ->
-                        entities.add(Entity(i * spacing, length, Color.parseColor("#8D6E63"), true, subType = sub))
+                        entities.add(Entity(i * spacing, length, COLOR_LOG_BROWN, true, subType = sub))
                     }
                     lanes.add(Lane(r, speed, entities, true))
                 }
@@ -294,8 +352,10 @@ class FroggyCrossView @JvmOverloads constructor(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (gameOver) {
+            if (event != null && event.repeatCount > 0) return true
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
@@ -306,12 +366,15 @@ class FroggyCrossView @JvmOverloads constructor(
             return super.onKeyDown(keyCode, event)
         }
         if (isLevelCleared) {
+            if (event != null && event.repeatCount > 0) return true
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
                 isLevelCleared = false
+                celebrationManager.clear()
                 resetFrog()
                 resume()
                 return true
@@ -324,9 +387,11 @@ class FroggyCrossView @JvmOverloads constructor(
         }
         if (gamePaused && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             )) {
+            if (event != null && event.repeatCount > 0) return true
             resume()
             return true
         }
@@ -392,6 +457,13 @@ class FroggyCrossView @JvmOverloads constructor(
                 resume()
                 return true
             }
+            if (isLevelCleared) {
+                isLevelCleared = false
+                celebrationManager.clear()
+                resetFrog()
+                resume()
+                return true
+            }
             if (gamePaused) {
                 resume()
                 return true
@@ -450,6 +522,7 @@ class FroggyCrossView @JvmOverloads constructor(
         if (lives <= 0) {
             gameOver = true
             gamePaused = true
+            val oldBest = best
             val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, currentDifficultyIndex)
             if (isNewHigh) best = score
             celebrationManager.startOutcome(
@@ -458,8 +531,12 @@ class FroggyCrossView @JvmOverloads constructor(
                 isWin = false,
                 isNewHigh = isNewHigh,
                 score = score,
-                highScore = best
+                highScore = oldBest
             )
+            animHandler.removeCallbacks(animRunnable)
+            if (celebrationManager.isActive()) {
+                animHandler.post(animRunnable)
+            }
             onGameOver?.invoke(score)
         } else {
             resetFrog()
@@ -467,10 +544,8 @@ class FroggyCrossView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-            invalidate()
-        }
+        if (width <= 0 || height <= 0) return
+        frameNow = System.currentTimeMillis()
 
         cellW = width.toFloat() / cols
         cellH = height.toFloat() / rows
@@ -480,9 +555,9 @@ class FroggyCrossView @JvmOverloads constructor(
             val terrain = getTerrainType(r)
             when (terrain) {
                 TerrainType.GRASS -> {
-                    paint.color = Color.parseColor("#2E7D32")
+                    paint.color = COLOR_GRASS_BG
                     canvas.drawRect(0f, r * cellH, width.toFloat(), (r + 1) * cellH, paint)
-                    paint.color = Color.parseColor("#1B5E20")
+                    paint.color = COLOR_GRASS_TUFT
                     paint.strokeWidth = 2f
                     repeat(4) { idx ->
                         val gx = (idx * 3 + 1) * (width / 12f)
@@ -491,39 +566,39 @@ class FroggyCrossView @JvmOverloads constructor(
                     }
                 }
                 TerrainType.ROAD -> {
-                    paint.color = Color.parseColor("#212121")
+                    paint.color = COLOR_ROAD_BG
                     canvas.drawRect(0f, r * cellH, width.toFloat(), (r + 1) * cellH, paint)
-                    paint.color = Color.parseColor("#FFD54F")
+                    paint.color = COLOR_ROAD_DASH
                     paint.strokeWidth = 3f
                     paint.pathEffect = roadDashEffect
                     canvas.drawLine(0f, r * cellH + cellH / 2, width.toFloat(), r * cellH + cellH / 2, paint)
                     paint.pathEffect = null
                 }
                 TerrainType.RIVER -> {
-                    paint.color = Color.parseColor("#0277BD")
+                    paint.color = COLOR_RIVER_BG
                     canvas.drawRect(0f, r * cellH, width.toFloat(), (r + 1) * cellH, paint)
                 }
                 TerrainType.RAILROAD -> {
-                    paint.color = Color.parseColor("#37474F")
+                    paint.color = COLOR_RAIL_BG
                     canvas.drawRect(0f, r * cellH, width.toFloat(), (r + 1) * cellH, paint)
-                    paint.color = Color.parseColor("#4E342E")
+                    paint.color = COLOR_RAIL_TIE
                     val tieWidth = 14f
                     val tieSpacing = width / 12f
                     paint.style = Paint.Style.FILL
                     for (i in 0..12) {
                         canvas.drawRect(i * tieSpacing + tieSpacing/2 - tieWidth/2, r * cellH + cellH * 0.15f, i * tieSpacing + tieSpacing/2 + tieWidth/2, r * cellH + cellH * 0.85f, paint)
                     }
-                    paint.color = Color.parseColor("#B0BEC5")
+                    paint.color = COLOR_RAIL_STEEL
                     paint.strokeWidth = 6f
                     canvas.drawLine(0f, r * cellH + cellH * 0.3f, width.toFloat(), r * cellH + cellH * 0.3f, paint)
                     canvas.drawLine(0f, r * cellH + cellH * 0.7f, width.toFloat(), r * cellH + cellH * 0.7f, paint)
                 }
                 TerrainType.LAVA -> {
-                    paint.color = Color.parseColor("#BF360C")
+                    paint.color = COLOR_LAVA_BG
                     canvas.drawRect(0f, r * cellH, width.toFloat(), (r + 1) * cellH, paint)
-                    paint.color = Color.parseColor("#FF6D00")
+                    paint.color = COLOR_LAVA_GLOW
                     paint.strokeWidth = 4f
-                    val timePulse = (System.currentTimeMillis() / 200L) % 4
+                    val timePulse = (frameNow / 200L) % 4
                     repeat(3) { idx ->
                         val lx = (idx * 4 + timePulse) * (width / 13f)
                         canvas.drawLine(lx, r * cellH + cellH * 0.2f, lx + 30f, r * cellH + cellH * 0.5f, paint)
@@ -532,8 +607,6 @@ class FroggyCrossView @JvmOverloads constructor(
                 }
             }
         }
-
-        // update() - Moved to gameLoop
 
         // Draw Entities
         for (lane in lanes) {
@@ -550,7 +623,7 @@ class FroggyCrossView @JvmOverloads constructor(
         }
 
         // Improved Jump Animation (Squash & Stretch + Jump Arc Translation)
-        val now = System.currentTimeMillis()
+        val now = frameNow
         val elapsed = now - jumpStartTime
         val isJumping = elapsed < JUMP_DURATION
         
@@ -571,7 +644,6 @@ class FroggyCrossView @JvmOverloads constructor(
                 animScaleY = 1.0f - 0.2f * sin(progress * PI.toFloat()).toFloat()
                 animScaleX = 1.0f + 0.15f * sin(progress * PI.toFloat()).toFloat()
             }
-            invalidate() // Keep animating during jump
         }
         
         val frogRadius = cellH * 0.35f
@@ -579,19 +651,19 @@ class FroggyCrossView @JvmOverloads constructor(
         val fy = frogR * cellH + cellH / 2 + animOffsetY
 
         val bodyColor = when(selectedFrogType) {
-            1 -> Color.parseColor("#FFD700") // Gold (Golden Dart)
-            2 -> Color.parseColor("#673AB7") // Purple (Bullfrog)
-            else -> Color.parseColor("#4CAF50") // Green (Classic)
+            1 -> COLOR_FROG_GOLD // Gold (Golden Dart)
+            2 -> COLOR_FROG_PURPLE // Purple (Bullfrog)
+            else -> COLOR_FROG_GREEN // Green (Classic)
         }
         val limbColor = when(selectedFrogType) {
-            1 -> Color.parseColor("#1E88E5") // Blue limbs
-            2 -> Color.parseColor("#4527A0") // Darker purple limbs
-            else -> Color.parseColor("#2E7D32") // Darker green limbs
+            1 -> COLOR_FROG_BLUE_LIMB // Blue limbs
+            2 -> COLOR_FROG_PURPLE_LIMB // Darker purple limbs
+            else -> COLOR_GRASS_BG // Darker green limbs
         }
         val cheekColor = when(selectedFrogType) {
-            1 -> Color.parseColor("#E53935") // Red spots
-            2 -> Color.parseColor("#FFD54F") // Yellow throat/spots
-            else -> Color.parseColor("#FFCDD2") // Pink cheeks
+            1 -> COLOR_FROG_RED_SPOT // Red spots
+            2 -> COLOR_ROAD_DASH // Yellow throat/spots
+            else -> COLOR_FROG_PINK_CHEEK // Pink cheeks
         }
 
         canvas.save()
@@ -599,7 +671,7 @@ class FroggyCrossView @JvmOverloads constructor(
         canvas.scale(animScaleX, animScaleY)
 
         // Draw shadow (translate slightly down, draw translucent circle)
-        paint.color = Color.parseColor("#33000000")
+        paint.color = COLOR_FROG_SHADOW
         canvas.drawCircle(0f, 5f, frogRadius, paint)
 
         // Crouch legs
@@ -616,17 +688,17 @@ class FroggyCrossView @JvmOverloads constructor(
         // Spots/details
         if (selectedFrogType == 1) {
             // Gold spots on blue limbs
-            paint.color = Color.parseColor("#FFD700")
+            paint.color = COLOR_FROG_GOLD
             canvas.drawCircle(-frogRadius * 0.7f, frogRadius * 0.5f, 3f, paint)
             canvas.drawCircle(frogRadius * 0.7f, frogRadius * 0.5f, 3f, paint)
         } else if (selectedFrogType == 2) {
             // Yellow throat overlay
-            paint.color = Color.parseColor("#FFEB3B")
+            paint.color = COLOR_FROG_YELLOW_THROAT
             canvas.drawCircle(0f, frogRadius * 0.4f, frogRadius * 0.5f, paint)
         }
 
         // Eyes
-        val eyeColor = if (selectedFrogType == 2) Color.parseColor("#FF9800") else Color.WHITE
+        val eyeColor = if (selectedFrogType == 2) COLOR_FROG_ORANGE_EYE else Color.WHITE
         paint.color = eyeColor
         canvas.drawCircle(-frogRadius * 0.35f, -frogRadius * 0.35f, frogRadius * 0.28f, paint)
         canvas.drawCircle(frogRadius * 0.35f, -frogRadius * 0.35f, frogRadius * 0.28f, paint)
@@ -650,43 +722,49 @@ class FroggyCrossView @JvmOverloads constructor(
 
         canvas.restore()
 
-        // HUD
+        // HUD with sleek translucent top bar backdrop so text pops over grass & moving logs
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.WHITE
-        paint.textSize = 34f
         paint.style = Paint.Style.FILL
-        val hudY = max(55f, height * 0.065f)
+        val hudY = max(52f, height * 0.058f)
         val leftX = max(45f, width * 0.04f)
         val rightX = min(width - 45f, width * 0.96f)
-        
+        paint.color = Color.argb(150, 8, 16, 24)
+        canvas.drawRect(0f, 0f, width.toFloat(), hudY + 18f, paint)
+
+        paint.color = Color.WHITE
+        paint.textSize = 34f
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("${context.getString(R.string.score_label)}: $score  ${context.getString(R.string.lives_label)}: $lives", leftX, hudY, paint)
+        canvas.drawText("$strScoreLabel: $score  $strLivesLabel: $lives", leftX, hudY, paint)
         
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${context.getString(R.string.best_label)}: $best", rightX, hudY, paint)
+        canvas.drawText("$strBestLabel: $best", rightX, hudY, paint)
 
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.LTGRAY
-        canvas.drawText("${context.getString(R.string.level_label)}: ${currentDifficultyIndex + 1}", width / 2f, hudY, paint)
+        canvas.drawText("$strLevelLabel: ${currentDifficultyIndex + 1}", width / 2f, hudY, paint)
 
-        // Quick Hint (Top/Left)
+        // Quick Hint pill cleanly tucked below top HUD bar
         if (hintShowFrames > 0) {
             paint.textAlign = Paint.Align.LEFT
-            paint.textSize = 26f
+            paint.textSize = 24f
+            val alpha = (hintShowFrames * 3).coerceAtMost(230)
+            val hw = paint.measureText(strMenuHint)
+            paint.color = Color.argb((alpha * 0.7f).toInt(), 8, 16, 24)
+            canvas.drawRoundRect(leftX - 12f, hudY + 24f, leftX + hw + 12f, hudY + 58f, 12f, 12f, paint)
             paint.color = Color.WHITE
-            paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY + 40f, paint)
+            paint.alpha = alpha
+            canvas.drawText(strMenuHint, leftX, hudY + 48f, paint)
             paint.alpha = 255
         }
 
         if (gameOver) {
-            drawOverlay(canvas, context.getString(R.string.game_over), "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            drawOverlay(canvas, strGameOver, "$strScoreLabel: $score\n$strRestartHint")
         } else if (isLevelCleared) {
-            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else context.getString(R.string.victory_label)
-            drawOverlay(canvas, title, "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.continue_hint)}")
+            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else strVictory
+            drawOverlay(canvas, title, "$strScoreLabel: $score\n$strContinueHint")
         } else if (gamePaused) {
-            drawOverlay(canvas, context.getString(R.string.game_froggy), context.getString(R.string.start_game))
+            drawOverlay(canvas, strGameFroggy, strStartGame)
         }
 
         if (gameOver || isLevelCleared) {
@@ -701,11 +779,11 @@ class FroggyCrossView @JvmOverloads constructor(
         when (terrain) {
             TerrainType.ROAD -> {
                 if (sub == 1) { // Cargo Truck
-                    paint.color = Color.parseColor("#F57C00")
+                    paint.color = COLOR_TRUCK_BODY
                     canvas.drawRoundRect(rect.left, rect.top, rect.right - rect.width()*0.25f, rect.bottom, 6f, 6f, paint)
-                    paint.color = Color.parseColor("#FFE082")
+                    paint.color = COLOR_TRUCK_CAB
                     canvas.drawRoundRect(rect.right - rect.width()*0.27f, rect.top + 4, rect.right, rect.bottom - 4, 8f, 8f, paint)
-                    paint.color = Color.parseColor("#37474F")
+                    paint.color = COLOR_RAIL_BG
                     val wx1 = if (speed > 0) rect.right - rect.width() * 0.12f else rect.right - rect.width() * 0.22f
                     val wx2 = if (speed > 0) rect.right - rect.width() * 0.04f else rect.right - rect.width() * 0.14f
                     canvas.drawRect(wx1, rect.top + 8, wx2, rect.bottom - 8, paint)
@@ -715,7 +793,7 @@ class FroggyCrossView @JvmOverloads constructor(
                     canvas.drawCircle(rect.left + 20, rect.bottom, 10f, paint)
                     canvas.drawCircle(rect.right - 20, rect.bottom, 10f, paint)
                 } else if (sub == 2) { // Motorcycle
-                    paint.color = Color.parseColor("#00E5FF")
+                    paint.color = COLOR_MOTO_CYAN
                     val cy = rect.top + rect.height() / 2f
                     canvas.drawRoundRect(rect.left + 5, cy - 8, rect.right - 5, cy + 8, 4f, 4f, paint)
                     paint.color = Color.BLACK
@@ -726,9 +804,9 @@ class FroggyCrossView @JvmOverloads constructor(
                     canvas.drawCircle(rect.right - 12, cy, 4f, paint)
                 } else { // Sports Car
                     val carColor = when (r % 3) {
-                        0 -> Color.parseColor("#E53935")
-                        1 -> Color.parseColor("#1E88E5")
-                        else -> Color.parseColor("#8E24AA")
+                        0 -> COLOR_FROG_RED_SPOT
+                        1 -> COLOR_FROG_BLUE_LIMB
+                        else -> COLOR_CAR_PURPLE
                     }
                     paint.color = carColor
                     canvas.drawRoundRect(rect, 10f, 10f, paint)
@@ -737,7 +815,7 @@ class FroggyCrossView @JvmOverloads constructor(
                     canvas.drawCircle(rect.right - 15, rect.top, 8f, paint)
                     canvas.drawCircle(rect.left + 15, rect.bottom, 8f, paint)
                     canvas.drawCircle(rect.right - 15, rect.bottom, 8f, paint)
-                    paint.color = Color.parseColor("#B3E5FC")
+                    paint.color = COLOR_WINDSHIELD
                     val wx1 = if (speed > 0) rect.right - rect.width() * 0.4f else rect.left + rect.width() * 0.15f
                     val wx2 = if (speed > 0) rect.right - rect.width() * 0.15f else rect.left + rect.width() * 0.4f
                     canvas.drawRect(wx1, rect.top + 8, wx2, rect.bottom - 8, paint)
@@ -753,12 +831,12 @@ class FroggyCrossView @JvmOverloads constructor(
             }
             TerrainType.RIVER -> {
                 if (sub == 1) { // Lilypad
-                    paint.color = Color.parseColor("#4CAF50")
+                    paint.color = COLOR_FROG_GREEN
                     val cx = rect.left + rect.width() / 2
                     val cy = rect.top + rect.height() / 2
                     val rd = rect.height() * 0.45f
                     canvas.drawCircle(cx, cy, rd, paint)
-                    paint.color = Color.parseColor("#0277BD")
+                    paint.color = COLOR_RIVER_BG
                     tempPath.reset()
                     tempPath.moveTo(cx, cy)
                     val angle = 30f
@@ -767,31 +845,31 @@ class FroggyCrossView @JvmOverloads constructor(
                     tempPath.close()
                     canvas.drawPath(tempPath, paint)
                 } else if (sub == 2) { // Turtle
-                    paint.color = Color.parseColor("#00695C")
+                    paint.color = COLOR_TURTLE_SHELL
                     val cx = rect.left + rect.width() / 2
                     val cy = rect.top + rect.height() / 2
                     val rx = rect.width() * 0.4f
                     val ry = rect.height() * 0.4f
                     canvas.drawOval(cx - rx, cy - ry, cx + rx, cy + ry, paint)
-                    paint.color = Color.parseColor("#00897B")
+                    paint.color = COLOR_TURTLE_LIMB
                     canvas.drawCircle(cx - rx * 0.7f, cy - ry * 0.7f, 6f, paint)
                     canvas.drawCircle(cx + rx * 0.7f, cy - ry * 0.7f, 6f, paint)
                     canvas.drawCircle(cx - rx * 0.7f, cy + ry * 0.7f, 6f, paint)
                     canvas.drawCircle(cx + rx * 0.7f, cy + ry * 0.7f, 6f, paint)
                     canvas.drawCircle(if (speed > 0) cx + rx else cx - rx, cy, 8f, paint)
                 } else { // Log
-                    paint.color = Color.parseColor("#5D4037")
+                    paint.color = COLOR_LOG_DARK
                     canvas.drawRoundRect(rect, 12f, 12f, paint)
-                    paint.color = Color.parseColor("#8D6E63")
+                    paint.color = COLOR_LOG_BROWN
                     canvas.drawCircle(rect.left + 15, rect.top + rect.height()/2, 10f, paint)
                     canvas.drawCircle(rect.right - 15, rect.top + rect.height()/2, 10f, paint)
-                    paint.color = Color.parseColor("#3E2723")
+                    paint.color = COLOR_LOG_BARK
                     paint.strokeWidth = 3f
                     paint.style = Paint.Style.STROKE
                     canvas.drawLine(rect.left + 35, rect.top + 12, rect.right - 35, rect.top + 12, paint)
                     canvas.drawLine(rect.left + 25, rect.bottom - 12, rect.right - 25, rect.bottom - 12, paint)
                     paint.style = Paint.Style.FILL
-                    paint.color = Color.parseColor("#4CAF50")
+                    paint.color = COLOR_FROG_GREEN
                     canvas.drawCircle(rect.left + rect.width()/2, rect.top + 2, 8f, paint)
                 }
             }
@@ -805,15 +883,15 @@ class FroggyCrossView @JvmOverloads constructor(
                         val sr = sl + segmentW
                         val isFront = (speed > 0 && i == numSegments - 1) || (speed < 0 && i == 0)
                         if (isFront) {
-                            paint.color = Color.parseColor("#263238")
+                            paint.color = COLOR_TRAIN_FRONT
                             canvas.drawRoundRect(sl + 2, rect.top + 2, sr - 2, rect.bottom - 2, 6f, 6f, paint)
-                            paint.color = Color.parseColor("#FFD54F")
+                            paint.color = COLOR_ROAD_DASH
                             canvas.drawRect(if (speed > 0) sr - 8 else sl + 2, rect.top + 8, if (speed > 0) sr - 2 else sl + 8, rect.bottom - 8, paint)
                         } else {
                             paint.color = when (i % 3) {
-                                0 -> Color.parseColor("#C62828")
-                                1 -> Color.parseColor("#1565C0")
-                                else -> Color.parseColor("#2E7D32")
+                                0 -> COLOR_TRAIN_CAR_RED
+                                1 -> COLOR_TRAIN_CAR_BLUE
+                                else -> COLOR_GRASS_BG
                             }
                             canvas.drawRoundRect(sl + 4, rect.top + 4, sr - 4, rect.bottom - 4, 4f, 4f, paint)
                             paint.color = Color.BLACK
@@ -821,28 +899,28 @@ class FroggyCrossView @JvmOverloads constructor(
                         }
                     }
                 } else if (sub == 2) { // Handcart
-                    paint.color = Color.parseColor("#8D6E63")
+                    paint.color = COLOR_LOG_BROWN
                     canvas.drawRoundRect(rect.left + 5, rect.top + 6, rect.right - 5, rect.bottom - 6, 4f, 4f, paint)
                     paint.color = Color.DKGRAY
                     paint.strokeWidth = 4f
                     val cx = rect.left + rect.width() / 2f
                     val cy = rect.top + rect.height() / 2f
                     canvas.drawLine(cx - 10f, cy, cx + 10f, cy, paint)
-                    paint.color = Color.parseColor("#B0BEC5")
-                    val leverOffset = 10f * sin((System.currentTimeMillis() / 120f)).toFloat()
+                    paint.color = COLOR_RAIL_STEEL
+                    val leverOffset = 10f * sin((frameNow / 120f)).toFloat()
                     canvas.drawLine(cx, cy, cx, cy - 12f + leverOffset, paint)
                     canvas.drawLine(cx - 8f, cy - 12f + leverOffset, cx + 8f, cy - 12f + leverOffset, paint)
                 } else { // Bullet Train
-                    paint.color = Color.parseColor("#ECEFF1")
+                    paint.color = COLOR_BULLET_BODY
                     canvas.drawRoundRect(rect, 15f, 15f, paint)
-                    paint.color = Color.parseColor("#D50000")
+                    paint.color = COLOR_BULLET_STRIPE
                     canvas.drawRect(rect.left, rect.top + rect.height() * 0.4f, rect.right, rect.top + rect.height() * 0.6f, paint)
-                    paint.color = Color.parseColor("#263238")
+                    paint.color = COLOR_TRAIN_FRONT
                     val windowW = rect.width() / 8f
                     for (w in 1..6) {
                         canvas.drawRoundRect(rect.left + w * windowW + 5, rect.top + 6, rect.left + (w + 1) * windowW - 5, rect.top + rect.height() * 0.35f, 4f, 4f, paint)
                     }
-                    paint.color = Color.parseColor("#37474F")
+                    paint.color = COLOR_RAIL_BG
                     if (speed > 0) {
                         tempPath.reset()
                         tempPath.moveTo(rect.right - 25f, rect.top + 6)
@@ -862,9 +940,9 @@ class FroggyCrossView @JvmOverloads constructor(
             }
             TerrainType.LAVA -> {
                 if (sub == 1) { // Obsidian Slab
-                    paint.color = Color.parseColor("#263238")
+                    paint.color = COLOR_TRAIN_FRONT
                     canvas.drawRoundRect(rect, 8f, 8f, paint)
-                    paint.color = Color.parseColor("#FF6D00")
+                    paint.color = COLOR_LAVA_GLOW
                     paint.strokeWidth = 3f
                     paint.style = Paint.Style.STROKE
                     canvas.drawLine(rect.left + 20, rect.top + 10, rect.right - 20, rect.bottom - 10, paint)
@@ -873,16 +951,16 @@ class FroggyCrossView @JvmOverloads constructor(
                 } else if (sub == 2) { // Magma Skull
                     val cx = rect.left + rect.width() / 2f
                     val cy = rect.top + rect.height() / 2f
-                    paint.color = Color.parseColor("#FFD54F")
+                    paint.color = COLOR_ROAD_DASH
                     canvas.drawCircle(cx, cy - 2f, 15f, paint)
                     canvas.drawRoundRect(cx - 8f, cy + 8f, cx + 8f, cy + 16f, 2f, 2f, paint)
-                    paint.color = Color.parseColor("#DD2C00")
+                    paint.color = COLOR_SKULL_EYES
                     canvas.drawCircle(cx - 5f, cy - 2f, 4f, paint)
                     canvas.drawCircle(cx + 5f, cy - 2f, 4f, paint)
                 } else { // Obsidian Rock
-                    paint.color = Color.parseColor("#212121")
+                    paint.color = COLOR_ROAD_BG
                     canvas.drawRoundRect(rect, 12f, 12f, paint)
-                    paint.color = Color.parseColor("#FF3D00")
+                    paint.color = COLOR_OBSIDIAN_GLOW
                     paint.strokeWidth = 3f
                     paint.style = Paint.Style.STROKE
                     canvas.drawLine(rect.left + 15, rect.top + 15, rect.right - 15, rect.bottom - 15, paint)
@@ -896,6 +974,7 @@ class FroggyCrossView @JvmOverloads constructor(
 
     private fun update() {
         if (gamePaused || gameOver) return
+        if (hintShowFrames > 0) hintShowFrames--
         val now = System.currentTimeMillis()
         if (lastUpdate == 0L) lastUpdate = now
         val dt = (now - lastUpdate).coerceAtMost(50L)

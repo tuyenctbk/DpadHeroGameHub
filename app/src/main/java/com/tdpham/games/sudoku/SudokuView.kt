@@ -92,13 +92,34 @@ class SudokuView @JvmOverloads constructor(
     private val animationHandler = Handler(Looper.getMainLooper())
     private val animationRunnable = object : Runnable {
         override fun run() {
-            if (solved) {
+            var keepRunning = false
+            if (solved && celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
+            }
+            if (hintShowFrames > 0) {
+                hintShowFrames--
+                if (hintShowFrames > 0) keepRunning = true
+            }
+            invalidate()
+            if (keepRunning) {
                 animationHandler.postDelayed(this, 50)
             }
         }
     }
+
+    private fun ensureAnimRunning() {
+        if ((solved && celebrationManager.isActive()) || hintShowFrames > 0) {
+            animationHandler.removeCallbacks(animationRunnable)
+            animationHandler.post(animationRunnable)
+        }
+    }
+
+    private val strPuzzle by lazy { context.getString(R.string.puzzle_label) }
+    private val strBest by lazy { context.getString(R.string.best_label) }
+    private val strLevel by lazy { context.getString(R.string.level_label) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strControlsHint by lazy { context.getString(R.string.sudoku_controls_hint) }
 
     private val handler = Handler(Looper.getMainLooper())
     private val pressedKeys = mutableSetOf<Int>()
@@ -122,11 +143,20 @@ class SudokuView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        loadPuzzle(0)
+        resetGame()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            pressedKeys.clear()
+            handler.removeCallbacks(moveRunnable)
+        }
     }
 
     override fun startGame() {
         requestFocus()
+        ensureAnimRunning()
     }
 
     override fun pause() {
@@ -137,10 +167,7 @@ class SudokuView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        if (solved) {
-            animationHandler.removeCallbacks(animationRunnable)
-            animationHandler.post(animationRunnable)
-        }
+        ensureAnimRunning()
     }
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
@@ -154,6 +181,7 @@ class SudokuView @JvmOverloads constructor(
         
         loadPuzzle(0)
         hintShowFrames = 100
+        ensureAnimRunning()
     }
 
     private fun loadPuzzle(index: Int) {
@@ -189,11 +217,13 @@ class SudokuView @JvmOverloads constructor(
     override val canRevive: Boolean get() = false
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (solved) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 loadPuzzle(puzzleIndex + 1)
                 return true
@@ -257,17 +287,19 @@ class SudokuView @JvmOverloads constructor(
                 invalidate()
                 return true
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                cycleCell()
-                invalidate()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress) {
+                    cycleCell()
+                    invalidate()
+                }
                 return true
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                toggleSound()
+                if (isInitialPress) toggleSound()
                 return true
             }
         }
@@ -275,6 +307,7 @@ class SudokuView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         SudokuOptionsDialog.show(context) {
             resetGame()
         }
@@ -327,8 +360,9 @@ class SudokuView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(moveRunnable)
-        animationHandler.removeCallbacks(animationRunnable)
+        pressedKeys.clear()
+        handler.removeCallbacksAndMessages(null)
+        animationHandler.removeCallbacksAndMessages(null)
     }
 
     /** Cycle 0 (empty) → 1 → … → 9 → 0 on editable cells. */
@@ -383,16 +417,14 @@ class SudokuView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.GRID, paint = paint)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
-        val grid = width.coerceAtMost(height) * 0.78f
+        val grid = width.coerceAtMost(height) * 0.76f
         val left = (width - grid) / 2f
-        val top = (height - grid) / 2f + 32f
+        val top = (height - grid) / 2f + 44f
         val cell = grid / 9f
+        val selectedVal = board[cursorR][cursorC]
 
         for (r in 0 until 9) for (c in 0 until 9) {
             val x = left + c * cell
@@ -400,13 +432,17 @@ class SudokuView @JvmOverloads constructor(
 
             // Background shading for 3x3 blocks
             paint.style = Paint.Style.FILL
-            paint.color = if ((r / 3 + c / 3) % 2 == 0) Color.parseColor("#1E1E1E") else Color.parseColor("#252525")
+            paint.color = if ((r / 3 + c / 3) % 2 == 0) COLOR_BLOCK_A else COLOR_BLOCK_B
             canvas.drawRect(x, y, x + cell, y + cell, paint)
 
-            // Highlight selected row and column (crosshair effect)
+            // Highlight selected row, column, 3x3 box, and matching digits
             if (!solved) {
                 if (r == cursorR || c == cursorC || (r / 3 == cursorR / 3 && c / 3 == cursorC / 3)) {
-                    paint.color = Color.argb(35, 255, 255, 255) // Subtle highlight for axis and box
+                    paint.color = Color.argb(35, 255, 255, 255)
+                    canvas.drawRect(x, y, x + cell, y + cell, paint)
+                }
+                if (selectedVal != 0 && board[r][c] == selectedVal && (r != cursorR || c != cursorC)) {
+                    paint.color = Color.argb(58, 0, 229, 255)
                     canvas.drawRect(x, y, x + cell, y + cell, paint)
                 }
             }
@@ -441,7 +477,7 @@ class SudokuView @JvmOverloads constructor(
                 canvas.drawText(v.toString(), x + cell / 2 + 2, y + cell * 0.68f + 2, paint)
 
                 paint.color = when {
-                    conflict -> Color.parseColor("#FF8A80")
+                    conflict -> COLOR_CONFLICT_TEXT
                     given[r][c] -> Color.WHITE
                     else -> Color.CYAN
                 }
@@ -469,15 +505,15 @@ class SudokuView @JvmOverloads constructor(
         val leftX = max(45f, width * 0.04f)
         val rightX = min(width - 45f, width * 0.96f)
 
-        canvas.drawText("${context.getString(R.string.puzzle_label)} ${puzzleIndex + 1}/${puzzles.size}  ${context.getString(R.string.best_label)}: $best", leftX, hudY1, paint)
+        canvas.drawText("$strPuzzle ${puzzleIndex + 1}/${puzzles.size}  $strBest: $best", leftX, hudY1, paint)
         
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${context.getString(R.string.level_label)} ${currentDifficulty.ordinal + 1}", rightX, hudY1, paint)
+        canvas.drawText("$strLevel ${currentDifficulty.ordinal + 1}", rightX, hudY1, paint)
 
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 28f
         val centerX = Math.round(width / 2f).toFloat()
-        val hudY2 = Math.round(top - 14f).toFloat()
+        val hudY2 = Math.round(top - 22f).toFloat()
 
         // Quick Hint (Top/Left)
         if (hintShowFrames > 0) {
@@ -485,7 +521,7 @@ class SudokuView @JvmOverloads constructor(
             paint.textSize = 24f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY1 + 35f, paint)
+            canvas.drawText(strMenuOptions, leftX, hudY1 + 35f, paint)
             paint.alpha = 255
             paint.textAlign = Paint.Align.CENTER
         }
@@ -493,11 +529,17 @@ class SudokuView @JvmOverloads constructor(
         canvas.drawText(
             when {
                 solved -> currentVictoryWord
-                else -> context.getString(R.string.sudoku_controls_hint)
+                else -> strControlsHint
             },
             centerX,
             hudY2,
             paint
         )
+    }
+
+    companion object {
+        private val COLOR_BLOCK_A = Color.parseColor("#1E1E1E")
+        private val COLOR_BLOCK_B = Color.parseColor("#252525")
+        private val COLOR_CONFLICT_TEXT = Color.parseColor("#FF8A80")
     }
 }

@@ -31,7 +31,6 @@ import android.widget.ImageView
 import android.view.View
 import com.tdpham.games.R
 import com.google.android.gms.ads.RequestConfiguration
-import java.util.concurrent.Executors
 
 object AdManager {
     private const val TAG = "AdManager"
@@ -45,28 +44,40 @@ object AdManager {
     private const val TEST_INTERSTITIAL_AD_UNIT_ID = "ca-app-pub-3940256099942544/1033173712"
     private const val TEST_NATIVE_AD_UNIT_ID = "ca-app-pub-3940256099942544/2247696110"
     
+    @Volatile
     private var isInitialized = false
+    @Volatile
     private var isInitializing = false
     
     // Single-Slot Interstitial Caching
+    @Volatile
     private var mInterstitialAd: InterstitialAd? = null
+    @Volatile
     private var isLoadingInterstitial = false
 
     // Single-Slot Standard Rewarded & Rewarded Interstitial Caching
+    @Volatile
     private var mStandardRewardedAd: RewardedAd? = null
+    @Volatile
     private var mRewardedInterstitialAd: RewardedInterstitialAd? = null
+    @Volatile
     private var isLoadingRewarded = false
 
     // Native Ad Single Caching
     private var currentNativeAd: NativeAd? = null
     private var prefetchedNativeAd: NativeAd? = null
+    @Volatile
     private var isNativeLoading = false
+    private var deferredNativeLoadRunnable: Runnable? = null
 
     // Ad freshness (Google expires cached full-screen ads after ~1 hour) & retry backoff
     private const val AD_EXPIRY_MS = 55 * 60 * 1000L
     private val RETRY_DELAYS_MS = longArrayOf(5_000L, 15_000L, 45_000L, 120_000L)
+    @Volatile
     private var interstitialLoadedAt = 0L
+    @Volatile
     private var rewardedLoadedAt = 0L
+    @Volatile
     private var nativeLoadedAt = 0L
     private var interstitialRetries = 0
     private var rewardedRetries = 0
@@ -92,17 +103,24 @@ object AdManager {
     }
 
     // Session tracking
+    @Volatile
     private var sessionStartTime: Long = 0L
+    @Volatile
     private var isSessionTracked = false
     
     // Frequency control
+    @Volatile
     private var lastAdShowTime: Long = 0L
+    @Volatile
     private var lastIdleAdDismissTime: Long = 0L
+    @Volatile
     private var adsShownInSession = 0
+    @Volatile
     private var idleAdsShownInSession = 0
     private val mainHandler = Handler(Looper.getMainLooper())
     private var onNativeAdLoadedListener: ((NativeAd) -> Unit)? = null
     private var onNativeAdFailedListener: (() -> Unit)? = null
+    @Volatile
     private var gameOversSinceAd = 0
 
     /**
@@ -132,52 +150,55 @@ object AdManager {
     }
 
     fun init(context: Context) {
-        if (sessionStartTime == 0L) {
-            sessionStartTime = System.currentTimeMillis()
-            adsShownInSession = 0
-            idleAdsShownInSession = 0
-        }
-        if (!isSessionTracked) {
-            isSessionTracked = true
-            incrementAppOpens(context)
+        val appContext = context.applicationContext ?: context
+        synchronized(this) {
+            if (sessionStartTime == 0L) {
+                sessionStartTime = System.currentTimeMillis()
+                adsShownInSession = 0
+                idleAdsShownInSession = 0
+            }
+            if (!isSessionTracked) {
+                isSessionTracked = true
+                incrementAppOpens(appContext)
+            }
+            if (isInitialized || isInitializing) return
+            isInitializing = true
         }
 
-        if (isInitialized || isInitializing) return
-        isInitializing = true
-
-        val appContext = context.applicationContext
-        Executors.newSingleThreadExecutor().execute {
+        Thread({
             try {
                 if (!ConfigManager.isAdsEnabled()) {
                     Log.d(TAG, "AdMob is disabled by configuration.")
                     isInitializing = false
-                    return@execute
-                }
+                } else {
+                    // Register emulator and debug builds as test devices so Google fills test ad slots
+                    val testDeviceIds = listOf(AdRequest.DEVICE_ID_EMULATOR)
+                    MobileAds.setRequestConfiguration(
+                        RequestConfiguration.Builder()
+                            .setTestDeviceIds(testDeviceIds)
+                            .build()
+                    )
 
-                // Register emulator and debug builds as test devices so Google fills test ad slots
-                val testDeviceIds = mutableListOf(AdRequest.DEVICE_ID_EMULATOR)
-                MobileAds.setRequestConfiguration(
-                    RequestConfiguration.Builder()
-                        .setTestDeviceIds(testDeviceIds)
-                        .build()
-                )
-
-                MobileAds.initialize(appContext) {
-                    Log.d(TAG, "MobileAds initialized successfully.")
-                    isInitialized = true
-                    isInitializing = false
-                    mainHandler.post {
-                        // Preload interstitial now; keep the native ad warm shortly after so the
-                        // idle screensaver never falls back to the house ad.
-                        // Rewarded is preloaded by games via preloadRewarded() only when needed.
-                        loadInterstitial(appContext)
-                        mainHandler.postDelayed({ loadNativeAd(appContext) }, 3000L)
+                    MobileAds.initialize(appContext) {
+                        Log.d(TAG, "MobileAds initialized successfully.")
+                        isInitialized = true
+                        isInitializing = false
+                        mainHandler.post {
+                            // Preload interstitial now; keep the native ad warm shortly after so the
+                            // idle screensaver never falls back to the house ad.
+                            // Rewarded is preloaded by games via preloadRewarded() only when needed.
+                            loadInterstitial(appContext)
+                            mainHandler.postDelayed({ loadNativeAd(appContext) }, 3000L)
+                        }
                     }
                 }
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to initialize MobileAds: ${e.message}", e)
                 isInitializing = false
             }
+        }, "AdManagerInitThread").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -192,30 +213,36 @@ object AdManager {
             }
             isLoadingInterstitial = true
 
-            val appContext = context.applicationContext
+            val appContext = context.applicationContext ?: context
             mainHandler.post {
-                val adRequest = AdRequest.Builder().build()
-                val unitId = if (BuildConfig.DEBUG) TEST_INTERSTITIAL_AD_UNIT_ID else INTERSTITIAL_AD_UNIT_ID
-                InterstitialAd.load(appContext, unitId, adRequest,
-                    object : InterstitialAdLoadCallback() {
-                        override fun onAdFailedToLoad(adError: LoadAdError) {
-                            Log.d(TAG, "Interstitial Ad failed to load: ${adError.message}")
-                            mInterstitialAd = null
-                            isLoadingInterstitial = false
-                            if (interstitialRetries < RETRY_DELAYS_MS.size) {
-                                val delay = retryDelay(interstitialRetries++)
-                                mainHandler.postDelayed({ loadInterstitial(appContext) }, delay)
+                try {
+                    val adRequest = AdRequest.Builder().build()
+                    val unitId = if (BuildConfig.DEBUG) TEST_INTERSTITIAL_AD_UNIT_ID else INTERSTITIAL_AD_UNIT_ID
+                    InterstitialAd.load(appContext, unitId, adRequest,
+                        object : InterstitialAdLoadCallback() {
+                            override fun onAdFailedToLoad(adError: LoadAdError) {
+                                Log.d(TAG, "Interstitial Ad failed to load: ${adError.message}")
+                                mInterstitialAd = null
+                                isLoadingInterstitial = false
+                                if (interstitialRetries < RETRY_DELAYS_MS.size) {
+                                    val delay = retryDelay(interstitialRetries++)
+                                    mainHandler.postDelayed({ loadInterstitial(appContext) }, delay)
+                                }
                             }
-                        }
 
-                        override fun onAdLoaded(interstitialAd: InterstitialAd) {
-                            Log.d(TAG, "Interstitial Ad loaded and cached.")
-                            mInterstitialAd = interstitialAd
-                            interstitialLoadedAt = System.currentTimeMillis()
-                            interstitialRetries = 0
-                            isLoadingInterstitial = false
-                        }
-                    })
+                            override fun onAdLoaded(interstitialAd: InterstitialAd) {
+                                Log.d(TAG, "Interstitial Ad loaded and cached.")
+                                mInterstitialAd = interstitialAd
+                                interstitialLoadedAt = System.currentTimeMillis()
+                                interstitialRetries = 0
+                                isLoadingInterstitial = false
+                            }
+                        })
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Failed to load interstitial ad: ${e.message}", e)
+                    mInterstitialAd = null
+                    isLoadingInterstitial = false
+                }
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to load interstitial ad: ${e.message}", e)
@@ -271,6 +298,7 @@ object AdManager {
             }
 
             // Check 4: Display ad if loaded and not expired
+            val appContext = activity.applicationContext
             val ad = if (isInterstitialReady()) mInterstitialAd else null
             if (ad != null) {
                 ad.fullScreenContentCallback = object : FullScreenContentCallback() {
@@ -280,14 +308,14 @@ object AdManager {
                         adsShownInSession++
                         lastAdShowTime = System.currentTimeMillis()
                         // Preload the next single slot ad
-                        loadInterstitial(activity.applicationContext)
+                        loadInterstitial(appContext)
                         onAdDismissed()
                     }
 
                     override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                         Log.d(TAG, "Interstitial Ad failed to show: ${adError.message}")
                         mInterstitialAd = null
-                        loadInterstitial(activity.applicationContext)
+                        loadInterstitial(appContext)
                         onAdDismissed()
                     }
                 }
@@ -295,11 +323,12 @@ object AdManager {
             } else {
                 Log.d(TAG, "Interstitial Ad not ready yet - requesting 1 for next time")
                 interstitialRetries = 0
-                loadInterstitial(activity.applicationContext)
+                loadInterstitial(appContext)
                 onAdDismissed()
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Exception in showInterstitial: ${e.message}", e)
+            mInterstitialAd = null
             onAdDismissed()
         }
     }
@@ -332,29 +361,36 @@ object AdManager {
             }
             isLoadingRewarded = true
 
-            val appContext = context.applicationContext
+            val appContext = context.applicationContext ?: context
             mainHandler.post {
-                val adRequest = AdRequest.Builder().build()
-                val unitId = if (BuildConfig.DEBUG) TEST_REWARDED_INTERSTITIAL_AD_UNIT_ID else REWARDED_INTERSTITIAL_AD_UNIT_ID
-                RewardedInterstitialAd.load(appContext, unitId, adRequest, object : RewardedInterstitialAdLoadCallback() {
-                    override fun onAdFailedToLoad(e: LoadAdError) {
-                        Log.d(TAG, "Rewarded Interstitial failed to load: ${e.message}")
-                        mRewardedInterstitialAd = null
-                        isLoadingRewarded = false
-                        // Only retry a limited number of times; rewarded is optional
-                        if (rewardedRetries < RETRY_DELAYS_MS.size) {
-                            val delay = retryDelay(rewardedRetries++)
-                            mainHandler.postDelayed({ loadRewarded(appContext) }, delay)
+                try {
+                    val adRequest = AdRequest.Builder().build()
+                    val unitId = if (BuildConfig.DEBUG) TEST_REWARDED_INTERSTITIAL_AD_UNIT_ID else REWARDED_INTERSTITIAL_AD_UNIT_ID
+                    RewardedInterstitialAd.load(appContext, unitId, adRequest, object : RewardedInterstitialAdLoadCallback() {
+                        override fun onAdFailedToLoad(e: LoadAdError) {
+                            Log.d(TAG, "Rewarded Interstitial failed to load: ${e.message}")
+                            mRewardedInterstitialAd = null
+                            isLoadingRewarded = false
+                            // Only retry a limited number of times; rewarded is optional
+                            if (rewardedRetries < RETRY_DELAYS_MS.size) {
+                                val delay = retryDelay(rewardedRetries++)
+                                mainHandler.postDelayed({ loadRewarded(appContext) }, delay)
+                            }
                         }
-                    }
-                    override fun onAdLoaded(ad: RewardedInterstitialAd) {
-                        Log.d(TAG, "Rewarded Interstitial loaded and cached.")
-                        mRewardedInterstitialAd = ad
-                        rewardedLoadedAt = System.currentTimeMillis()
-                        rewardedRetries = 0
-                        isLoadingRewarded = false
-                    }
-                })
+                        override fun onAdLoaded(ad: RewardedInterstitialAd) {
+                            Log.d(TAG, "Rewarded Interstitial loaded and cached.")
+                            mRewardedInterstitialAd = ad
+                            rewardedLoadedAt = System.currentTimeMillis()
+                            rewardedRetries = 0
+                            isLoadingRewarded = false
+                        }
+                    })
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Failed to load rewarded ad: ${e.message}", e)
+                    mStandardRewardedAd = null
+                    mRewardedInterstitialAd = null
+                    isLoadingRewarded = false
+                }
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to load rewarded ad: ${e.message}", e)
@@ -377,6 +413,13 @@ object AdManager {
                 onAdDismissed()
                 return
             }
+            val appContext = activity.applicationContext
+            if (!isRewardedReady()) {
+                Log.d(TAG, "Rewarded Ad not ready or expired.")
+                loadRewarded(appContext)
+                onAdDismissed()
+                return
+            }
             val standardAd = mStandardRewardedAd
             if (standardAd != null) {
                 standardAd.fullScreenContentCallback = object : FullScreenContentCallback() {
@@ -384,14 +427,14 @@ object AdManager {
                         Log.d(TAG, "Standard Rewarded Ad dismissed.")
                         mStandardRewardedAd = null
                         lastAdShowTime = System.currentTimeMillis()
-                        loadRewarded(activity.applicationContext)
+                        loadRewarded(appContext)
                         onAdDismissed()
                     }
 
                     override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                         Log.d(TAG, "Standard Rewarded Ad failed to show: ${adError.message}")
                         mStandardRewardedAd = null
-                        loadRewarded(activity.applicationContext)
+                        loadRewarded(appContext)
                         onAdDismissed()
                     }
                 }
@@ -408,14 +451,14 @@ object AdManager {
                         Log.d(TAG, "Rewarded Interstitial Ad dismissed.")
                         mRewardedInterstitialAd = null
                         lastAdShowTime = System.currentTimeMillis()
-                        loadRewarded(activity.applicationContext)
+                        loadRewarded(appContext)
                         onAdDismissed()
                     }
 
                     override fun onAdFailedToShowFullScreenContent(adError: AdError) {
                         Log.d(TAG, "Rewarded Interstitial Ad failed to show: ${adError.message}")
                         mRewardedInterstitialAd = null
-                        loadRewarded(activity.applicationContext)
+                        loadRewarded(appContext)
                         onAdDismissed()
                     }
                 }
@@ -424,11 +467,13 @@ object AdManager {
                 }
             } else {
                 Log.d(TAG, "Rewarded Ad not ready.")
-                loadRewarded(activity.applicationContext)
+                loadRewarded(appContext)
                 onAdDismissed()
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Exception in showRewarded: ${e.message}", e)
+            mStandardRewardedAd = null
+            mRewardedInterstitialAd = null
             onAdDismissed()
         }
     }
@@ -440,49 +485,65 @@ object AdManager {
         try {
             if (!ConfigManager.isAdsEnabled() || isNativeLoading) return
             if (prefetchedNativeAd != null && isFresh(nativeLoadedAt)) return
+            val appContext = context.applicationContext ?: context
             if (isLoadingRewarded || isLoadingInterstitial) {
                 Log.d(TAG, "Deferring native ad load: High-priority rewarded or interstitial ad is loading")
-                mainHandler.postDelayed({ loadNativeAd(context.applicationContext) }, 3000L)
+                deferredNativeLoadRunnable?.let { mainHandler.removeCallbacks(it) }
+                val retry = Runnable {
+                    deferredNativeLoadRunnable = null
+                    loadNativeAd(appContext)
+                }
+                deferredNativeLoadRunnable = retry
+                mainHandler.postDelayed(retry, 3000L)
                 return
             }
-            prefetchedNativeAd?.destroy()
-            prefetchedNativeAd = null
             isNativeLoading = true
 
-            val appContext = context.applicationContext
             mainHandler.post {
-                val videoOptions = VideoOptions.Builder()
-                    .setStartMuted(true)
-                    .build()
+                try {
+                    prefetchedNativeAd?.destroy()
+                    prefetchedNativeAd = null
 
-                val adOptions = NativeAdOptions.Builder()
-                    .setVideoOptions(videoOptions)
-                    .build()
+                    val videoOptions = VideoOptions.Builder()
+                        .setStartMuted(true)
+                        .build()
 
-                val nativeUnitId = if (BuildConfig.DEBUG) TEST_NATIVE_AD_UNIT_ID else NATIVE_AD_UNIT_ID
-                val adLoader = AdLoader.Builder(appContext, nativeUnitId)
-                    .forNativeAd { nativeAd ->
-                        Log.d(TAG, "Native Ad loaded.")
-                        prefetchedNativeAd = nativeAd
-                        nativeLoadedAt = System.currentTimeMillis()
-                        nativeRetries = 0
-                        isNativeLoading = false
-                        onNativeAdLoadedListener?.invoke(nativeAd)
-                    }
-                    .withNativeAdOptions(adOptions)
-                    .withAdListener(object : com.google.android.gms.ads.AdListener() {
-                        override fun onAdFailedToLoad(adError: LoadAdError) {
-                            Log.d(TAG, "Native Ad failed to load: ${adError.message}")
-                            isNativeLoading = false
-                            onNativeAdFailedListener?.invoke()
-                            if (nativeRetries < RETRY_DELAYS_MS.size) {
-                                val delay = retryDelay(nativeRetries++)
-                                mainHandler.postDelayed({ loadNativeAd(appContext) }, delay)
+                    val adOptions = NativeAdOptions.Builder()
+                        .setVideoOptions(videoOptions)
+                        .build()
+
+                    val nativeUnitId = if (BuildConfig.DEBUG) TEST_NATIVE_AD_UNIT_ID else NATIVE_AD_UNIT_ID
+                    val adLoader = AdLoader.Builder(appContext, nativeUnitId)
+                        .forNativeAd { nativeAd ->
+                            Log.d(TAG, "Native Ad loaded.")
+                            if (prefetchedNativeAd != null && prefetchedNativeAd !== nativeAd) {
+                                prefetchedNativeAd?.destroy()
                             }
+                            prefetchedNativeAd = nativeAd
+                            nativeLoadedAt = System.currentTimeMillis()
+                            nativeRetries = 0
+                            isNativeLoading = false
+                            onNativeAdLoadedListener?.invoke(nativeAd)
                         }
-                    })
-                    .build()
-                adLoader.loadAd(AdRequest.Builder().build())
+                        .withNativeAdOptions(adOptions)
+                        .withAdListener(object : com.google.android.gms.ads.AdListener() {
+                            override fun onAdFailedToLoad(adError: LoadAdError) {
+                                Log.d(TAG, "Native Ad failed to load: ${adError.message}")
+                                isNativeLoading = false
+                                onNativeAdFailedListener?.invoke()
+                                if (nativeRetries < RETRY_DELAYS_MS.size) {
+                                    val delay = retryDelay(nativeRetries++)
+                                    mainHandler.postDelayed({ loadNativeAd(appContext) }, delay)
+                                }
+                            }
+                        })
+                        .build()
+                    adLoader.loadAd(AdRequest.Builder().build())
+                } catch (e: Throwable) {
+                    Log.e(TAG, "Failed to load native ad: ${e.message}", e)
+                    isNativeLoading = false
+                    onNativeAdFailedListener?.invoke()
+                }
             }
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to load native ad: ${e.message}", e)
@@ -609,12 +670,12 @@ object AdManager {
     }
 
     private fun getAppOpens(context: Context): Int {
-        val prefs = context.getSharedPreferences("ads_prefs", Context.MODE_PRIVATE)
+        val prefs = (context.applicationContext ?: context).getSharedPreferences("ads_prefs", Context.MODE_PRIVATE)
         return prefs.getInt("app_opens", 0)
     }
 
     private fun incrementAppOpens(context: Context) {
-        val prefs = context.getSharedPreferences("ads_prefs", Context.MODE_PRIVATE)
+        val prefs = (context.applicationContext ?: context).getSharedPreferences("ads_prefs", Context.MODE_PRIVATE)
         val current = prefs.getInt("app_opens", 0)
         prefs.edit { putInt("app_opens", current + 1) }
     }

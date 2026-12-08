@@ -26,20 +26,49 @@ class MentalMathView @JvmOverloads constructor(
     override var gameKey: String = "mental_math"
     override var onGameOver: ((Int) -> Unit)? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val optionRect = RectF()
     private val animHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || isReviewing || isPaused || hintShowFrames > 0) {
-                celebrationManager.update()
-                invalidate()
+            var keepRunning = false
+            if (hintShowFrames > 0) {
+                hintShowFrames--
+                keepRunning = true
             }
-            animHandler.postDelayed(this, 50)
+            if (!isReviewing && !gameOver && !isPaused) {
+                val now = System.currentTimeMillis()
+                timeLeft = (timerMax - (now - timerStart)).coerceAtLeast(0)
+                if (timeLeft <= 0) {
+                    isCorrect = false
+                    isReviewing = true
+                    SoundManager.playError()
+                } else {
+                    keepRunning = true
+                }
+            }
+            if (celebrationManager.isActive()) {
+                celebrationManager.update()
+                keepRunning = true
+            }
+            invalidate()
+            if (keepRunning) {
+                animHandler.postDelayed(this, 33)
+            }
+        }
+    }
+
+    private fun ensureAnimRunning() {
+        if ((!isReviewing && !gameOver && !isPaused) || celebrationManager.isActive() || hintShowFrames > 0) {
+            animHandler.removeCallbacks(animRunnable)
+            animHandler.post(animRunnable)
         }
     }
 
     private var stage = 1
     private var score = 0
     private var best = 0
+    private var initialBest = 0
+    private var achievedNewHigh = false
     private var gameOver = false
     private var isReviewing = false
     private var isCorrect = false
@@ -51,6 +80,21 @@ class MentalMathView @JvmOverloads constructor(
     private var currentMode = 1 // 0:Easy, 1:Normal, 2:Hard
     private var hintShowFrames = 0
     private var isInitialized = false
+
+    private val strStage by lazy { context.getString(R.string.stage_label) }
+    private val strMode by lazy { context.getString(R.string.mode_label) }
+    private val strModeEasy by lazy { context.getString(R.string.mental_math_mode_easy) }
+    private val strModeNormal by lazy { context.getString(R.string.mental_math_mode_normal) }
+    private val strModeHard by lazy { context.getString(R.string.mental_math_mode_hard) }
+    private val strScore by lazy { context.getString(R.string.score_label) }
+    private val strBest by lazy { context.getString(R.string.best_label) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strFinalScore by lazy { context.getString(R.string.final_score_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strWrong by lazy { context.getString(R.string.wrong_label) }
+    private val strAnswerWas by lazy { context.getString(R.string.answer_was_label) }
+    private val strFinishHint by lazy { context.getString(R.string.finish_hint) }
 
     private var question = ""
     private var correctAnswer = 0
@@ -67,6 +111,7 @@ class MentalMathView @JvmOverloads constructor(
             generateQuestion()
             isReviewing = false
             isCorrect = false
+            ensureAnimRunning()
             invalidate()
         }
     }
@@ -74,25 +119,33 @@ class MentalMathView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasPaused = isPaused
             resetGame()
             isInitialized = true
+            if (wasPaused) {
+                isPaused = true
+                animHandler.removeCallbacks(animRunnable)
+            }
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.removeCallbacks(nextQuestionRunnable)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun startGame() {
         requestFocus()
+        if (isPaused) {
+            timerStart = System.currentTimeMillis() - (timerMax - timeLeft)
+            isPaused = false
+        }
+        ensureAnimRunning()
     }
 
     override fun pause() {
@@ -101,8 +154,8 @@ class MentalMathView @JvmOverloads constructor(
         if (!isPaused && !gameOver && !isReviewing) {
             val now = System.currentTimeMillis()
             timeLeft = (timerMax - (now - timerStart)).coerceAtLeast(0)
-            isPaused = true
         }
+        isPaused = true
     }
 
     override fun resume() {
@@ -110,12 +163,11 @@ class MentalMathView @JvmOverloads constructor(
             timerStart = System.currentTimeMillis() - (timerMax - timeLeft)
             isPaused = false
         }
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
         if (isReviewing && isCorrect && !gameOver) {
             animHandler.removeCallbacks(nextQuestionRunnable)
             animHandler.postDelayed(nextQuestionRunnable, 400)
         }
+        ensureAnimRunning()
         invalidate()
         requestFocus()
     }
@@ -124,6 +176,7 @@ class MentalMathView @JvmOverloads constructor(
 
     override fun resetGame() {
         animHandler.removeCallbacks(nextQuestionRunnable)
+        animHandler.removeCallbacks(animRunnable)
         // Load difficulty from settings
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         currentMode = prefs.getInt(KEY_DIFFICULTY, 1).coerceIn(0, 2)
@@ -131,6 +184,8 @@ class MentalMathView @JvmOverloads constructor(
         stage = 1
         score = 0
         best = ScoreManager.getHighScore(context, gameKey, currentMode)
+        initialBest = best
+        achievedNewHigh = false
         gameOver = false
         isReviewing = false
         isCorrect = false
@@ -139,6 +194,7 @@ class MentalMathView @JvmOverloads constructor(
         generateQuestion()
         
         hintShowFrames = 100
+        ensureAnimRunning()
         invalidate()
     }
 
@@ -249,23 +305,27 @@ class MentalMathView @JvmOverloads constructor(
 
     override fun reviveGame(): Boolean {
         if (!gameOver) return false
+        animHandler.removeCallbacks(nextQuestionRunnable)
         gameOver = false
         isReviewing = false
         isCorrect = false
         isPaused = false
         celebrationManager.clear()
         generateQuestion()
+        ensureAnimRunning()
         SoundManager.playSuccess()
         invalidate()
         return true
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
                 return true
@@ -279,6 +339,7 @@ class MentalMathView @JvmOverloads constructor(
             keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
             keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
             keyCode == KeyEvent.KEYCODE_ENTER ||
+            keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
             keyCode == KeyEvent.KEYCODE_SPACE ||
             keyCode == KeyEvent.KEYCODE_BUTTON_A ||
             keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_4 ||
@@ -288,10 +349,11 @@ class MentalMathView @JvmOverloads constructor(
 
         if (isReviewing) {
             if (isCorrect) return if (isGameplayKey) true else super.onKeyDown(keyCode, event)
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 endGame()
                 return true
@@ -300,37 +362,39 @@ class MentalMathView @JvmOverloads constructor(
         }
 
         // Direct option selection with number keys 1, 2, 3, 4
-        when (keyCode) {
-            KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> {
-                if (options.size > 0) {
-                    selectedOptionIdx = 0
-                    checkAnswer()
-                    invalidate()
-                    return true
+        if (isInitialPress) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_NUMPAD_1 -> {
+                    if (options.size > 0) {
+                        selectedOptionIdx = 0
+                        checkAnswer()
+                        invalidate()
+                        return true
+                    }
                 }
-            }
-            KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> {
-                if (options.size > 1) {
-                    selectedOptionIdx = 1
-                    checkAnswer()
-                    invalidate()
-                    return true
+                KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_NUMPAD_2 -> {
+                    if (options.size > 1) {
+                        selectedOptionIdx = 1
+                        checkAnswer()
+                        invalidate()
+                        return true
+                    }
                 }
-            }
-            KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_NUMPAD_3 -> {
-                if (options.size > 2) {
-                    selectedOptionIdx = 2
-                    checkAnswer()
-                    invalidate()
-                    return true
+                KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_NUMPAD_3 -> {
+                    if (options.size > 2) {
+                        selectedOptionIdx = 2
+                        checkAnswer()
+                        invalidate()
+                        return true
+                    }
                 }
-            }
-            KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_NUMPAD_4 -> {
-                if (options.size > 3) {
-                    selectedOptionIdx = 3
-                    checkAnswer()
-                    invalidate()
-                    return true
+                KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_NUMPAD_4 -> {
+                    if (options.size > 3) {
+                        selectedOptionIdx = 3
+                        checkAnswer()
+                        invalidate()
+                        return true
+                    }
                 }
             }
         }
@@ -340,12 +404,12 @@ class MentalMathView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_L -> if (selectedOptionIdx % 2 == 0) selectedOptionIdx++
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_I -> if (selectedOptionIdx >= 2) selectedOptionIdx -= 2
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_K -> if (selectedOptionIdx < 2) selectedOptionIdx += 2
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> checkAnswer()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (isInitialPress) checkAnswer()
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -406,14 +470,15 @@ class MentalMathView @JvmOverloads constructor(
     }
 
     private fun checkAnswer() {
+        if (isReviewing || gameOver || isPaused || selectedOptionIdx !in options.indices) return
         isCorrect = options[selectedOptionIdx] == correctAnswer
         isReviewing = true
         if (isCorrect) {
             score += (100 * stage) + (timeLeft / 100).toInt()
-            val oldBest = best
             val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, currentMode)
             if (isNewHigh) {
                 best = score
+                achievedNewHigh = true
             }
             currentVictoryWord = celebrationManager.getRandomVictoryWord(context, gameKey)
             SoundManager.playSuccess()
@@ -426,26 +491,25 @@ class MentalMathView @JvmOverloads constructor(
     }
 
     private fun endGame() {
+        if (gameOver) return
         gameOver = true
-        val isNewHigh = score >= best && score > 0
+        val isNewHigh = achievedNewHigh || (score > initialBest && score > 0)
         celebrationManager.startOutcome(
             width = width.toFloat(),
             height = height.toFloat(),
             isWin = isNewHigh,
             isNewHigh = isNewHigh,
             score = score,
-            highScore = best
+            highScore = initialBest
         )
+        ensureAnimRunning()
         onGameOver?.invoke(score)
         invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         canvas.drawColor(GamePalette.BACKGROUND)
-
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         // HUD
         paint.reset()
@@ -458,51 +522,49 @@ class MentalMathView @JvmOverloads constructor(
         val rightX = min(width - 45f, width * 0.96f)
         
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("${context.getString(R.string.stage_label)}: $stage", leftX, hudY, paint)
+        canvas.drawText("$strStage: $stage", leftX, hudY, paint)
         
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.LTGRAY
-        val modeStr = context.getString(when(currentMode) {
-            0 -> R.string.mental_math_mode_easy
-            2 -> R.string.mental_math_mode_hard
-            else -> R.string.mental_math_mode_normal
-        })
-        canvas.drawText("${context.getString(R.string.mode_label)}: $modeStr", width / 2f, hudY, paint)
+        val modeStr = when (currentMode) {
+            0 -> strModeEasy
+            2 -> strModeHard
+            else -> strModeNormal
+        }
+        val cleanMode = modeStr.substringAfter(":").substringAfter("：").trim().ifEmpty { modeStr }
+        canvas.drawText("$strMode: $cleanMode", width / 2f, hudY, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         paint.color = Color.WHITE
-        canvas.drawText("${context.getString(R.string.score_label)}: $score  ${context.getString(R.string.best_label)}: $best", rightX, hudY, paint)
+        canvas.drawText("$strScore: $score  $strBest: $best", rightX, hudY, paint)
 
-        // Quick Hint (Top/Left)
+        // Timer bar (cleanly below top HUD row, never colliding with hint)
+        val timerTop = hudY + 28f
+        val timerBottom = timerTop + 16f
+        if (!isReviewing && !gameOver && !isPaused) {
+            paint.style = Paint.Style.FILL
+            paint.color = Color.parseColor("#1A2639")
+            canvas.drawRoundRect(leftX, timerTop, rightX, timerBottom, 8f, 8f, paint)
+            paint.color = if (timeLeft > 3000) Color.GREEN else Color.RED
+            val barW = (rightX - leftX) * (timeLeft / timerMax.toFloat()).coerceIn(0f, 1f)
+            if (barW > 0f) {
+                canvas.drawRoundRect(leftX, timerTop, leftX + barW, timerBottom, 8f, 8f, paint)
+            }
+        }
+
+        // Quick Hint (cleanly below timer bar)
         if (hintShowFrames > 0) {
             paint.textAlign = Paint.Align.LEFT
             paint.textSize = 26f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY + 45f, paint)
+            canvas.drawText(strMenuOptions, leftX, timerBottom + 36f, paint)
             paint.alpha = 255
-        }
-
-        // Timer bar
-        if (!isReviewing && !gameOver && !isPaused) {
-            val now = System.currentTimeMillis()
-            timeLeft = (timerMax - (now - timerStart)).coerceAtLeast(0)
-            if (timeLeft <= 0) {
-                isCorrect = false
-                isReviewing = true
-                SoundManager.playError()
-            }
-            
-            paint.style = Paint.Style.FILL
-            paint.color = if (timeLeft > 3000) Color.GREEN else Color.RED
-            val barW = (width - 80f) * (timeLeft / timerMax.toFloat())
-            canvas.drawRect(40f, 100f, 40f + barW, 120f, paint)
-            invalidate()
         }
 
         // Only draw question and options if we're NOT showing a full-screen overlay (GameOver or Wrong Answer)
         val showOverlay = gameOver || (isReviewing && !isCorrect)
-        if (!showOverlay) {
+        if (!showOverlay && options.size >= 4) {
             // Question
             paint.color = Color.WHITE
             paint.textSize = 80f
@@ -516,67 +578,68 @@ class MentalMathView @JvmOverloads constructor(
             val centerY = height / 2f + 150f
             
             for (i in 0 until 4) {
-            val r = i / 2
-            val c = i % 2
-            val x = centerX + (c - 0.5f) * (optW + 40f)
-            val y = centerY + (r - 0.5f) * (optH + 40f)
-            
-            val isSelected = (i == selectedOptionIdx)
-            
-            // Subtle pulse for selection
-            val pulse = if (isSelected && !isReviewing) (Math.sin(System.currentTimeMillis() / 150.0).toFloat() * 5f) else 0f
-            
-            paint.style = Paint.Style.FILL
-            paint.color = if (isSelected) Color.YELLOW else Color.parseColor("#333333")
-            
-            // Draw option box with bevel
-            val rect = RectF(x - optW/2 - pulse, y - optH/2 - pulse, x + optW/2 + pulse, y + optH/2 + pulse)
-            canvas.drawRoundRect(rect, 20f, 20f, paint)
-            
-            // Highlight/Shadow
-            paint.color = Color.argb(40, 255, 255, 255)
-            canvas.drawRect(rect.left + 5, rect.top + 5, rect.right - 5, rect.top + 12, paint)
-            
-            paint.color = if (isSelected) Color.BLACK else Color.WHITE
-            paint.textSize = 48f
-            paint.textAlign = Paint.Align.CENTER
-            
-            // Text shadow
-            if (!isSelected) {
-                paint.color = Color.BLACK
-                canvas.drawText(options[i].toString(), x + 2, y + 18f, paint)
-                paint.color = Color.WHITE
-            }
-            canvas.drawText(options[i].toString(), x, y + 16f, paint)
-            
-            if (isReviewing) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 8f
-                if (options[i] == correctAnswer) {
-                    paint.color = Color.GREEN
-                    paint.setShadowLayer(15f, 0f, 0f, Color.GREEN)
-                    canvas.drawRoundRect(rect, 20f, 20f, paint)
-                    paint.clearShadowLayer()
-                } else if (isSelected && !isCorrect) {
-                    paint.color = Color.RED
-                    paint.setShadowLayer(15f, 0f, 0f, Color.RED)
-                    canvas.drawRoundRect(rect, 20f, 20f, paint)
-                    paint.clearShadowLayer()
+                val r = i / 2
+                val c = i % 2
+                val x = centerX + (c - 0.5f) * (optW + 40f)
+                val y = centerY + (r - 0.5f) * (optH + 40f)
+                
+                val isSelected = (i == selectedOptionIdx)
+                
+                // Subtle pulse for selection
+                val pulse = if (isSelected && !isReviewing) (Math.sin(System.currentTimeMillis() / 150.0).toFloat() * 5f) else 0f
+                
+                paint.style = Paint.Style.FILL
+                paint.color = if (isSelected) Color.YELLOW else COLOR_OPTION_BG
+                
+                // Draw option box with bevel
+                optionRect.set(x - optW/2 - pulse, y - optH/2 - pulse, x + optW/2 + pulse, y + optH/2 + pulse)
+                canvas.drawRoundRect(optionRect, 20f, 20f, paint)
+                
+                // Highlight/Shadow
+                paint.color = Color.argb(40, 255, 255, 255)
+                canvas.drawRect(optionRect.left + 5, optionRect.top + 5, optionRect.right - 5, optionRect.top + 12, paint)
+                
+                paint.color = if (isSelected) Color.BLACK else Color.WHITE
+                paint.textSize = 48f
+                paint.textAlign = Paint.Align.CENTER
+                
+                // Text shadow
+                if (!isSelected) {
+                    paint.color = Color.BLACK
+                    canvas.drawText(options[i].toString(), x + 2, y + 18f, paint)
+                    paint.color = Color.WHITE
+                }
+                canvas.drawText(options[i].toString(), x, y + 16f, paint)
+                
+                if (isReviewing) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = 8f
+                    if (options[i] == correctAnswer) {
+                        paint.color = Color.GREEN
+                        paint.setShadowLayer(15f, 0f, 0f, Color.GREEN)
+                        canvas.drawRoundRect(optionRect, 20f, 20f, paint)
+                        paint.clearShadowLayer()
+                    } else if (isSelected && !isCorrect) {
+                        paint.color = Color.RED
+                        paint.setShadowLayer(15f, 0f, 0f, Color.RED)
+                        canvas.drawRoundRect(optionRect, 20f, 20f, paint)
+                        paint.clearShadowLayer()
+                    }
                 }
             }
         }
 
-        celebrationManager.draw(canvas)
-
-        } // Close: if (!showOverlay)
-
         if (gameOver) {
-            drawOverlay(canvas, context.getString(R.string.game_over), "${context.getString(R.string.final_score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            celebrationManager.draw(canvas)
+            drawOverlay(canvas, strGameOver, "$strFinalScore: $score\n$strRestartHint")
         } else if (isReviewing && !isCorrect) {
-            val title = "${context.getString(R.string.wrong_label)} ${context.getString(R.string.answer_was_label)} $correctAnswer"
-            val sub = context.getString(R.string.finish_hint)
-            drawOverlay(canvas, title, sub)
+            val title = "$strWrong $strAnswerWas $correctAnswer"
+            drawOverlay(canvas, title, strFinishHint)
         }
+    }
+
+    companion object {
+        private val COLOR_OPTION_BG = Color.parseColor("#333333")
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, sub: String) {

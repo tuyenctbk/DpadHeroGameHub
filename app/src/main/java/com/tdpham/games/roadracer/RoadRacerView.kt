@@ -46,8 +46,12 @@ class RoadRacerView @JvmOverloads constructor(
     private var nextObstacleTimer = 0f
     
     private var roadOffset = 0f
-    private val dashIntervals = floatArrayOf(40f, 40f)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val playerRect = RectF()
+    private val obsRect = RectF()
+    private var cachedThemeScene: Scene? = null
+    private var cachedThemeNight = false
+    private var cachedTheme: RoadTheme? = null
 
     private val strScore by lazy { context.getString(R.string.score_label) }
     private val strLevel by lazy { context.getString(R.string.level_label) }
@@ -64,11 +68,11 @@ class RoadRacerView @JvmOverloads constructor(
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (isGameOver || isPaused || hintShowFrames > 0) {
+            if (isGameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                handler.postDelayed(this, 50)
             }
-            handler.postDelayed(this, 50)
         }
     }
     private val gameLoop = object : Runnable {
@@ -76,7 +80,9 @@ class RoadRacerView @JvmOverloads constructor(
             if (!isGameOver && !isPaused) {
                 update()
                 invalidate()
-                handler.postDelayed(this, 16)
+                if (!isGameOver && !isPaused) {
+                    handler.postDelayed(this, 16)
+                }
             }
         }
     }
@@ -105,24 +111,26 @@ class RoadRacerView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        handler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasRunning = !isPaused && !isGameOver
             resetGame()
             isInitialized = true
+            if (wasRunning) {
+                startGame()
+            }
         }
     }
 
     override fun startGame() {
+        if (isGameOver) return
         requestFocus()
         isPaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
         invalidate()
     }
 
@@ -133,25 +141,32 @@ class RoadRacerView @JvmOverloads constructor(
     }
     override fun resume() {
         requestFocus()
+        if (isGameOver) {
+            if (celebrationManager.isActive()) {
+                handler.removeCallbacks(animRunnable)
+                handler.post(animRunnable)
+            }
+            return
+        }
         isPaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        handler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
     }
 
     override fun resetGame() {
+        handler.removeCallbacks(gameLoop)
+        handler.removeCallbacks(animRunnable)
         // Load density from settings
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         trafficDensity = prefs.getInt(KEY_DENSITY, 1).coerceIn(0, 2)
 
         score = 0
+        lastThemeToggle = 0
         highScore = ScoreManager.getHighScore(context, gameKey, trafficDensity)
         isGameOver = false
         isPaused = true
@@ -184,6 +199,7 @@ class RoadRacerView @JvmOverloads constructor(
         nextObstacleTimer = 0f
         gameSpeed = (gameSpeed * 0.8f).coerceAtLeast(10f)
         celebrationManager.clear()
+        handler.removeCallbacks(animRunnable)
         SoundManager.playSuccess()
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
@@ -194,11 +210,13 @@ class RoadRacerView @JvmOverloads constructor(
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (isGameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame(); startGame(); return true
             }
@@ -206,14 +224,15 @@ class RoadRacerView @JvmOverloads constructor(
         }
 
         if (isPaused) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 startGame(); return true
             }
-            if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O)) {
                 showOptions()
                 return true
             }
@@ -227,15 +246,20 @@ class RoadRacerView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
                 if (playerLane < 2) { playerLane++; SoundManager.playClick() }
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                pause()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress) {
+                    // Brief turbo surge & bonus points on action key (BACK opens the pause menu)
+                    gameSpeed = (gameSpeed + 1.5f).coerceAtMost(28f)
+                    score += 5
+                    SoundManager.playClick()
+                }
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                toggleSound()
+                if (isInitialPress) toggleSound()
                 return true
             }
             else -> return super.onKeyDown(keyCode, event)
@@ -282,7 +306,8 @@ class RoadRacerView @JvmOverloads constructor(
     private fun update() {
         if (isPaused || isGameOver) return
 
-        roadOffset = (roadOffset + gameSpeed) % 200
+        if (hintShowFrames > 0) hintShowFrames--
+        roadOffset = (roadOffset + gameSpeed) % 80f
         gameSpeed += 0.0015f
         score++
 
@@ -302,10 +327,9 @@ class RoadRacerView @JvmOverloads constructor(
         // Sort obstacles from bottom (largest y) to top (smallest y) to update them in order
         obstacles.sortByDescending { it.y }
 
-        val iterator = obstacles.iterator()
-        var index = 0
-        while (iterator.hasNext()) {
-            val obs = iterator.next()
+        var i = 0
+        while (i < obstacles.size) {
+            val obs = obstacles[i]
             
             // Speed factor relative to road
             val speedFactor = when(obs.type) {
@@ -318,7 +342,14 @@ class RoadRacerView @JvmOverloads constructor(
             // Check for speed capping if there is another obstacle in front in the same lane
             // (Only apply if neither of them is a crossing animal, as animals cross lanes)
             if (obs.animalX == -999f) {
-                val front = obstacles.take(index).firstOrNull { it.lane == obs.lane && it.animalX == -999f }
+                var front: Obstacle? = null
+                for (j in 0 until i) {
+                    val candidate = obstacles[j]
+                    if (candidate.lane == obs.lane && candidate.animalX == -999f) {
+                        front = candidate
+                        break
+                    }
+                }
                 if (front != null) {
                     val frontSpeedFactor = when(front.type) {
                         ObstacleType.AMBULANCE -> 0.6f
@@ -346,12 +377,13 @@ class RoadRacerView @JvmOverloads constructor(
 
             if (checkCollision(obs)) {
                 gameOver()
-                break
+                return
             }
             if (obs.y > height) {
-                iterator.remove()
+                obstacles.removeAt(i)
+            } else {
+                i++
             }
-            index++
         }
     }
 
@@ -388,16 +420,19 @@ class RoadRacerView @JvmOverloads constructor(
         val ox = if (obs.animalX != -999f) obs.animalX else obs.lane * laneWidth + (laneWidth - playerWidth) / 2f
         val oy = obs.y
         
-        val playerRect = RectF(px + 15, py + 15, px + playerWidth - 15, py + playerHeight - 15)
+        playerRect.set(px + 15, py + 15, px + playerWidth - 15, py + playerHeight - 15)
         val ow = if (obs.type == ObstacleType.COW || obs.type == ObstacleType.DEER || obs.type == ObstacleType.SHEEP) 70f else if (obs.type == ObstacleType.CONE || obs.type == ObstacleType.POTHOLE) 40f else playerWidth
         val oh = if (obs.type == ObstacleType.COW || obs.type == ObstacleType.DEER || obs.type == ObstacleType.SHEEP) 60f else if (obs.type == ObstacleType.CONE || obs.type == ObstacleType.POTHOLE) 40f else if (obs.type == ObstacleType.TRUCK) 220f else playerHeight
-        val obsRect = RectF(ox + 10, oy + 10, ox + ow - 10, oy + oh - 10)
+        obsRect.set(ox + 10, oy + 10, ox + ow - 10, oy + oh - 10)
         
         return RectF.intersects(playerRect, obsRect)
     }
 
     private fun gameOver() {
+        if (isGameOver) return
         isGameOver = true
+        isPaused = true
+        handler.removeCallbacks(gameLoop)
         SoundManager.playError()
         val oldBest = highScore
         val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, trafficDensity)
@@ -415,20 +450,20 @@ class RoadRacerView @JvmOverloads constructor(
             score = score,
             highScore = oldBest
         )
+        handler.removeCallbacks(animRunnable)
+        handler.post(animRunnable)
         onGameOver?.invoke(score)
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
-        
+        if (width <= 0 || height <= 0) return
         super.onDraw(canvas)
 
         val theme = getTheme()
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.SOLID, isNight = isNightMode, weather = currentWeather, paint = paint, particles = particles)
 
         // Draw Side areas
+        paint.style = Paint.Style.FILL
         paint.color = theme.sideColor
         val laneWidth = width / 3f
         canvas.drawRect(0f, 0f, laneWidth * 0.3f, height.toFloat(), paint)
@@ -438,14 +473,21 @@ class RoadRacerView @JvmOverloads constructor(
         paint.color = theme.roadColor
         canvas.drawRect(laneWidth * 0.3f, 0f, width - laneWidth * 0.3f, height.toFloat(), paint)
         
-        // Lane markers
+        // Lane markers (zero-allocation dashed lines)
         paint.color = theme.dashColor
-        paint.pathEffect = DashPathEffect(dashIntervals, roadOffset)
         paint.strokeWidth = 8f
         paint.style = Paint.Style.STROKE
-        canvas.drawLine(laneWidth, 0f, laneWidth, height.toFloat(), paint)
-        canvas.drawLine(laneWidth * 2, 0f, laneWidth * 2, height.toFloat(), paint)
-        paint.pathEffect = null
+        var dashY = (roadOffset % 80f) - 80f
+        val hFloat = height.toFloat()
+        while (dashY < hFloat) {
+            val endY = (dashY + 40f).coerceAtMost(hFloat)
+            val startY = dashY.coerceAtLeast(0f)
+            if (endY > startY) {
+                canvas.drawLine(laneWidth, startY, laneWidth, endY, paint)
+                canvas.drawLine(laneWidth * 2, startY, laneWidth * 2, endY, paint)
+            }
+            dashY += 80f
+        }
         paint.style = Paint.Style.FILL
 
         // Draw Obstacles (sync crossing animals' X position with checkCollision)
@@ -457,7 +499,7 @@ class RoadRacerView @JvmOverloads constructor(
         // Draw Player
         val px = playerLane * laneWidth + (laneWidth - playerWidth) / 2f
         val py = height - 300f
-        drawCar(canvas, px, py, Color.parseColor("#4CAF50"), false)
+        drawCar(canvas, px, py, COLOR_PLAYER_CAR, false)
 
         // HUD
         paint.reset()
@@ -512,7 +554,7 @@ class RoadRacerView @JvmOverloads constructor(
                 canvas.drawRect(x, y + 20, x + playerWidth, y + 200, paint)
             }
             ObstacleType.CONE -> {
-                paint.color = Color.parseColor("#FF6D00")
+                paint.color = COLOR_CONE
                 drawPath.reset()
                 drawPath.moveTo(x + 20, y)
                 drawPath.lineTo(x, y + 40)
@@ -531,7 +573,7 @@ class RoadRacerView @JvmOverloads constructor(
                 canvas.drawOval(x, y, x + 80, y + 50, paint)
             }
             ObstacleType.BARRIER -> {
-                paint.color = Color.parseColor("#D32F2F")
+                paint.color = COLOR_BARRIER
                 canvas.drawRect(x - 20, y, x + playerWidth + 20, y + 30, paint)
                 paint.color = Color.WHITE
                 for (i in 0..3) canvas.drawRect(x - 20 + i * 30, y, x - 5 + i * 30, y + 30, paint)
@@ -554,25 +596,37 @@ class RoadRacerView @JvmOverloads constructor(
         paint.color = Color.BLACK
         canvas.drawRect(x + 10, y + 40, x + playerWidth - 10, y + 100, paint)
         if (!isObstacle) { // Windshield
-            paint.color = Color.parseColor("#80FFFFFF")
+            paint.color = COLOR_WINDSHIELD
             canvas.drawRect(x + 15, y + 45, x + playerWidth - 15, y + 65, paint)
         }
     }
 
     private fun getTheme(): RoadTheme {
-        val factor = if (isNightMode) 0.5f else 1.0f
-        val theme = when (currentScene) {
-            Scene.CITY -> RoadTheme(Color.parseColor("#37474F"), Color.parseColor("#263238"), Color.YELLOW, listOf(Color.RED, Color.BLUE, Color.MAGENTA))
-            Scene.DESERT -> RoadTheme(Color.parseColor("#BCAAA4"), Color.parseColor("#FFE082"), Color.WHITE, listOf(Color.parseColor("#8D6E63"), Color.parseColor("#5D4037"), Color.BLACK))
-            Scene.SNOWY_MTN -> RoadTheme(Color.parseColor("#455A64"), Color.WHITE, Color.parseColor("#BBDEFB"), listOf(Color.BLUE, Color.parseColor("#0D47A1"), Color.CYAN))
-            else -> RoadTheme(Color.parseColor("#546E7A"), Color.parseColor("#2E7D32"), Color.WHITE, listOf(Color.RED, Color.YELLOW, Color.BLUE))
+        val existing = cachedTheme
+        if (existing != null && cachedThemeScene == currentScene && cachedThemeNight == isNightMode) {
+            return existing
         }
-        return RoadTheme(
-            GameEnvironment.dimColor(theme.roadColor, factor),
-            GameEnvironment.dimColor(theme.sideColor, factor),
-            theme.dashColor,
-            theme.carColors
-        )
+        val factor = if (isNightMode) 0.5f else 1.0f
+        val base = when (currentScene) {
+            Scene.CITY -> THEME_CITY
+            Scene.DESERT -> THEME_DESERT
+            Scene.SNOWY_MTN -> THEME_SNOWY_MTN
+            else -> THEME_FIELD
+        }
+        val resolved = if (isNightMode) {
+            RoadTheme(
+                GameEnvironment.dimColor(base.roadColor, factor),
+                GameEnvironment.dimColor(base.sideColor, factor),
+                base.dashColor,
+                base.carColors
+            )
+        } else {
+            base
+        }
+        cachedThemeScene = currentScene
+        cachedThemeNight = isNightMode
+        cachedTheme = resolved
+        return resolved
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, sub: String) {
@@ -606,7 +660,7 @@ class RoadRacerView @JvmOverloads constructor(
         paint.color = Color.WHITE
         canvas.drawRoundRect(x + 50, y, x + 75, y + 25, 5f, 5f, paint)
         // Snout (Pink)
-        paint.color = Color.parseColor("#FFCDD2")
+        paint.color = COLOR_COW_SNOUT
         canvas.drawRect(x + 65, y + 10, x + 75, y + 25, paint)
         
         // Legs
@@ -621,14 +675,14 @@ class RoadRacerView @JvmOverloads constructor(
         paint.reset()
         paint.isAntiAlias = true
         // Legs
-        paint.color = Color.parseColor("#5D4037")
+        paint.color = COLOR_DEER_DARK
         canvas.drawRect(x + 15, y + 45, x + 20, y + 60, paint)
         canvas.drawRect(x + 25, y + 45, x + 30, y + 60, paint)
         canvas.drawRect(x + 45, y + 45, x + 50, y + 60, paint)
         canvas.drawRect(x + 55, y + 45, x + 60, y + 60, paint)
 
         // Body
-        paint.color = Color.parseColor("#8D6E63")
+        paint.color = COLOR_DEER_BODY
         canvas.drawRoundRect(x + 5, y + 15, x + 65, y + 45, 8f, 8f, paint)
         // Spots (White)
         paint.color = Color.WHITE
@@ -637,11 +691,11 @@ class RoadRacerView @JvmOverloads constructor(
         canvas.drawCircle(x + 50, y + 25, 3f, paint)
 
         // Neck & Head
-        paint.color = Color.parseColor("#8D6E63")
+        paint.color = COLOR_DEER_BODY
         canvas.drawRoundRect(x + 45, y, x + 65, y + 25, 6f, 6f, paint)
         
         // Antlers
-        paint.color = Color.parseColor("#5D4037")
+        paint.color = COLOR_DEER_DARK
         canvas.drawLine(x + 52, y, x + 47, y - 10, paint)
         canvas.drawLine(x + 58, y, x + 63, y - 10, paint)
         canvas.drawLine(x + 47, y - 10, x + 43, y - 12, paint)
@@ -652,7 +706,7 @@ class RoadRacerView @JvmOverloads constructor(
         paint.reset()
         paint.isAntiAlias = true
         // Legs
-        paint.color = Color.parseColor("#212121")
+        paint.color = COLOR_SHEEP_DARK
         canvas.drawRect(x + 15, y + 40, x + 22, y + 55, paint)
         canvas.drawRect(x + 28, y + 40, x + 35, y + 55, paint)
         canvas.drawRect(x + 45, y + 40, x + 52, y + 55, paint)
@@ -666,7 +720,43 @@ class RoadRacerView @JvmOverloads constructor(
         canvas.drawCircle(x + 35, y + 30, 18f, paint)
 
         // Head (Black)
-        paint.color = Color.parseColor("#212121")
+        paint.color = COLOR_SHEEP_DARK
         canvas.drawOval(x + 10, y + 12, x + 28, y + 32, paint)
+    }
+
+    companion object {
+        private val COLOR_PLAYER_CAR = Color.parseColor("#4CAF50")
+        private val COLOR_CONE = Color.parseColor("#FF6D00")
+        private val COLOR_BARRIER = Color.parseColor("#D32F2F")
+        private val COLOR_WINDSHIELD = Color.parseColor("#80FFFFFF")
+        private val COLOR_COW_SNOUT = Color.parseColor("#FFCDD2")
+        private val COLOR_DEER_DARK = Color.parseColor("#5D4037")
+        private val COLOR_DEER_BODY = Color.parseColor("#8D6E63")
+        private val COLOR_SHEEP_DARK = Color.parseColor("#212121")
+
+        private val THEME_CITY = RoadTheme(
+            Color.parseColor("#37474F"),
+            Color.parseColor("#263238"),
+            Color.YELLOW,
+            listOf(Color.RED, Color.BLUE, Color.MAGENTA)
+        )
+        private val THEME_DESERT = RoadTheme(
+            Color.parseColor("#BCAAA4"),
+            Color.parseColor("#FFE082"),
+            Color.WHITE,
+            listOf(Color.parseColor("#8D6E63"), Color.parseColor("#5D4037"), Color.BLACK)
+        )
+        private val THEME_SNOWY_MTN = RoadTheme(
+            Color.parseColor("#455A64"),
+            Color.WHITE,
+            Color.parseColor("#BBDEFB"),
+            listOf(Color.BLUE, Color.parseColor("#0D47A1"), Color.CYAN)
+        )
+        private val THEME_FIELD = RoadTheme(
+            Color.parseColor("#546E7A"),
+            Color.parseColor("#2E7D32"),
+            Color.WHITE,
+            listOf(Color.RED, Color.YELLOW, Color.BLUE)
+        )
     }
 }

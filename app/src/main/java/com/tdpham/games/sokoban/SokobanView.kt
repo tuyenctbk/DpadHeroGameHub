@@ -112,11 +112,26 @@ class SokobanView @JvmOverloads constructor(
     private val handler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (solved || allLevelsDone || hintShowFrames > 0) {
+            var keepRunning = false
+            if ((solved || allLevelsDone) && celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
             }
-            handler.postDelayed(this, 50)
+            if (hintShowFrames > 0) {
+                hintShowFrames--
+                if (hintShowFrames > 0) keepRunning = true
+            }
+            invalidate()
+            if (keepRunning) {
+                handler.postDelayed(this, 50)
+            }
+        }
+    }
+
+    private fun ensureAnimRunning() {
+        if (((solved || allLevelsDone) && celebrationManager.isActive()) || hintShowFrames > 0) {
+            handler.removeCallbacks(animRunnable)
+            handler.post(animRunnable)
         }
     }
 
@@ -124,11 +139,11 @@ class SokobanView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        handler.post(animRunnable)
     }
 
     override fun startGame() {
         requestFocus()
+        ensureAnimRunning()
     }
 
     override fun pause() {
@@ -137,18 +152,19 @@ class SokobanView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        handler.removeCallbacks(animRunnable)
-        handler.post(animRunnable)
+        ensureAnimRunning()
     }
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
+        handler.removeCallbacks(animRunnable)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         levelIndex = (prefs.getInt(KEY_START_LEVEL, 1) - 1).coerceIn(0, levels.lastIndex)
         totalPushesAllLevels = 0
         allLevelsDone = false
         loadLevel(levelIndex)
         hintShowFrames = 100
+        ensureAnimRunning()
     }
 
     private fun loadLevel(index: Int) {
@@ -171,6 +187,7 @@ class SokobanView @JvmOverloads constructor(
     }
 
     private fun restartCurrentLevel() {
+        totalPushesAllLevels = (totalPushesAllLevels - pushes).coerceAtLeast(0)
         loadLevel(levelIndex)
     }
 
@@ -184,17 +201,19 @@ class SokobanView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
     }
 
     override val canRevive: Boolean get() = false
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (solved || allLevelsDone) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 if (allLevelsDone) resetGame() else advanceOrRestart()
                 return true
@@ -206,12 +225,12 @@ class SokobanView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_K -> move(1, 0)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_J -> move(0, -1)
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_L -> move(0, 1)
-            KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y -> restartCurrentLevel()
+            KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y -> if (isInitialPress) restartCurrentLevel()
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -219,6 +238,7 @@ class SokobanView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         SokobanOptionsDialog.show(context) {
             resetGame()
         }
@@ -309,6 +329,7 @@ class SokobanView @JvmOverloads constructor(
                     highScore = oldBest
                 )
             }
+            ensureAnimRunning()
             SoundManager.playSuccess()
         }
     }
@@ -319,11 +340,8 @@ class SokobanView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         canvas.drawColor(GamePalette.BACKGROUND)
-
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         val cell = (width.coerceAtMost(height) / (maxOf(cols, rows) + 2)).toFloat()
         val left = (width - cols * cell) / 2f
@@ -335,8 +353,8 @@ class SokobanView @JvmOverloads constructor(
             paint.style = Paint.Style.FILL
             paint.color = when (ch) {
                 '#' -> Color.DKGRAY
-                '.', '+', '*' -> Color.parseColor("#455A64")
-                else -> Color.parseColor("#263238")
+                '.', '+', '*' -> COLOR_GOAL_FLOOR
+                else -> COLOR_FLOOR
             }
             canvas.drawRect(x + 2, y + 2, x + cell - 2, y + cell - 2, paint)
             when (ch) {
@@ -350,7 +368,7 @@ class SokobanView @JvmOverloads constructor(
                     paint.alpha = 255
                 }
                 '$', '*' -> {
-                    paint.color = Color.parseColor("#FFB300")
+                    paint.color = COLOR_CRATE
                     canvas.drawRect(x + cell * 0.2f, y + cell * 0.2f, x + cell * 0.8f, y + cell * 0.8f, paint)
                     // Bevel for crates
                     paint.color = Color.WHITE
@@ -359,7 +377,7 @@ class SokobanView @JvmOverloads constructor(
                     paint.alpha = 255
                 }
                 '@', '+' -> {
-                    paint.color = Color.parseColor("#66BB6A")
+                    paint.color = COLOR_PLAYER
                     canvas.drawCircle(x + cell / 2, y + cell / 2, cell * 0.28f, paint)
                     // Simple face for player
                     paint.color = Color.WHITE
@@ -443,5 +461,12 @@ class SokobanView @JvmOverloads constructor(
         lines.forEachIndexed { i, s ->
             canvas.drawText(s, width / 2f, height / 2f + 50f + i * 45f, paint)
         }
+    }
+
+    companion object {
+        private val COLOR_GOAL_FLOOR = Color.parseColor("#455A64")
+        private val COLOR_FLOOR = Color.parseColor("#263238")
+        private val COLOR_CRATE = Color.parseColor("#FFB300")
+        private val COLOR_PLAYER = Color.parseColor("#66BB6A")
     }
 }

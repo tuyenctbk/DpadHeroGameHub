@@ -34,7 +34,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:text="🎬"
+            android:text="@string/revive_icon_emoji"
             android:textSize="44sp"
             android:layout_marginBottom="6dp" />
 

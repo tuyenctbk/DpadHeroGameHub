@@ -21,6 +21,22 @@ class SpinballView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
 
+    companion object {
+        private const val COLOR_FIRE_TRAIL = 0xFFFF5722.toInt()
+        private const val COLOR_SAW_TEETH = 0xFFE64A19.toInt()
+        private const val COLOR_RING_GLOW = 0x4400E5FF.toInt()
+        private const val COLOR_LASER_BASE = 0xFF78909C.toInt()
+        private const val COLOR_LASER_GLOW = 0xAAFF0000.toInt()
+        private const val COLOR_FIRE_OUTER = 0xFFFF3D00.toInt()
+        private const val COLOR_FIRE_INNER = 0xFFFFEA00.toInt()
+        private const val COLOR_PLASMA_OUTER = 0xFFE040FB.toInt()
+        private const val COLOR_PLASMA_INNER = 0xFF00E676.toInt()
+        private const val COLOR_CYAN = 0xFF00E5FF.toInt()
+        private const val COLOR_STAR_GOLD = 0xFFFFD600.toInt()
+        private const val COLOR_STAR_RUBY = 0xFFE91E63.toInt()
+        private const val MAX_TRAIL_PARTICLES = 60
+    }
+
     override var gameKey: String = "spinball"
     override var onGameOver: ((Int) -> Unit)? = null
     private var isPaused = true
@@ -76,11 +92,11 @@ class SpinballView @JvmOverloads constructor(
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (isGameOver || isPaused || hintShowFrames > 0) {
+            if (isGameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                mainHandler.postDelayed(this, 33)
             }
-            mainHandler.postDelayed(this, 50)
         }
     }
     private val updateRunnable = object : Runnable {
@@ -97,7 +113,6 @@ class SpinballView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        mainHandler.post(animRunnable)
         updateSpikePath()
     }
 
@@ -155,8 +170,8 @@ class SpinballView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        mainHandler.removeCallbacks(updateRunnable)
-        mainHandler.removeCallbacks(animRunnable)
+        pressedKeys.clear()
+        mainHandler.removeCallbacksAndMessages(null)
     }
 
     override fun startGame() {
@@ -180,8 +195,6 @@ class SpinballView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        mainHandler.removeCallbacks(animRunnable)
-        mainHandler.post(animRunnable)
         if (isPaused && !isGameOver) {
             isPaused = false
             mainHandler.removeCallbacks(updateRunnable)
@@ -197,8 +210,15 @@ class SpinballView @JvmOverloads constructor(
 
         highScore = ScoreManager.getHighScore(context, gameKey, currentDifficultyIndex)
         hintShowFrames = 100
-        startGame()
+        isGameOver = false
         isPaused = true
+        score = 0
+        trailParticles.clear()
+        celebrationManager.clear()
+        mainHandler.removeCallbacks(updateRunnable)
+        mainHandler.removeCallbacks(animRunnable)
+        resetBall()
+        spawnItems()
         invalidate()
     }
 
@@ -207,6 +227,7 @@ class SpinballView @JvmOverloads constructor(
     }
 
     private fun update() {
+        if (hintShowFrames > 0) hintShowFrames--
         if (pressedKeys.contains(KeyEvent.KEYCODE_DPAD_LEFT)) {
             currentRotation = (currentRotation - rotationSpeed) % 360f
         }
@@ -255,10 +276,10 @@ class SpinballView @JvmOverloads constructor(
         }
 
         // Spawn fireball trail particles
-        if (selectedBallType == 1 && random.nextFloat() < 0.4f) {
+        if (selectedBallType == 1 && random.nextFloat() < 0.4f && trailParticles.size < MAX_TRAIL_PARTICLES) {
             val vx = (random.nextFloat() - 0.5f) * 2f - ballVX * 0.2f
             val vy = (random.nextFloat() - 0.5f) * 2f - ballVY * 0.2f
-            trailParticles.add(TrailParticle(ballX, ballY, vx, vy, 255, Color.parseColor("#FF5722"), 8f + random.nextFloat() * 8f))
+            trailParticles.add(TrailParticle(ballX, ballY, vx, vy, 255, COLOR_FIRE_TRAIL, 8f + random.nextFloat() * 8f))
         }
 
         // Update trail particles
@@ -301,12 +322,15 @@ class SpinballView @JvmOverloads constructor(
     }
 
     private fun gameOver() {
+        if (isGameOver) return
         isPaused = true
         isGameOver = true
         SoundManager.playError()
         val finalScore = score
+        val oldBest = highScore
         val isNewHigh = ScoreManager.updateHighScore(context, gameKey, finalScore, currentDifficultyIndex)
         if (isNewHigh) {
+            highScore = finalScore
             currentVictoryWord = celebrationManager.getRandomVictoryWord(context, "win_highscore")
         } else {
             currentVictoryWord = ""
@@ -316,19 +340,20 @@ class SpinballView @JvmOverloads constructor(
             height = height.toFloat(),
             isNewHigh = isNewHigh,
             score = finalScore,
-            highScore = highScore
+            highScore = oldBest
         )
-        highScore = ScoreManager.getHighScore(context, gameKey, currentDifficultyIndex)
+        mainHandler.removeCallbacks(animRunnable)
+        if (celebrationManager.isActive()) {
+            mainHandler.post(animRunnable)
+        }
         onGameOver?.invoke(finalScore)
     }
 
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         super.onDraw(canvas)
+        val now = System.currentTimeMillis()
         
         val centerY = height / 2f + 25f
         val baseSaveCount = canvas.save()
@@ -338,7 +363,7 @@ class SpinballView @JvmOverloads constructor(
         // Draw Boundary with neon glow effect
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 16f
-        paint.color = Color.parseColor("#4400E5FF")
+        paint.color = COLOR_RING_GLOW
         canvas.drawCircle(0f, 0f, radius, paint)
         paint.strokeWidth = 6f
         paint.color = Color.WHITE
@@ -348,19 +373,19 @@ class SpinballView @JvmOverloads constructor(
         val spikesSave = canvas.save()
         try {
             canvas.rotate(currentRotation)
-            val spikesCopy = synchronized(spikes) { ArrayList(spikes) }
-            for (spike in spikesCopy) {
+            for (i in 0 until spikes.size) {
+                val spike = spikes[i]
                 val spikeSave = canvas.save()
                 try {
                     canvas.rotate(spike.angle)
                     when (spike.style) {
                         SpikeStyle.SAWBLADE -> {
                             paint.style = Paint.Style.FILL
-                            paint.color = Color.parseColor("#FF5722")
+                            paint.color = COLOR_FIRE_TRAIL
                             canvas.drawCircle(radius - 12f, 0f, 22f, paint)
-                            paint.color = Color.parseColor("#E64A19")
+                            paint.color = COLOR_SAW_TEETH
                             val teethCount = 8
-                            val timeAngle = (System.currentTimeMillis() / 4L) % 360f
+                            val timeAngle = (now / 4L) % 360f
                             val bladeSave = canvas.save()
                             try {
                                 canvas.translate(radius - 12f, 0f)
@@ -385,7 +410,7 @@ class SpinballView @JvmOverloads constructor(
                         }
                         SpikeStyle.LASER -> {
                             paint.style = Paint.Style.FILL
-                            paint.color = Color.parseColor("#78909C")
+                            paint.color = COLOR_LASER_BASE
                             tempPath.reset()
                             tempPath.moveTo(radius - 22f, -14f)
                             tempPath.lineTo(radius, -14f)
@@ -396,7 +421,7 @@ class SpinballView @JvmOverloads constructor(
                             paint.color = Color.RED
                             canvas.drawCircle(radius - 16f, 0f, 6f, paint)
                             paint.strokeCap = Paint.Cap.ROUND
-                            paint.color = Color.parseColor("#AAFF0000")
+                            paint.color = COLOR_LASER_GLOW
                             paint.strokeWidth = 14f
                             canvas.drawLine(radius - 16f, 0f, radius - 65f, 0f, paint)
                             paint.color = Color.WHITE
@@ -422,9 +447,8 @@ class SpinballView @JvmOverloads constructor(
         val starsSave = canvas.save()
         try {
             canvas.rotate(currentRotation)
-            val starsCopy = synchronized(stars) { ArrayList(stars) }
-            for (star in starsCopy) {
-                drawStarItem(canvas, star)
+            for (i in 0 until stars.size) {
+                drawStarItem(canvas, stars[i])
             }
         } finally {
             canvas.restoreToCount(starsSave)
@@ -440,27 +464,27 @@ class SpinballView @JvmOverloads constructor(
                     canvas.drawCircle(p.x, p.y, p.size, paint)
                 }
                 paint.alpha = 255
-                paint.color = Color.parseColor("#FF3D00")
+                paint.color = COLOR_FIRE_OUTER
                 canvas.drawCircle(ballX, ballY, ballRadius + 2f, paint)
-                paint.color = Color.parseColor("#FFEA00")
+                paint.color = COLOR_FIRE_INNER
                 canvas.drawCircle(ballX, ballY, ballRadius * 0.7f, paint)
                 paint.color = Color.WHITE
                 canvas.drawCircle(ballX, ballY, ballRadius * 0.3f, paint)
             }
             2 -> { // Plasma pulse
-                val pulse = (1.0f + 0.15f * sin(System.currentTimeMillis() / 80.0).toFloat())
+                val pulse = (1.0f + 0.15f * sin(now / 80.0).toFloat())
                 val size = ballRadius * pulse
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#E040FB")
+                paint.color = COLOR_PLASMA_OUTER
                 canvas.drawCircle(ballX, ballY, size, paint)
-                paint.color = Color.parseColor("#00E676")
+                paint.color = COLOR_PLASMA_INNER
                 canvas.drawCircle(ballX, ballY, size * 0.6f, paint)
                 paint.color = Color.WHITE
                 canvas.drawCircle(ballX, ballY, size * 0.25f, paint)
             }
             else -> { // Neon Classic
                 paint.style = Paint.Style.FILL
-                paint.color = Color.parseColor("#00E5FF")
+                paint.color = COLOR_CYAN
                 canvas.drawCircle(ballX, ballY, ballRadius, paint)
                 paint.color = Color.WHITE
                 canvas.drawCircle(ballX, ballY, ballRadius * 0.4f, paint)
@@ -515,9 +539,9 @@ class SpinballView @JvmOverloads constructor(
 
     private fun drawStarItem(canvas: Canvas, star: StarItem) {
         val color = when(star.type) {
-            StarType.GOLD -> Color.parseColor("#FFD600")
-            StarType.RUBY -> Color.parseColor("#E91E63")
-            StarType.DIAMOND -> Color.parseColor("#00E5FF")
+            StarType.GOLD -> COLOR_STAR_GOLD
+            StarType.RUBY -> COLOR_STAR_RUBY
+            StarType.DIAMOND -> COLOR_CYAN
         }
         paint.color = color
         paint.style = Paint.Style.FILL
@@ -574,8 +598,10 @@ class SpinballView @JvmOverloads constructor(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (isGameOver) {
+            if (event != null && event.repeatCount > 0) return true
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
@@ -588,9 +614,11 @@ class SpinballView @JvmOverloads constructor(
         if (isPaused) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             ) {
+                if (event != null && event.repeatCount > 0) return true
                 resume()
                 return true
             }

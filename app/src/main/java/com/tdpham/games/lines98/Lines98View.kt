@@ -40,6 +40,8 @@ class Lines98View @JvmOverloads constructor(
     private var pulseDirection = 1
     
     private var score = 0
+    private var initialBestScore = 0
+    private var achievedNewHighInRun = false
     private var isGameOver = false
     private var isPaused = false
     private var currentVictoryWord = ""
@@ -47,13 +49,38 @@ class Lines98View @JvmOverloads constructor(
     private val handler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (isGameOver || hintShowFrames > 0) {
+            var keepRunning = false
+            if (isGameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
+            } else if (!isGameOver && !isPaused) {
+                if (hintShowFrames > 0) hintShowFrames--
+                pulseFactor += 0.025f * pulseDirection
+                if (pulseFactor > 1.15f) {
+                    pulseFactor = 1.15f
+                    pulseDirection = -1
+                } else if (pulseFactor < 0.85f) {
+                    pulseFactor = 0.85f
+                    pulseDirection = 1
+                }
+                keepRunning = true
             }
-            handler.postDelayed(this, 50)
+            invalidate()
+            if (keepRunning) {
+                handler.postDelayed(this, 33)
+            }
         }
     }
+
+    private val strScore by lazy { context.getString(R.string.score_label) }
+    private val strLevel by lazy { context.getString(R.string.level_label) }
+    private val strBest by lazy { context.getString(R.string.best_label) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strNext by lazy { context.getString(R.string.next_label) }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strPaused by lazy { context.getString(R.string.paused) }
+    private val strResumeHint by lazy { context.getString(R.string.resume_hint) }
     
     private val ballColors = intArrayOf(
         Color.parseColor("#F44336"), // Red
@@ -76,19 +103,24 @@ class Lines98View @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        handler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasPaused = isPaused
             resetGame()
             isInitialized = true
+            if (wasPaused) {
+                isPaused = true
+                handler.removeCallbacks(animRunnable)
+            }
         }
     }
 
     override fun startGame() {
         requestFocus()
+        if (isGameOver) return
         isPaused = false
         handler.removeCallbacks(animRunnable)
         handler.post(animRunnable)
@@ -103,6 +135,13 @@ class Lines98View @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
+        if (isGameOver) {
+            if (celebrationManager.isActive()) {
+                handler.removeCallbacks(animRunnable)
+                handler.post(animRunnable)
+            }
+            return
+        }
         isPaused = false
         handler.removeCallbacks(animRunnable)
         handler.post(animRunnable)
@@ -110,14 +149,19 @@ class Lines98View @JvmOverloads constructor(
     }
 
     override fun resetGame() {
+        handler.removeCallbacks(animRunnable)
         // Load color count from settings
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         colorCount = prefs.getInt(KEY_COLOR_COUNT, 7).coerceIn(5, 9)
         cachedHighScore = ScoreManager.getHighScore(context, gameKey, colorCount)
+        initialBestScore = cachedHighScore
+        achievedNewHighInRun = false
 
         board = Array(gridSize) { IntArray(gridSize) { 0 } }
         score = 0
         isGameOver = false
+        isPaused = false
+        currentVictoryWord = ""
         celebrationManager.clear()
         selectedX = -1
         selectedY = -1
@@ -128,12 +172,13 @@ class Lines98View @JvmOverloads constructor(
         generateNextBalls()
         
         hintShowFrames = 100
+        handler.post(animRunnable)
         invalidate()
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
     }
 
     override fun toggleSound(): Boolean {
@@ -162,11 +207,22 @@ class Lines98View @JvmOverloads constructor(
         if (nextPositions.isEmpty()) return
 
         for (i in nextPositions.indices) {
-            val (r, c) = nextPositions[i]
-            if (board[r][c] == 0 && i < nextBalls.size) {
-                board[r][c] = nextBalls[i]
-                checkLines(r, c)
+            if (i >= nextBalls.size) break
+            var (r, c) = nextPositions[i]
+            if (board[r][c] != 0) {
+                val empty = mutableListOf<Pair<Int, Int>>()
+                for (rr in 0 until gridSize) {
+                    for (cc in 0 until gridSize) {
+                        if (board[rr][cc] == 0) empty.add(rr to cc)
+                    }
+                }
+                if (empty.isEmpty()) break
+                val pick = empty[random.nextInt(empty.size)]
+                r = pick.first
+                c = pick.second
             }
+            board[r][c] = nextBalls[i]
+            checkLines(r, c)
         }
         
         nextBalls.clear()
@@ -185,14 +241,16 @@ class Lines98View @JvmOverloads constructor(
         }
         if (!hasEmpty) {
             isGameOver = true
-            val oldHighScore = ScoreManager.getHighScore(context, gameKey, colorCount)
-            val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, colorCount)
+            val isNewHigh = achievedNewHighInRun || ScoreManager.updateHighScore(context, gameKey, score, colorCount)
             if (isNewHigh) {
+                cachedHighScore = max(cachedHighScore, score)
                 currentVictoryWord = celebrationManager.getRandomVictoryWord(context, "win_highscore")
             } else {
                 currentVictoryWord = ""
             }
-            celebrationManager.startOutcome(width.toFloat(), height.toFloat(), isWin = false, isNewHigh = isNewHigh, score = score, highScore = oldHighScore)
+            celebrationManager.startOutcome(width.toFloat(), height.toFloat(), isWin = false, isNewHigh = isNewHigh, score = score, highScore = initialBestScore)
+            handler.removeCallbacks(animRunnable)
+            handler.post(animRunnable)
             onGameOver?.invoke(score)
         }
     }
@@ -242,8 +300,11 @@ class Lines98View @JvmOverloads constructor(
                 board[rr][cc] = 0
             }
             score += toRemove.size * 2
-            if (ScoreManager.updateHighScore(context, gameKey, score, colorCount) || score > cachedHighScore) {
+            if (ScoreManager.updateHighScore(context, gameKey, score, colorCount)) {
+                achievedNewHighInRun = true
                 cachedHighScore = max(cachedHighScore, score)
+            } else if (score > cachedHighScore) {
+                cachedHighScore = score
             }
             SoundManager.playScore()
             return true
@@ -302,21 +363,43 @@ class Lines98View @JvmOverloads constructor(
         }
         selectedX = -1
         selectedY = -1
+        isPaused = false
         celebrationManager.clear()
         generateNextBalls()
+        handler.removeCallbacks(animRunnable)
+        handler.post(animRunnable)
         SoundManager.playSuccess()
         invalidate()
         return true
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (isGameOver) {
-            if (keyCode == KeyEvent.KEYCODE_ENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
+        }
+
+        if (isPaused) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                keyCode == KeyEvent.KEYCODE_SPACE ||
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
+            ) {
+                resume()
+                return true
+            }
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O)) {
+                showOptions()
                 return true
             }
             return super.onKeyDown(keyCode, event)
@@ -339,8 +422,8 @@ class Lines98View @JvmOverloads constructor(
                 cursorX = (cursorX + 1) % gridSize
                 SoundManager.playClick()
             }
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
-                handleSelection()
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress) handleSelection()
             }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_ESCAPE -> {
                 if (selectedX != -1 || selectedY != -1) {
@@ -352,11 +435,11 @@ class Lines98View @JvmOverloads constructor(
                 }
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
             KeyEvent.KEYCODE_VOLUME_MUTE -> {
-                toggleSound()
+                if (isInitialPress) toggleSound()
                 return true
             }
             else -> return super.onKeyDown(keyCode, event)
@@ -384,11 +467,17 @@ class Lines98View @JvmOverloads constructor(
                 resetGame()
                 return true
             }
+            if (isPaused) {
+                resume()
+                return true
+            }
 
             // Calculate grid bounds (must match onDraw)
-            val cellSize = Math.min(width, height) / (gridSize + 1f)
+            val topReserve = max(86f, height * 0.095f)
+            val availH = (height - topReserve - 24f).coerceAtLeast(100f)
+            val cellSize = min(width.toFloat(), availH) / gridSize.toFloat()
             val offsetX = (width - cellSize * gridSize) / 2f
-            val offsetY = (height - cellSize * gridSize) / 2f
+            val offsetY = topReserve + (availH - cellSize * gridSize) / 2f
             
             val x = event.x
             val y = event.y
@@ -428,7 +517,7 @@ class Lines98View @JvmOverloads constructor(
                     board[selectedY][selectedX] = 0
                     if (!checkLines(cursorY, cursorX)) {
                         spawnBalls()
-                        generateNextBalls()
+                        if (!isGameOver) generateNextBalls()
                     }
                     selectedX = -1
                     selectedY = -1
@@ -440,37 +529,26 @@ class Lines98View @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
         super.onDraw(canvas)
-        
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
 
         GameEnvironment.draw(canvas, GameEnvironment.BackgroundType.SOLID, paint = paint)
-        
-        // Update pulse animation
-        pulseFactor += 0.015f * pulseDirection
-        if (pulseFactor > 1.15f) {
-            pulseFactor = 1.15f
-            pulseDirection = -1
-        } else if (pulseFactor < 0.85f) {
-            pulseFactor = 0.85f
-            pulseDirection = 1
-        }
 
-        val cellSize = Math.min(width, height) / (gridSize + 1f)
+        val topReserve = max(86f, height * 0.095f)
+        val availH = (height - topReserve - 24f).coerceAtLeast(100f)
+        val cellSize = min(width.toFloat(), availH) / gridSize.toFloat()
         val offsetX = (width - cellSize * gridSize) / 2f
-        val offsetY = (height - cellSize * gridSize) / 2f
+        val offsetY = topReserve + (availH - cellSize * gridSize) / 2f
 
         // Draw Board Background
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#1A1A1A")
+        paint.color = COLOR_BOARD_BG
         canvas.drawRect(offsetX, offsetY, offsetX + gridSize * cellSize, offsetY + gridSize * cellSize, paint)
 
         // Draw Grid
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 1f
-        paint.color = Color.parseColor("#333333")
+        paint.color = COLOR_GRID
         for (i in 0..gridSize) {
             canvas.drawLine(offsetX, offsetY + i * cellSize, offsetX + gridSize * cellSize, offsetY + i * cellSize, paint)
             canvas.drawLine(offsetX + i * cellSize, offsetY, offsetX + i * cellSize, offsetY + gridSize * cellSize, paint)
@@ -560,7 +638,7 @@ class Lines98View @JvmOverloads constructor(
         // Draw Cursor
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 6f * pulseFactor
-        paint.color = Color.parseColor("#FF4081") // Pinkish
+        paint.color = COLOR_CURSOR
         val pad = 4f * (1f - pulseFactor)
         canvas.drawRect(
             offsetX + cursorX * cellSize + pad,
@@ -581,15 +659,15 @@ class Lines98View @JvmOverloads constructor(
         val rightX = min(width - 45f, width * 0.96f)
         
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("${context.getString(R.string.score_label)}: $score", leftX, hudY1, paint)
+        canvas.drawText("$strScore: $score", leftX, hudY1, paint)
         
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.LTGRAY
-        canvas.drawText("${context.getString(R.string.level_label)}: ${colorCount}", width / 2f, hudY1, paint)
+        canvas.drawText("$strLevel: $colorCount", width / 2f, hudY1, paint)
         
         paint.textAlign = Paint.Align.RIGHT
         paint.color = Color.WHITE
-        canvas.drawText("${context.getString(R.string.best_label)}: $cachedHighScore", rightX, hudY1, paint)
+        canvas.drawText("$strBest: $cachedHighScore", rightX, hudY1, paint)
         
         // Quick Hint (Top/Left)
         if (hintShowFrames > 0) {
@@ -597,15 +675,14 @@ class Lines98View @JvmOverloads constructor(
             paint.textSize = 26f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY1 + 45f, paint)
+            canvas.drawText(strMenuOptions, leftX, hudY1 + 45f, paint)
             paint.alpha = 255
         }
 
         // Next Balls
         paint.textAlign = Paint.Align.RIGHT
         paint.textSize = 26f
-        val nextLabel = context.getString(R.string.next_label)
-        canvas.drawText("$nextLabel:", rightX - 160f, hudY1 + 45f, paint)
+        canvas.drawText("$strNext:", rightX - 160f, hudY1 + 45f, paint)
         for (i in nextBalls.indices) {
             paint.color = ballColors[(nextBalls[i] - 1) % ballColors.size]
             canvas.drawCircle(rightX - 120f + i * 45f, hudY1 + 38f, 14f, paint)
@@ -613,15 +690,17 @@ class Lines98View @JvmOverloads constructor(
 
         if (isGameOver) {
             celebrationManager.draw(canvas)
-            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else context.getString(R.string.game_over)
-            drawOverlay(canvas, title, "${context.getString(R.string.score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            val title = if (currentVictoryWord.isNotEmpty()) currentVictoryWord else strGameOver
+            drawOverlay(canvas, title, "$strScore: $score\n$strRestartHint")
         } else if (isPaused) {
-            drawOverlay(canvas, context.getString(R.string.paused), context.getString(R.string.resume_hint))
+            drawOverlay(canvas, strPaused, strResumeHint)
         }
+    }
 
-        if (!isGameOver && !isPaused) {
-            postInvalidateOnAnimation()
-        }
+    companion object {
+        private val COLOR_BOARD_BG = Color.parseColor("#1A1A1A")
+        private val COLOR_GRID = Color.parseColor("#333333")
+        private val COLOR_CURSOR = Color.parseColor("#FF4081")
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, subtitle: String) {

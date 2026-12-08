@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Focused state: Gold & White high-contrast glow with 4dp border for TV remotes -->
+    <!-- Focused state: Rich luminous midnight fill with high-contrast 4dp gold TV border -->
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="#4DFFFFFF" />
+            <solid android:color="#EB1A264A" />
             <corners android:radius="18dp" />
             <stroke
                 android:width="4dp"

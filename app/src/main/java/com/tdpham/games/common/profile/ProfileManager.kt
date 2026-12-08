@@ -10,27 +10,37 @@ object ProfileManager {
     private const val KEY_PROFILES = "profiles_list"
     private const val KEY_ACTIVE_PROFILE_ID = "active_profile_id"
     private const val KEY_LAST_PLAYER_ID = "last_player_id"
+    private const val DEFAULT_AVATAR_COLOR = 0xFF4CAF50.toInt() // Green
+
+    private fun getPrefs(context: Context) =
+        (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun getProfiles(context: Context): List<UserProfile> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         val jsonString = prefs.getString(KEY_PROFILES, null) ?: return emptyList()
         
         val profiles = mutableListOf<UserProfile>()
         try {
             val jsonArray = JSONArray(jsonString)
             for (i in 0 until jsonArray.length()) {
-                val obj = jsonArray.getJSONObject(i)
-                profiles.add(UserProfile(
-                    id = obj.getString("id"),
-                    name = obj.getString("name"),
-                    avatarColor = obj.getInt("avatarColor"),
-                    avatarId = if (obj.has("avatarId")) obj.getInt("avatarId") else 0,
-                    createdAt = obj.getLong("createdAt"),
-                    pin = if (obj.has("pin") && !obj.isNull("pin")) obj.getString("pin").takeIf { it.isNotEmpty() && it != "null" } else null
-                ))
+                try {
+                    val obj = jsonArray.getJSONObject(i)
+                    val id = obj.optString("id", "").takeIf { it.isNotEmpty() } ?: continue
+                    val name = obj.optString("name", "").takeIf { it.isNotEmpty() } ?: continue
+                    profiles.add(UserProfile(
+                        id = id,
+                        name = name,
+                        avatarColor = obj.optInt("avatarColor", DEFAULT_AVATAR_COLOR),
+                        avatarId = obj.optInt("avatarId", 0),
+                        createdAt = obj.optLong("createdAt", 0L),
+                        pin = if (obj.has("pin") && !obj.isNull("pin")) obj.optString("pin", "").takeIf { it.isNotEmpty() && it != "null" } else null
+                    ))
+                } catch (_: Exception) {
+                    // Skip malformed entry without discarding valid profiles
+                }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.e("ProfileManager", "Failed to parse profiles: ${e.message}", e)
         }
         return profiles
     }
@@ -42,12 +52,22 @@ object ProfileManager {
             val defaultProfile = UserProfile(
                 id = "guest_hero_id",
                 name = guestName,
-                avatarColor = android.graphics.Color.parseColor("#4CAF50"), // Green
+                avatarColor = DEFAULT_AVATAR_COLOR,
                 avatarId = 0, // Knight
                 pin = null
             )
             saveProfile(context, defaultProfile)
             setActiveProfileId(context, defaultProfile.id)
+        } else {
+            val activeId = getActiveProfileId(context)
+            if (activeId == null || profiles.none { it.id == activeId }) {
+                val lastId = getLastPlayerId(context)
+                val fallback = when {
+                    lastId != null && profiles.any { it.id == lastId } -> lastId
+                    else -> (profiles.firstOrNull { it.pin == null } ?: profiles.first()).id
+                }
+                setActiveProfileId(context, fallback)
+            }
         }
     }
 
@@ -79,7 +99,7 @@ object ProfileManager {
             jsonArray.put(obj)
         }
         
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         prefs.edit().putString(KEY_PROFILES, jsonArray.toString()).apply()
     }
 
@@ -96,25 +116,26 @@ object ProfileManager {
     }
 
     fun getActiveProfileId(context: Context): String? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         return prefs.getString(KEY_ACTIVE_PROFILE_ID, null)
     }
 
     fun setActiveProfileId(context: Context, profileId: String?) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString(KEY_ACTIVE_PROFILE_ID, profileId).apply()
+        val prefs = getPrefs(context)
+        val editor = prefs.edit().putString(KEY_ACTIVE_PROFILE_ID, profileId)
         if (profileId != null) {
-            setLastPlayerId(context, profileId)
+            editor.putString(KEY_LAST_PLAYER_ID, profileId)
         }
+        editor.apply()
     }
 
     fun getLastPlayerId(context: Context): String? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         return prefs.getString(KEY_LAST_PLAYER_ID, null)
     }
 
     fun setLastPlayerId(context: Context, profileId: String?) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = getPrefs(context)
         prefs.edit().putString(KEY_LAST_PLAYER_ID, profileId).apply()
     }
 

@@ -14,9 +14,6 @@ import com.google.firebase.analytics.analytics
 import com.google.firebase.Firebase
 import com.tdpham.games.R
 import com.tdpham.games.hub.GuideManager
-import com.tdpham.games.hub.RatingGuideManager
-import com.tdpham.games.common.IdleAdManager
-import com.tdpham.games.common.IdleAdOverlayHelper
 
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -31,8 +28,9 @@ abstract class BaseGameActivity : AppCompatActivity() {
     
     protected lateinit var gameView: GameView
     private var firebaseAnalytics: FirebaseAnalytics? = null
-    private lateinit var btnHelp: View
+    private var btnHelp: View? = null
     private var isGuideShowing = false
+    private var isOptionsShowing = false
     private var hasStarted = false
     private var activeOverlay: View? = null
     private lateinit var adOverlayHelper: IdleAdOverlayHelper
@@ -89,53 +87,58 @@ abstract class BaseGameActivity : AppCompatActivity() {
             if (gameView.supportsRevive) AdManager.preloadRewarded(this)
 
             gameView.onGameOver = { score ->
-                cancelPendingPostGamePrompts()
-                isGameOverState = true
-                HapticManager.vibrateExplosion(this)
-                val bundle = Bundle()
-                bundle.putString(FirebaseAnalytics.Param.LEVEL_NAME, gameKey)
-                bundle.putInt(FirebaseAnalytics.Param.SCORE, score)
-                firebaseAnalytics?.logEvent("level_end", bundle)
-
-                val currentBest = ScoreManager.getHighScore(this, gameKey)
-                val isHighScore = score > 0 && score >= currentBest
-
-                // Priority 1: Rewarded "continue" offer (only on true loss, never stacked with ads or rate dialogs)
-                if (shouldOfferRevive()) {
-                    AppEngagementManager.onGameCompleted(
-                        this,
-                        isWin = score > 0,
-                        isNewHighScore = isHighScore,
-                        skipPrompt = true
-                    )
-                    val runnable = Runnable {
-                        pendingReviveRunnable = null
-                        if (!isFinishing && !isDestroyed && isGameOverState) {
-                            showRevivePrompt()
-                        }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    cancelPendingPostGamePrompts()
+                    isGameOverState = true
+                    if (gameView.canRevive) {
+                        HapticManager.vibrateExplosion(this)
                     }
-                    pendingReviveRunnable = runnable
-                    window?.decorView?.postDelayed(runnable, 1100L)
-                } else {
-                    revivedLastRound = false
-                    // Priority 2: Natural Game-Over Interstitial Ad Trigger (Respects cooldown & frequency)
-                    val interstitialDue = AdManager.registerGameOver() && AdManager.canShowInterstitial(this)
-                    AppEngagementManager.onGameCompleted(
-                        this,
-                        isWin = score > 0,
-                        isNewHighScore = isHighScore,
-                        skipPrompt = interstitialDue
-                    )
-                    if (interstitialDue) {
-                        AdManager.resetGameOverCounter()
+                    val bundle = Bundle()
+                    bundle.putString(FirebaseAnalytics.Param.LEVEL_NAME, gameKey)
+                    bundle.putInt(FirebaseAnalytics.Param.SCORE, score)
+                    firebaseAnalytics?.logEvent("level_end", bundle)
+
+                    val currentBest = ScoreManager.getBestScoreAcrossAllLevels(this, gameKey)
+                    val isHighScore = score > 0 && score >= currentBest
+
+                    // Priority 1: Rewarded "continue" offer (only on true loss, never stacked with ads or rate dialogs)
+                    if (shouldOfferRevive()) {
+                        AppEngagementManager.onGameCompleted(
+                            this,
+                            isWin = score > 0,
+                            isNewHighScore = isHighScore,
+                            skipPrompt = true
+                        )
                         val runnable = Runnable {
-                            pendingInterstitialRunnable = null
+                            pendingReviveRunnable = null
                             if (!isFinishing && !isDestroyed && isGameOverState) {
-                                AdManager.showInterstitial(this)
+                                showRevivePrompt()
                             }
                         }
-                        pendingInterstitialRunnable = runnable
-                        window?.decorView?.postDelayed(runnable, 1400L)
+                        pendingReviveRunnable = runnable
+                        window?.decorView?.postDelayed(runnable, 1100L)
+                    } else {
+                        revivedLastRound = false
+                        // Priority 2: Natural Game-Over Interstitial Ad Trigger (Respects cooldown & frequency)
+                        val interstitialDue = AdManager.registerGameOver() && AdManager.canShowInterstitial(this)
+                        AppEngagementManager.onGameCompleted(
+                            this,
+                            isWin = score > 0,
+                            isNewHighScore = isHighScore,
+                            skipPrompt = interstitialDue
+                        )
+                        if (interstitialDue) {
+                            AdManager.resetGameOverCounter()
+                            val runnable = Runnable {
+                                pendingInterstitialRunnable = null
+                                if (!isFinishing && !isDestroyed && isGameOverState) {
+                                    AdManager.showInterstitial(this)
+                                }
+                            }
+                            pendingInterstitialRunnable = runnable
+                            window?.decorView?.postDelayed(runnable, 1400L)
+                        }
                     }
                 }
             }
@@ -143,23 +146,23 @@ abstract class BaseGameActivity : AppCompatActivity() {
             throw IllegalStateException("View must implement GameView interface")
         }
 
-        btnHelp = findViewById(R.id.btn_show_guide)
-        btnHelp.setOnClickListener { showGameGuide() }
-        btnHelp.isFocusable = true
-        btnHelp.isFocusableInTouchMode = true
-        btnHelp.setOnHoverListener { view, event ->
-            if (event.action == MotionEvent.ACTION_HOVER_ENTER) {
-                view.requestFocus()
+        btnHelp = findViewById<View?>(R.id.btn_show_guide)?.also { helpBtn ->
+            helpBtn.setOnClickListener { showGameGuide() }
+            helpBtn.isFocusable = true
+            helpBtn.isFocusableInTouchMode = true
+            helpBtn.setOnHoverListener { hoveredView, event ->
+                if (event.action == MotionEvent.ACTION_HOVER_ENTER) {
+                    hoveredView.requestFocus()
+                }
+                false
             }
-            false
-        }
-        
-        // Hide or show the help UI container based on game preference
-        val helpContainer = (btnHelp.parent as? View)
-        if (shouldShowHelpButton()) {
-            helpContainer?.visibility = View.VISIBLE
-        } else {
-            helpContainer?.visibility = View.GONE
+            // Hide or show the help UI container based on game preference
+            val helpContainer = helpBtn.parent as? View
+            if (shouldShowHelpButton()) {
+                helpContainer?.visibility = View.VISIBLE
+            } else {
+                helpContainer?.visibility = View.GONE
+            }
         }
 
         handleGuideProgression()
@@ -192,10 +195,12 @@ abstract class BaseGameActivity : AppCompatActivity() {
             onWatch = {
                 revivePromptShowing = false
                 reviveOverlay = null
+                if (isFinishing || isDestroyed) return@show
                 AdManager.showRewarded(
                     activity = this,
                     onUserEarnedReward = { earned = true },
                     onAdDismissed = {
+                        if (isFinishing || isDestroyed || !::gameView.isInitialized) return@showRewarded
                         if (earned) AdManager.resetGameOverCounter()
                         if (earned && gameView.reviveGame()) {
                             revivedLastRound = true
@@ -210,6 +215,7 @@ abstract class BaseGameActivity : AppCompatActivity() {
                 revivePromptShowing = false
                 reviveOverlay = null
                 revivedLastRound = false
+                if (isFinishing || isDestroyed || !::gameView.isInitialized) return@show
                 (gameView as View).requestFocus()
                 if (isGameOverState && AdManager.registerGameOver() && AdManager.canShowInterstitial(this)) {
                     AdManager.resetGameOverCounter()
@@ -247,7 +253,7 @@ abstract class BaseGameActivity : AppCompatActivity() {
     }
 
     private fun showMasteryHint() {
-        val root = findViewById<android.view.ViewGroup>(android.R.id.content)
+        val root = findViewById<android.view.ViewGroup>(android.R.id.content) ?: return
         val hintText = if (gameKey == "trex" || gameKey == "syobon_action") {
             getString(R.string.trex_press_menu_options)
         } else {
@@ -271,13 +277,14 @@ abstract class BaseGameActivity : AppCompatActivity() {
         root.addView(hint)
         activeOverlay = hint
         hint.animate().alpha(0.8f).setDuration(500).withEndAction {
+            if (isFinishing || isDestroyed || activeOverlay !== hint) return@withEndAction
             hint.animate()
                 .alpha(0f)
                 .setStartDelay(4000)
                 .setDuration(1000)
-                .withEndAction { 
+                .withEndAction {
                     root.removeView(hint)
-                    if (activeOverlay == hint) activeOverlay = null
+                    if (activeOverlay === hint) activeOverlay = null
                 }
                 .start()
         }.start()
@@ -285,9 +292,9 @@ abstract class BaseGameActivity : AppCompatActivity() {
 
     private fun removeActiveOverlay() {
         activeOverlay?.let {
-            it.animate().cancel()
+            it.animate().setListener(null).cancel()
             val root = findViewById<android.view.ViewGroup>(android.R.id.content)
-            root.removeView(it)
+            root?.removeView(it)
             activeOverlay = null
         }
     }
@@ -311,10 +318,11 @@ abstract class BaseGameActivity : AppCompatActivity() {
     abstract fun getGameViewId(): Int
 
     open fun showGameGuide() {
+        if (isGuideShowing || isFinishing || isDestroyed) return
         removeActiveOverlay()
         isGuideShowing = true
         IdleAdManager.isWaitingMode = true
-        gameView.pause()
+        if (::gameView.isInitialized) gameView.pause()
         val btnText = if (hasStarted) getString(R.string.resume) else getString(R.string.start_game)
         
         // Only show "Don't show again" checkbox if shown at the very beginning (not started yet)
@@ -330,10 +338,12 @@ abstract class BaseGameActivity : AppCompatActivity() {
             onOptionsClick = {
                 isGuideShowing = false
                 IdleAdManager.isWaitingMode = false
+                if (isFinishing || isDestroyed) return@showGuide
                 showGameOptions {
+                    if (isFinishing || isDestroyed) return@showGameOptions
                     if (!hasStarted) {
                         showGameGuide()
-                    } else {
+                    } else if (::gameView.isInitialized && !isGuideShowing) {
                         (gameView as View).requestFocus()
                         gameView.resume()
                     }
@@ -342,9 +352,10 @@ abstract class BaseGameActivity : AppCompatActivity() {
             onBackPress = {
                 isGuideShowing = false
                 IdleAdManager.isWaitingMode = false
+                if (isFinishing || isDestroyed) return@showGuide
                 if (!hasStarted) {
                     finish()
-                } else {
+                } else if (::gameView.isInitialized) {
                     (gameView as View).requestFocus()
                     gameView.resume()
                 }
@@ -352,6 +363,7 @@ abstract class BaseGameActivity : AppCompatActivity() {
             onDismiss = {
                 isGuideShowing = false
                 IdleAdManager.isWaitingMode = false
+                if (isFinishing || isDestroyed || !::gameView.isInitialized) return@showGuide
                 if (!hasStarted) {
                     startGameWithAnalytics()
                 } else {
@@ -395,13 +407,25 @@ abstract class BaseGameActivity : AppCompatActivity() {
     }
 
     protected fun exitToHub() {
+        if (isFinishing || isDestroyed) return
         if (AdManager.canShowInterstitial(this)) {
             AdManager.showInterstitial(this) {
-                finish()
+                if (!isFinishing && !isDestroyed) {
+                    finish()
+                }
             }
         } else {
             finish()
         }
+    }
+
+    private fun cleanPauseGameTitle(): String {
+        val raw = gameTitle.trim()
+        val stripped = raw
+            .replace(Regex("^HOW TO PLAY\\s*[:\\-–—]?\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*[:\\-–—]?\\s*GUIDE\\s*$", RegexOption.IGNORE_CASE), "")
+            .trim()
+        return stripped.ifEmpty { raw }
     }
 
     protected open fun showPauseDialog() {
@@ -411,11 +435,12 @@ abstract class BaseGameActivity : AppCompatActivity() {
         gameView.pause()
 
         val root = findViewById<android.view.ViewGroup>(android.R.id.content)
+        val pauseTitle = cleanPauseGameTitle()
         if (root != null) {
             if (inGamePauseOverlay == null) {
                 inGamePauseOverlay = PauseOverlay.attach(
                     container = root,
-                    gameTitle = gameTitle,
+                    gameTitle = pauseTitle,
                     hasOptions = true,
                     hasGuide = true,
                     onResume = {
@@ -487,7 +512,9 @@ abstract class BaseGameActivity : AppCompatActivity() {
                 adOverlayHelper.showState(state, remaining)
             }
         }
-        if (!isGuideShowing && inGamePauseOverlay?.isShowing != true && !revivePromptShowing) {
+        if (::gameView.isInitialized && !isGuideShowing && !isOptionsShowing &&
+            inGamePauseOverlay?.isShowing != true && !revivePromptShowing
+        ) {
             gameView.resume()
         }
     }
@@ -496,7 +523,9 @@ abstract class BaseGameActivity : AppCompatActivity() {
         super.onPause()
         cancelPendingPostGamePrompts()
         IdleAdManager.unregisterListener(this)
-        gameView.pause()
+        if (::gameView.isInitialized) {
+            gameView.pause()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -510,13 +539,14 @@ abstract class BaseGameActivity : AppCompatActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!::gameView.isInitialized) return super.dispatchGenericMotionEvent(event)
         val view = gameView as View
         if (event.isFromSource(InputDevice.SOURCE_MOUSE) || event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
             if (event.action == MotionEvent.ACTION_HOVER_ENTER || event.action == MotionEvent.ACTION_HOVER_MOVE) {
                 view.requestFocus()
             }
             if (event.action == MotionEvent.ACTION_BUTTON_PRESS || event.action == MotionEvent.ACTION_BUTTON_RELEASE) {
-                if (event.buttonState and MotionEvent.BUTTON_PRIMARY != 0) {
+                if (event.actionButton == MotionEvent.BUTTON_PRIMARY) {
                     val action = if (event.action == MotionEvent.ACTION_BUTTON_PRESS) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP
                     val pointerEvent = MotionEvent.obtain(
                         event.downTime,
@@ -535,6 +565,20 @@ abstract class BaseGameActivity : AppCompatActivity() {
         return super.dispatchGenericMotionEvent(event)
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_DOWN) {
+            val isPauseShowing = inGamePauseOverlay?.isShowing == true || pauseDialog?.isShowing == true
+            val isReviveShowing = revivePromptShowing || reviveOverlay != null
+            val isModalShowing = isPauseShowing || isReviveShowing || isGuideShowing || isOptionsShowing
+            if (isGameOverState && !isModalShowing) {
+                cancelPendingPostGamePrompts()
+                isGameOverState = false
+                revivedLastRound = false
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val keyCode = event.keyCode
         val isDown = event.action == KeyEvent.ACTION_DOWN
@@ -547,20 +591,23 @@ abstract class BaseGameActivity : AppCompatActivity() {
             if (isDown) {
                 IdleAdManager.notifyInteraction()
                 if (ControllerNavigationHelper.isBackKey(keyCode)) {
-                    handleBackPress()
+                    if (event.repeatCount == 0) handleBackPress()
                     return true
                 }
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                    val focused = currentFocus ?: inGamePauseOverlay?.findFocus()
-                    if (focused != null && focused.isClickable) {
-                        focused.performClick()
+                    val focused = currentFocus ?: reviveOverlay?.findFocus() ?: inGamePauseOverlay?.findFocus()
+                    if (focused != null && focused.isClickable && focused.isEnabled) {
+                        if (event.repeatCount == 0) focused.performClick()
                         return true
                     }
                 }
             } else if (event.action == KeyEvent.ACTION_UP) {
+                if (ControllerNavigationHelper.isBackKey(keyCode)) {
+                    return true
+                }
                 if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-                    val focused = currentFocus ?: inGamePauseOverlay?.findFocus()
-                    if (focused != null && focused.isClickable) {
+                    val focused = currentFocus ?: reviveOverlay?.findFocus() ?: inGamePauseOverlay?.findFocus()
+                    if (focused != null && focused.isClickable && focused.isEnabled) {
                         return true
                     }
                 }
@@ -570,45 +617,60 @@ abstract class BaseGameActivity : AppCompatActivity() {
 
         if (isDown) {
             if (keyCode == KeyEvent.KEYCODE_BACK) {
-                handleBackPress()
+                if (event.repeatCount == 0) handleBackPress()
                 return true
             }
-            if (keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_ESCAPE) {
                 if (::gameView.isInitialized && (gameView as View).onKeyDown(keyCode, event)) {
                     return true
                 }
-                handleBackPress()
+                if (event.repeatCount == 0) handleBackPress()
                 return true
             }
-            if (ControllerNavigationHelper.isMenuKey(keyCode) || keyCode == KeyEvent.KEYCODE_M || keyCode == KeyEvent.KEYCODE_O) {
-                if (showGameOptions()) {
-                    return true
+            val isTypingGame = gameKey == "word_quest" || gameKey == "hangman"
+            if (ControllerNavigationHelper.isMenuKey(keyCode) ||
+                (!isTypingGame && (keyCode == KeyEvent.KEYCODE_M || keyCode == KeyEvent.KEYCODE_O))
+            ) {
+                if (event.repeatCount == 0) {
+                    if (!showGameOptions()) {
+                        showPauseDialog()
+                    }
                 }
-                showPauseDialog()
                 return true
             }
-            if (keyCode == KeyEvent.KEYCODE_H || keyCode == KeyEvent.KEYCODE_INFO) {
+            if ((!isTypingGame && keyCode == KeyEvent.KEYCODE_H) ||
+                keyCode == KeyEvent.KEYCODE_INFO ||
+                keyCode == KeyEvent.KEYCODE_HELP
+            ) {
+                if (event.repeatCount == 0) {
+                    removeActiveOverlay()
+                    showGameGuide()
+                }
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_PROG_BLUE) {
+                if (event.repeatCount == 0) showInGameLeaderboard()
+                return true
+            }
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
+                if (event.repeatCount == 0 && ::gameView.isInitialized) {
+                    gameView.toggleSound()
+                }
+                return true
+            }
+            // Remove overlay on D-pad / confirm input
+            if (ControllerNavigationHelper.isDpadKey(keyCode) || ControllerNavigationHelper.isConfirmKey(keyCode)) {
                 removeActiveOverlay()
-                showGameGuide()
-                return true
             }
-            if (keyCode == KeyEvent.KEYCODE_L || keyCode == KeyEvent.KEYCODE_PROG_BLUE) {
-                showInGameLeaderboard()
-                return true
-            }
-            if (keyCode == KeyEvent.KEYCODE_S || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
-                gameView.toggleSound()
-                return true
-            }
-            // Remove overlay on D-pad input
-            if (ControllerNavigationHelper.isDpadKey(keyCode) || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
-                removeActiveOverlay()
-            }
-            // If the player restarts directly from the game-over screen via confirm key, clear post-game state & pending overlays
-            if (isGameOverState && ControllerNavigationHelper.isConfirmKey(keyCode)) {
+            // If the player restarts directly from the game-over screen via confirm key or space, clear post-game state & pending overlays
+            if (isGameOverState && (ControllerNavigationHelper.isConfirmKey(keyCode) || keyCode == KeyEvent.KEYCODE_SPACE)) {
                 cancelPendingPostGamePrompts()
                 isGameOverState = false
                 revivedLastRound = false
+            }
+        } else if (event.action == KeyEvent.ACTION_UP) {
+            if (keyCode == KeyEvent.KEYCODE_BACK) {
+                return true
             }
         }
 
@@ -618,6 +680,15 @@ abstract class BaseGameActivity : AppCompatActivity() {
             if (v.visibility == View.VISIBLE) {
                 if (isDown) {
                     if (v.onKeyDown(keyCode, event)) {
+                        return true
+                    }
+                    // Fallback shortcuts for games that don't bind WASD 'S' or IJKL 'L'
+                    if (keyCode == KeyEvent.KEYCODE_S) {
+                        if (event.repeatCount == 0) gameView.toggleSound()
+                        return true
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_L) {
+                        if (event.repeatCount == 0) showInGameLeaderboard()
                         return true
                     }
                 } else if (event.action == KeyEvent.ACTION_UP) {
@@ -632,14 +703,24 @@ abstract class BaseGameActivity : AppCompatActivity() {
     }
 
     open fun showGameOptions(onComplete: () -> Unit = {}): Boolean {
+        if (isFinishing || isDestroyed || isOptionsShowing) return false
         removeActiveOverlay()
-        gameView.pause()
+        cancelPendingPostGamePrompts()
+        isOptionsShowing = true
+        if (::gameView.isInitialized) gameView.pause()
         val callback: () -> Unit = {
-            (gameView as View).requestFocus()
-            gameView.resume()
+            isOptionsShowing = false
+            isGameOverState = false
+            revivedLastRound = false
+            if (!isFinishing && !isDestroyed && ::gameView.isInitialized) {
+                if (hasStarted && !isGuideShowing && inGamePauseOverlay?.isShowing != true && !revivePromptShowing) {
+                    (gameView as View).requestFocus()
+                    gameView.resume()
+                }
+            }
             onComplete()
         }
-        if (gameView.showOptionsDialog(this, callback)) {
+        if (::gameView.isInitialized && gameView.showOptionsDialog(this, callback)) {
             return true
         }
         return showFallbackGameOptions(callback)
@@ -709,11 +790,20 @@ abstract class BaseGameActivity : AppCompatActivity() {
         super.onDestroy()
         cancelPendingPostGamePrompts()
         IdleAdManager.unregisterListener(this)
-        inGamePauseOverlay?.hide()
+        inGamePauseOverlay?.apply {
+            onResumeAction = null
+            onOptionsAction = null
+            onGuideAction = null
+            onRestartAction = null
+            onExitAction = null
+            hide()
+        }
         inGamePauseOverlay = null
         pauseDialog?.dismiss()
         pauseDialog = null
+        reviveOverlay?.dismissImmediately()
         reviveOverlay = null
+        revivePromptShowing = false
         removeActiveOverlay()
         if (::adOverlayHelper.isInitialized) {
             adOverlayHelper.destroy()

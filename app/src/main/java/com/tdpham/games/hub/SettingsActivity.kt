@@ -1,14 +1,17 @@
 package com.tdpham.games.hub
 
+import android.app.Dialog
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import android.view.Window
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import com.tdpham.games.R
@@ -20,29 +23,51 @@ import com.tdpham.games.hub.profile.ProfileSelectionActivity
 
 class SettingsActivity : AppCompatActivity() {
 
+    private var resetDialog: Dialog? = null
+    private lateinit var soundToggleLayout: LinearLayout
+    private lateinit var soundSwitch: SwitchCompat
+    private lateinit var btnSoundVolume: Button
+    private lateinit var tvSoundDesc: TextView
+    private lateinit var btnSoundProfile: Button
+    private lateinit var tvSoundProfileDesc: TextView
+    private lateinit var musicSwitch: SwitchCompat
+    private lateinit var btnSensitivity: Button
+    private lateinit var hapticSwitch: SwitchCompat
+    private lateinit var scanlineSwitch: SwitchCompat
+    private lateinit var shakeSwitch: SwitchCompat
+
+    private fun refreshSettingsUi() {
+        val isSoundEnabled = SettingsManager.isSoundEnabled(this)
+        val volume = SettingsManager.getSoundVolume(this)
+        soundSwitch.isChecked = isSoundEnabled
+        btnSoundVolume.text = "$volume%"
+        tvSoundDesc.text = getString(R.string.volume_desc_format, volume)
+
+        val preset = SettingsManager.getSoundProfilePreset(this)
+        btnSoundProfile.text = getString(preset.labelResId)
+        tvSoundProfileDesc.text = getString(R.string.sound_profile_desc_format, getString(preset.descResId))
+
+        musicSwitch.isChecked = SettingsManager.isMusicEnabled(this)
+        btnSensitivity.text = SettingsManager.getSensitivityPreset(this).label
+        hapticSwitch.isChecked = SettingsManager.isHapticEnabled(this)
+        scanlineSwitch.isChecked = SettingsManager.isScanlineEnabled(this)
+        shakeSwitch.isChecked = SettingsManager.isScreenShakeEnabled(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings)
 
         // 1. Sound Effects Toggle & Volume
-        val soundToggleLayout = findViewById<LinearLayout>(R.id.layout_sound_toggle)
-        val soundSwitch = findViewById<SwitchCompat>(R.id.switch_sound)
-        val btnSoundVolume = findViewById<Button>(R.id.btn_sound_volume)
-        val tvSoundDesc = findViewById<TextView>(R.id.tv_sound_desc)
-
-        fun updateSoundUI() {
-            val isEnabled = SettingsManager.isSoundEnabled(this)
-            val volume = SettingsManager.getSoundVolume(this)
-            soundSwitch.isChecked = isEnabled
-            btnSoundVolume.text = "$volume%"
-            tvSoundDesc.text = getString(R.string.volume_desc_format, volume)
-        }
-        updateSoundUI()
+        soundToggleLayout = findViewById(R.id.layout_sound_toggle)
+        soundSwitch = findViewById(R.id.switch_sound)
+        btnSoundVolume = findViewById(R.id.btn_sound_volume)
+        tvSoundDesc = findViewById(R.id.tv_sound_desc)
 
         soundToggleLayout.setOnClickListener {
             val newState = !SettingsManager.isSoundEnabled(this)
             SettingsManager.setSoundEnabled(this, newState)
-            updateSoundUI()
+            refreshSettingsUi()
             if (newState) SoundManager.playClick()
             HapticManager.vibrateClick(this)
         }
@@ -56,7 +81,7 @@ class SettingsActivity : AppCompatActivity() {
                 else -> 100
             }
             SettingsManager.setSoundVolume(this, next)
-            updateSoundUI()
+            refreshSettingsUi()
             SoundManager.playClick()
             HapticManager.vibrateClick(this)
         }
@@ -65,19 +90,12 @@ class SettingsActivity : AppCompatActivity() {
 
         // 2. Sound Profile Preset (Arcade, Retro, Modern)
         val soundProfileLayout = findViewById<LinearLayout>(R.id.layout_sound_profile)
-        val btnSoundProfile = findViewById<Button>(R.id.btn_sound_profile)
-        val tvSoundProfileDesc = findViewById<TextView>(R.id.tv_sound_profile_desc)
-
-        fun updateSoundProfileUI() {
-            val preset = SettingsManager.getSoundProfilePreset(this)
-            btnSoundProfile.text = getString(preset.labelResId)
-            tvSoundProfileDesc.text = getString(R.string.sound_profile_desc_format, getString(preset.descResId))
-        }
-        updateSoundProfileUI()
+        btnSoundProfile = findViewById(R.id.btn_sound_profile)
+        tvSoundProfileDesc = findViewById(R.id.tv_sound_profile_desc)
 
         val onSoundProfileCycle = View.OnClickListener {
             val nextPreset = SettingsManager.cycleSoundProfilePreset(this)
-            updateSoundProfileUI()
+            refreshSettingsUi()
             SoundManager.playProfileSound(
                 SoundManager.SoundProfile.CLASSIC_PUZZLE,
                 SoundManager.GameSoundEvent.SCORE
@@ -92,8 +110,7 @@ class SettingsActivity : AppCompatActivity() {
 
         // 3. Retro Background Music Toggle
         val musicToggleLayout = findViewById<LinearLayout>(R.id.layout_music_toggle)
-        val musicSwitch = findViewById<SwitchCompat>(R.id.switch_music)
-        musicSwitch.isChecked = SettingsManager.isMusicEnabled(this)
+        musicSwitch = findViewById(R.id.switch_music)
 
         musicToggleLayout.setOnClickListener {
             val newState = !musicSwitch.isChecked
@@ -104,19 +121,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         setupFocusEffect(musicToggleLayout)
 
-        // 3. Controller & Gamepad Sensitivity
+        // 4. Controller & Gamepad Sensitivity
         val layoutSensitivity = findViewById<LinearLayout>(R.id.layout_sensitivity)
-        val btnSensitivity = findViewById<Button>(R.id.btn_sensitivity)
-
-        fun updateSensitivityUI() {
-            val preset = SettingsManager.getSensitivityPreset(this)
-            btnSensitivity.text = preset.label
-        }
-        updateSensitivityUI()
+        btnSensitivity = findViewById(R.id.btn_sensitivity)
 
         val onSensitivityCycle = View.OnClickListener {
             val next = SettingsManager.cycleSensitivity(this)
-            updateSensitivityUI()
+            refreshSettingsUi()
             SoundManager.playClick()
             HapticManager.vibrateClick(this)
             val msg = getString(R.string.sensitivity_toast, next.label)
@@ -127,11 +138,10 @@ class SettingsActivity : AppCompatActivity() {
         setupFocusEffect(layoutSensitivity)
         setupFocusEffect(btnSensitivity)
 
-        // 4. Haptic Feedback Vibration & Controller Calibration
+        // 5. Haptic Feedback Vibration & Controller Calibration
         val hapticToggleLayout = findViewById<LinearLayout>(R.id.layout_haptic_toggle)
-        val hapticSwitch = findViewById<SwitchCompat>(R.id.switch_haptic)
+        hapticSwitch = findViewById(R.id.switch_haptic)
         val btnCalibrate = findViewById<Button>(R.id.btn_open_controller_settings)
-        hapticSwitch.isChecked = SettingsManager.isHapticEnabled(this)
 
         hapticToggleLayout.setOnClickListener {
             val newState = !hapticSwitch.isChecked
@@ -150,10 +160,9 @@ class SettingsActivity : AppCompatActivity() {
         setupFocusEffect(hapticToggleLayout)
         setupFocusEffect(btnCalibrate)
 
-        // 5. Scanline CRT Filter Toggle
+        // 6. Scanline CRT Filter Toggle
         val scanlineToggleLayout = findViewById<LinearLayout>(R.id.layout_scanline_toggle)
-        val scanlineSwitch = findViewById<SwitchCompat>(R.id.switch_scanline)
-        scanlineSwitch.isChecked = SettingsManager.isScanlineEnabled(this)
+        scanlineSwitch = findViewById(R.id.switch_scanline)
 
         scanlineToggleLayout.setOnClickListener {
             val newState = !scanlineSwitch.isChecked
@@ -164,10 +173,9 @@ class SettingsActivity : AppCompatActivity() {
         }
         setupFocusEffect(scanlineToggleLayout)
 
-        // 6. Screen Shake Toggle
+        // 7. Screen Shake Toggle
         val shakeToggleLayout = findViewById<LinearLayout>(R.id.layout_shake_toggle)
-        val shakeSwitch = findViewById<SwitchCompat>(R.id.switch_shake)
-        shakeSwitch.isChecked = SettingsManager.isScreenShakeEnabled(this)
+        shakeSwitch = findViewById(R.id.switch_shake)
 
         shakeToggleLayout.setOnClickListener {
             val newState = !shakeSwitch.isChecked
@@ -178,7 +186,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         setupFocusEffect(shakeToggleLayout)
 
-        // 7. Hall of Fame / Global Leaderboards
+        // 8. Hall of Fame / Global Leaderboards
         val layoutHallOfFame = findViewById<LinearLayout>(R.id.layout_hall_of_fame)
         layoutHallOfFame.setOnClickListener {
             SoundManager.playClick()
@@ -187,7 +195,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         setupFocusEffect(layoutHallOfFame)
 
-        // 8. Rate App
+        // 9. Rate App
         val layoutRate = findViewById<LinearLayout>(R.id.layout_rate_app)
         layoutRate.setOnClickListener {
             SoundManager.playClick()
@@ -196,7 +204,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         setupFocusEffect(layoutRate)
 
-        // 9. Share App
+        // 10. Share App
         val layoutShare = findViewById<LinearLayout>(R.id.layout_share_app)
         layoutShare.setOnClickListener {
             SoundManager.playClick()
@@ -205,7 +213,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         setupFocusEffect(layoutShare)
 
-        // 10. Profile Management Button
+        // 11. Profile Management Button
         findViewById<Button>(R.id.btn_switch_profile).apply {
             setOnClickListener {
                 SoundManager.playClick()
@@ -215,7 +223,7 @@ class SettingsActivity : AppCompatActivity() {
             setupFocusEffect(this)
         }
 
-        // 8. Reset High Scores Button
+        // 12. Reset High Scores Button
         findViewById<Button>(R.id.btn_reset_scores).apply {
             setOnClickListener {
                 SoundManager.playClick()
@@ -225,7 +233,7 @@ class SettingsActivity : AppCompatActivity() {
             setupFocusEffect(this)
         }
 
-        // 9. Back Button
+        // 13. Back Button
         val btnBack = findViewById<Button>(R.id.btn_back)
         btnBack.setOnClickListener {
             SoundManager.playClick()
@@ -234,7 +242,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         setupFocusEffect(btnBack)
 
+        refreshSettingsUi()
         soundToggleLayout.requestFocus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshSettingsUi()
+        if (currentFocus == null) {
+            soundToggleLayout.requestFocus()
+        }
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -264,10 +281,11 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showResetScoresDialog() {
         if (isFinishing || isDestroyed) return
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        if (resetDialog?.isShowing == true) return
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_exit_app)
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.setCancelable(true)
 
         dialog.findViewById<TextView>(R.id.tv_exit_title)?.text = getString(R.string.reset_high_scores)
@@ -295,7 +313,17 @@ class SettingsActivity : AppCompatActivity() {
         dialog.setOnKeyListener { _, _, event ->
             com.tdpham.games.common.ControllerNavigationHelper.handleDialogKeyEvent(dialog, event)
         }
+        dialog.setOnDismissListener {
+            resetDialog = null
+        }
+        resetDialog = dialog
         dialog.show()
         btnCancel?.requestFocus()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        resetDialog?.dismiss()
+        resetDialog = null
     }
 }

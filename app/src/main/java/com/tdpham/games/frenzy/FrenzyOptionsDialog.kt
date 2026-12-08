@@ -6,9 +6,9 @@ import com.tdpham.games.R
 import com.tdpham.games.common.BaseOptionsDialog
 
 object FrenzyOptionsDialog {
-    private const val PREFS_NAME = "frenzy_settings"
-    private const val KEY_DIFFICULTY = "difficulty_index"
-    private const val KEY_STARTING_SIZE = "starting_size"
+    internal const val PREFS_NAME = "frenzy_settings"
+    internal const val KEY_DIFFICULTY = "difficulty_index"
+    internal const val KEY_STARTING_SIZE = "starting_size"
 
     fun show(context: Context, onDismiss: () -> Unit) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -29,7 +29,7 @@ object FrenzyOptionsDialog {
                     context.getString(R.string.frenzy_difficulty_desc)
                 },
                 onClick = {
-                    val index = prefs.getInt(KEY_DIFFICULTY, 1)
+                    val index = prefs.getInt(KEY_DIFFICULTY, 1).coerceIn(0, 2)
                     val nextIndex = (index + 1) % 3
                     prefs.edit { putInt(KEY_DIFFICULTY, nextIndex) }
                 }

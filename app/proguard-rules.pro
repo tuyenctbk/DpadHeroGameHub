@@ -12,9 +12,8 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Preserve file names and line numbers for readable Firebase Crashlytics stack traces.
+-keepattributes SourceFile,LineNumberTable
 
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
@@ -24,9 +23,9 @@
 -keep class com.google.android.gms.ads.** { *; }
 -keep interface com.google.android.gms.ads.** { *; }
 
-# Firebase
+# Firebase (Analytics, Crashlytics, Remote Config, Firestore)
 -keep class com.google.firebase.** { *; }
--keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations
 
 # Keeping some standard Android things
 -keep class androidx.appcompat.widget.SearchView { *; }
@@ -39,6 +38,9 @@
 
 # WorkManager
 -keep class androidx.work.** { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 
 # Glide
 -keep public class * implements com.bumptech.glide.module.GlideModule
@@ -49,15 +51,20 @@
     **[] $VALUES;
     public *;
 }
+-keep class com.bumptech.glide.load.data.ParcelFileDescriptorRewinder$InternalRewinder {
+    *** rewind();
+}
+-dontwarn com.bumptech.glide.annotation.ksp.**
 
-# Kotlin Coroutines
+# Kotlin Coroutines (including Atomic*FieldUpdater volatile fields on API 24-27)
 -dontwarn kotlinx.coroutines.**
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembers class kotlinx.coroutines.** {
+    volatile <fields>;
+}
 
 # R8 Optimization & Code Shrinking
 -repackageclasses ''
 -allowaccessmodification
 -dontusemixedcaseclassnames
--dontskipnonpubliclibraryclasses
--verbose

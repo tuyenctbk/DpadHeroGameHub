@@ -3,7 +3,6 @@ package com.tdpham.games.common
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +12,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.tdpham.games.R
 import com.tdpham.games.hub.ControllerSettingsActivity
@@ -23,6 +23,21 @@ import com.tdpham.games.hub.ControllerSettingsActivity
  * listens in real-time to connect/disconnect events, and updates the header badge.
  */
 object ControllerIndicatorManager {
+
+    private const val COLOR_GAMEPAD_CYAN = 0xFF00E5FF.toInt()
+    private const val COLOR_GAMEPAD_BG = 0x1F00E5FF
+    private const val COLOR_REMOTE_ICON = 0xFF90A4AE.toInt()
+    private const val COLOR_REMOTE_TEXT = 0xFFB0BEC5.toInt()
+    private const val COLOR_REMOTE_DOT = 0xFF78909C.toInt()
+    private const val COLOR_REMOTE_BG = 0x1AFFFFFF
+    private const val COLOR_FOCUSED_BG = 0x3300E5FF
+
+    private val TINT_GAMEPAD_CYAN = ColorStateList.valueOf(COLOR_GAMEPAD_CYAN)
+    private val TINT_GAMEPAD_BG = ColorStateList.valueOf(COLOR_GAMEPAD_BG)
+    private val TINT_REMOTE_ICON = ColorStateList.valueOf(COLOR_REMOTE_ICON)
+    private val TINT_REMOTE_DOT = ColorStateList.valueOf(COLOR_REMOTE_DOT)
+    private val TINT_REMOTE_BG = ColorStateList.valueOf(COLOR_REMOTE_BG)
+    private val TINT_FOCUSED_BG = ColorStateList.valueOf(COLOR_FOCUSED_BG)
 
     enum class ControllerMode {
         GAMEPAD,
@@ -38,7 +53,7 @@ object ControllerIndicatorManager {
     fun getControllerStatus(context: Context): ControllerStatus {
         val gamepads = getConnectedGamepads()
         return if (gamepads.isNotEmpty()) {
-            val names = gamepads.map { it.name }
+            val names = gamepads.map { it.name ?: "Bluetooth GamePad" }
             ControllerStatus(
                 mode = ControllerMode.GAMEPAD,
                 deviceNames = names,
@@ -95,25 +110,26 @@ object ControllerIndicatorManager {
         statusDot: View? = null,
         onCustomClick: (() -> Unit)? = null
     ) {
-        val inputManager = activity.getSystemService(Context.INPUT_SERVICE) as? InputManager
+        if (activity.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        val inputManager = activity.applicationContext.getSystemService(Context.INPUT_SERVICE) as? InputManager
         val mainHandler = Handler(Looper.getMainLooper())
 
         fun updateUI() {
-            val status = getControllerStatus(activity)
-            if (status.mode == ControllerMode.GAMEPAD) {
+            if (activity.isFinishing || activity.isDestroyed) return
+            if (isGamepadConnected()) {
                 iconView.setImageResource(R.drawable.ic_gamepad_connected)
-                iconView.imageTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
+                iconView.imageTintList = TINT_GAMEPAD_CYAN
                 textView.text = activity.getString(R.string.gamepad_connected)
-                textView.setTextColor(Color.parseColor("#00E5FF"))
-                statusDot?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
-                container.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1F00E5FF"))
+                textView.setTextColor(COLOR_GAMEPAD_CYAN)
+                statusDot?.backgroundTintList = TINT_GAMEPAD_CYAN
+                container.backgroundTintList = if (container.hasFocus()) TINT_FOCUSED_BG else TINT_GAMEPAD_BG
             } else {
                 iconView.setImageResource(R.drawable.ic_remote_mode)
-                iconView.imageTintList = ColorStateList.valueOf(Color.parseColor("#90A4AE"))
+                iconView.imageTintList = TINT_REMOTE_ICON
                 textView.text = activity.getString(R.string.remote_mode)
-                textView.setTextColor(Color.parseColor("#B0BEC5"))
-                statusDot?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#78909C"))
-                container.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1AFFFFFF"))
+                textView.setTextColor(COLOR_REMOTE_TEXT)
+                statusDot?.backgroundTintList = TINT_REMOTE_DOT
+                container.backgroundTintList = if (container.hasFocus()) TINT_FOCUSED_BG else TINT_REMOTE_BG
             }
         }
 
@@ -134,31 +150,35 @@ object ControllerIndicatorManager {
         }
 
         container.setOnFocusChangeListener { view, hasFocus ->
+            view.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(activity)
                 view.animate().scaleX(1.08f).scaleY(1.08f).translationZ(8f).setDuration(200).start()
-                view.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#3300E5FF"))
+                view.backgroundTintList = TINT_FOCUSED_BG
             } else {
                 view.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(200).start()
-                val status = getControllerStatus(activity)
-                val bgColor = if (status.mode == ControllerMode.GAMEPAD) "#1F00E5FF" else "#1AFFFFFF"
-                view.backgroundTintList = ColorStateList.valueOf(Color.parseColor(bgColor))
+                view.backgroundTintList = if (isGamepadConnected()) TINT_GAMEPAD_BG else TINT_REMOTE_BG
             }
         }
+
+        val updateRunnable = Runnable { updateUI() }
 
         // Real-time InputDeviceListener
         val deviceListener = object : InputManager.InputDeviceListener {
             override fun onInputDeviceAdded(deviceId: Int) {
-                mainHandler.post { updateUI() }
+                mainHandler.removeCallbacks(updateRunnable)
+                mainHandler.post(updateRunnable)
             }
 
             override fun onInputDeviceRemoved(deviceId: Int) {
-                mainHandler.post { updateUI() }
+                mainHandler.removeCallbacks(updateRunnable)
+                mainHandler.post(updateRunnable)
             }
 
             override fun onInputDeviceChanged(deviceId: Int) {
-                mainHandler.post { updateUI() }
+                mainHandler.removeCallbacks(updateRunnable)
+                mainHandler.post(updateRunnable)
             }
         }
 
@@ -170,6 +190,13 @@ object ControllerIndicatorManager {
 
             override fun onPause(owner: LifecycleOwner) {
                 inputManager?.unregisterInputDeviceListener(deviceListener)
+                mainHandler.removeCallbacks(updateRunnable)
+            }
+
+            override fun onDestroy(owner: LifecycleOwner) {
+                inputManager?.unregisterInputDeviceListener(deviceListener)
+                mainHandler.removeCallbacksAndMessages(null)
+                container.animate().cancel()
             }
         })
     }

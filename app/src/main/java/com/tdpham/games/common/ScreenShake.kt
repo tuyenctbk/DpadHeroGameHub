@@ -10,16 +10,17 @@ class ScreenShake {
     private val random = Random()
 
     companion object {
+        @Volatile
         var isEnabled: Boolean = true
 
         fun syncSettings(context: Context) {
-            val prefs = context.getSharedPreferences("game_settings", Context.MODE_PRIVATE)
+            val prefs = (context.applicationContext ?: context).getSharedPreferences("game_settings", Context.MODE_PRIVATE)
             isEnabled = prefs.getBoolean("screen_shake_enabled", true)
         }
     }
     
     fun trigger(duration: Int, intensity: Float) {
-        if (!isEnabled) return
+        if (!isEnabled || duration <= 0 || intensity <= 0f) return
         shakeDuration = duration
         shakeIntensity = intensity
     }

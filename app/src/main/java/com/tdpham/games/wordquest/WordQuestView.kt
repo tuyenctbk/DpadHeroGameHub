@@ -63,13 +63,44 @@ class WordQuestView @JvmOverloads constructor(
     private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || hintShowFrames > 0) {
+            var keepRunning = false
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
             }
-            animHandler.postDelayed(this, 50)
+            if (hintShowFrames > 0) {
+                hintShowFrames--
+                if (hintShowFrames > 0) keepRunning = true
+            }
+            invalidate()
+            if (keepRunning) {
+                animHandler.postDelayed(this, 50)
+            }
         }
     }
+
+    private fun ensureAnimRunning() {
+        if ((gameOver && celebrationManager.isActive()) || hintShowFrames > 0) {
+            animHandler.removeCallbacks(animRunnable)
+            animHandler.post(animRunnable)
+        }
+    }
+
+    private val strScore by lazy { context.getString(R.string.score_label) }
+    private val strBest by lazy { context.getString(R.string.best_label) }
+    private val strCategory by lazy { context.getString(R.string.category_label) }
+    private val strCatAll by lazy { context.getString(R.string.word_quest_category_all) }
+    private val strCatNature by lazy { context.getString(R.string.word_quest_category_nature) }
+    private val strCatTech by lazy { context.getString(R.string.word_quest_category_tech) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strOutOfTries by lazy { context.getString(R.string.out_of_tries) }
+    private val strGameWordQuest by lazy { context.getString(R.string.game_word_quest) }
+    private val strAnswerWas by lazy { context.getString(R.string.answer_was_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+
+    private var cachedLayoutW = -1
+    private var cachedLayoutH = -1
+    private var cachedLayout: BoardLayout? = null
 
     private val usedKeys = mutableMapOf<Char, Int>() // 0:gray, 1:yellow, 2:green
 
@@ -84,11 +115,11 @@ class WordQuestView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        cachedLayout = null
         if (w > 0 && h > 0 && !isInitialized) {
             resetGame()
             isInitialized = true
@@ -97,11 +128,12 @@ class WordQuestView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        animHandler.removeCallbacks(animRunnable)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun startGame() {
         requestFocus()
+        ensureAnimRunning()
     }
 
     override fun pause() {
@@ -110,12 +142,12 @@ class WordQuestView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        ensureAnimRunning()
     }
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
+        animHandler.removeCallbacks(animRunnable)
         // Load category from settings
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         currentCategoryIndex = prefs.getInt(KEY_CATEGORY, 0).coerceIn(0, 2)
@@ -130,6 +162,7 @@ class WordQuestView @JvmOverloads constructor(
         guesses.clear()
         currentGuess = ""
         usedKeys.clear()
+        score = 0
         gameOver = false
         won = false
         celebrationManager.clear()
@@ -138,15 +171,18 @@ class WordQuestView @JvmOverloads constructor(
         keyC = 0
         
         hintShowFrames = 100
+        ensureAnimRunning()
         invalidate()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame()
                 return true
@@ -156,6 +192,7 @@ class WordQuestView @JvmOverloads constructor(
 
         // Direct letter input from physical keyboard
         if (keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {
+            if (!isInitialPress) return true
             val char = ('A' + (keyCode - KeyEvent.KEYCODE_A))
             if (currentGuess.length < 5) {
                 currentGuess += char
@@ -196,12 +233,14 @@ class WordQuestView @JvmOverloads constructor(
                 keyC = (keyC + 1).coerceAtMost(keyboard[keyR].length - 1)
                 SoundManager.playClick()
             }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A -> selectKey()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (isInitialPress) selectKey()
+            }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         
@@ -210,6 +249,7 @@ class WordQuestView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         WordQuestOptionsDialog.show(context) {
             resetGame()
         }
@@ -231,6 +271,8 @@ class WordQuestView @JvmOverloads constructor(
     )
 
     private fun computeLayout(): BoardLayout {
+        val existing = cachedLayout
+        if (existing != null && cachedLayoutW == width && cachedLayoutH == height) return existing
         val w = width.toFloat().coerceAtLeast(1f)
         val h = height.toFloat().coerceAtLeast(1f)
         val topReserve = max(86f, h * 0.11f)
@@ -249,7 +291,11 @@ class WordQuestView @JvmOverloads constructor(
         val startY = topReserve + ((availH - totalH).coerceAtLeast(0f)) / 2f
         val startX = (w - (5 * cellS + 4 * margin)) / 2f
         val kStartY = startY + gridH + gapBetween
-        return BoardLayout(cellS, margin, startX, startY, keyS, keyM, kStartY)
+        val computed = BoardLayout(cellS, margin, startX, startY, keyS, keyM, kStartY)
+        cachedLayoutW = width
+        cachedLayoutH = height
+        cachedLayout = computed
+        return computed
     }
 
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
@@ -306,6 +352,7 @@ class WordQuestView @JvmOverloads constructor(
     }
 
     private fun submitGuess() {
+        if (gameOver || currentGuess.length != 5) return
         guesses.add(currentGuess)
         
         // Update keyboard colors
@@ -337,6 +384,7 @@ class WordQuestView @JvmOverloads constructor(
                 score = score,
                 highScore = oldBest
             )
+            ensureAnimRunning()
             SoundManager.playSuccess()
             onGameOver?.invoke(score)
         } else if (guesses.size == 6) {
@@ -348,6 +396,7 @@ class WordQuestView @JvmOverloads constructor(
                 score = score,
                 highScore = best
             )
+            ensureAnimRunning()
             SoundManager.playError()
             onGameOver?.invoke(score)
         } else {
@@ -360,10 +409,6 @@ class WordQuestView @JvmOverloads constructor(
         if (width <= 0 || height <= 0) return
         canvas.drawColor(GamePalette.BACKGROUND)
 
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-        }
-
         val layout = computeLayout()
         val cellS = layout.cellS
         val margin = layout.margin
@@ -375,7 +420,7 @@ class WordQuestView @JvmOverloads constructor(
             val word = if (r < guesses.size) guesses[r] else if (r == guesses.size) currentGuess else ""
             for (c in 0 until 5) {
                 val char = if (c < word.length) word[c] else ' '
-                val color = if (r < guesses.size) getCharColor(char, c, guesses[r]) else Color.parseColor("#333333")
+                val color = if (r < guesses.size) getCharColor(char, c, guesses[r]) else COLOR_CELL_EMPTY
                 
                 val x = startX + c * (cellS + margin)
                 val y = startY + r * (cellS + margin)
@@ -449,9 +494,9 @@ class WordQuestView @JvmOverloads constructor(
 
                 paint.color = when {
                     isSelected -> Color.YELLOW
-                    keyStatus == 2 -> Color.parseColor("#4CAF50")
-                    keyStatus == 1 -> Color.parseColor("#FFC107")
-                    keyStatus == 0 -> Color.parseColor("#424242")
+                    keyStatus == 2 -> COLOR_GREEN
+                    keyStatus == 1 -> COLOR_YELLOW
+                    keyStatus == 0 -> COLOR_KEY_WRONG
                     else -> Color.GRAY
                 }
                 
@@ -479,18 +524,19 @@ class WordQuestView @JvmOverloads constructor(
         val rightX = min(width - 45f, width * 0.96f)
 
         paint.textAlign = Paint.Align.LEFT
-        canvas.drawText("${context.getString(R.string.score_label)}: $score", leftX, hudY, paint)
+        canvas.drawText("$strScore: $score", leftX, hudY, paint)
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${context.getString(R.string.best_label)}: $best", rightX, hudY, paint)
+        canvas.drawText("$strBest: $best", rightX, hudY, paint)
 
         paint.textAlign = Paint.Align.CENTER
         paint.color = Color.LTGRAY
-        val catStr = context.getString(when(currentCategoryIndex) {
-            1 -> R.string.word_quest_category_nature
-            2 -> R.string.word_quest_category_tech
-            else -> R.string.word_quest_category_all
-        })
-        canvas.drawText("${context.getString(R.string.category_label)}: $catStr", width / 2f, hudY, paint)
+        val catStr = when (currentCategoryIndex) {
+            1 -> strCatNature
+            2 -> strCatTech
+            else -> strCatAll
+        }
+        val cleanCat = catStr.substringAfter(":").substringAfter("：").trim().ifEmpty { catStr }
+        canvas.drawText("$strCategory: $cleanCat", width / 2f, hudY, paint)
 
         // Quick Hint (Top/Left)
         if (hintShowFrames > 0) {
@@ -498,25 +544,25 @@ class WordQuestView @JvmOverloads constructor(
             paint.textSize = 24f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY + 38f, paint)
+            canvas.drawText(strMenuOptions, leftX, hudY + 38f, paint)
             paint.alpha = 255
         }
 
         if (gameOver) {
             celebrationManager.draw(canvas)
 
-            val title = if (won) currentVictoryWord else context.getString(R.string.out_of_tries)
-            val sub = if (won) "${context.getString(R.string.game_word_quest)}: $targetWord" else "${context.getString(R.string.answer_was_label)}: $targetWord"
-            drawOverlay(canvas, title, "$sub\n${context.getString(R.string.restart_hint)}")
+            val title = if (won) currentVictoryWord else strOutOfTries
+            val sub = if (won) "$strGameWordQuest: $targetWord" else "$strAnswerWas: $targetWord"
+            drawOverlay(canvas, title, "$sub\n$strRestartHint")
         }
     }
 
     private fun getCharColor(char: Char, pos: Int, guess: String): Int {
-        if (pos < targetWord.length && char == targetWord[pos]) return Color.parseColor("#4CAF50") // Green
+        if (pos < targetWord.length && char == targetWord[pos]) return COLOR_GREEN
         
         // Count how many times this char appears in target word
         val targetCount = targetWord.count { it == char }
-        if (targetCount == 0) return Color.parseColor("#757575") // Gray
+        if (targetCount == 0) return COLOR_CELL_WRONG
 
         // Count how many times it was already marked Green in this guess
         var greenCount = 0
@@ -531,10 +577,18 @@ class WordQuestView @JvmOverloads constructor(
         }
 
         return if (greenCount + beforeCount < targetCount) {
-            Color.parseColor("#FFC107") // Yellow
+            COLOR_YELLOW
         } else {
-            Color.parseColor("#757575") // Gray
+            COLOR_CELL_WRONG
         }
+    }
+
+    companion object {
+        private val COLOR_CELL_EMPTY = Color.parseColor("#333333")
+        private val COLOR_GREEN = Color.parseColor("#4CAF50")
+        private val COLOR_YELLOW = Color.parseColor("#FFC107")
+        private val COLOR_KEY_WRONG = Color.parseColor("#424242")
+        private val COLOR_CELL_WRONG = Color.parseColor("#757575")
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, sub: String) {

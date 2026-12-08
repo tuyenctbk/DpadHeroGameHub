@@ -82,19 +82,21 @@ class BattleTanksView @JvmOverloads constructor(
     private val tempPath = Path()
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || isLevelCleared) {
+            if ((gameOver || isLevelCleared) && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                animHandler.postDelayed(this, 50)
             }
-            animHandler.postDelayed(this, 50)
         }
     }
     private val gameLoop = object : Runnable {
         override fun run() {
-            if (!gamePaused && !gameOver) {
+            if (!gamePaused && !gameOver && !isLevelCleared) {
                 update()
                 invalidate()
-                handler.postDelayed(this, 30) // Tanks update a bit slower for retro feel
+                if (!gamePaused && !gameOver && !isLevelCleared) {
+                    handler.postDelayed(this, 30) // Tanks update a bit slower for retro feel
+                }
             }
         }
     }
@@ -112,12 +114,17 @@ class BattleTanksView @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasRunning = !gamePaused && !gameOver && !isLevelCleared
             resetGame()
             isInitialized = true
+            if (wasRunning) {
+                startGame()
+            }
         }
     }
 
     override fun startGame() {
+        if (gameOver || isLevelCleared) return
         requestFocus()
         gamePaused = false
         SoundManager.playSuccess()
@@ -133,20 +140,23 @@ class BattleTanksView @JvmOverloads constructor(
     }
     override fun resume() {
         requestFocus()
+        if (gameOver || isLevelCleared) {
+            if (celebrationManager.isActive()) {
+                animHandler.removeCallbacks(animRunnable)
+                animHandler.post(animRunnable)
+            }
+            return
+        }
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        if (gameOver) {
-            animHandler.removeCallbacks(animRunnable)
-            animHandler.post(animRunnable)
-        }
     }
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun resetGame() {
@@ -214,8 +224,10 @@ class BattleTanksView @JvmOverloads constructor(
     }
 
     private fun onGameOverTriggered() {
+        if (gameOver) return
         gameOver = true
         gamePaused = true
+        handler.removeCallbacks(gameLoop)
         SoundManager.playError()
         val oldBest = best
         val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, startingLevel)
@@ -235,30 +247,39 @@ class BattleTanksView @JvmOverloads constructor(
 
     private fun spawnEnemy() {
         if (enemies.size < (level + 2).coerceAtMost(6)) {
-            val ex = listOf(0, cols / 2, cols - 1).random()
+            val ex = when (Random.nextInt(3)) {
+                0 -> 0
+                1 -> cols / 2
+                else -> cols - 1
+            }
             enemies.add(Tank(ex, 0, 2, false, hp = if (Random.nextFloat() < 0.2) 2 else 1))
         }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val isInitialPress = event == null || event.repeatCount == 0
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 resetGame(); resume(); return true
             }
             return super.onKeyDown(keyCode, event)
         }
         if (isLevelCleared) {
-            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
             ) {
                 level++
                 isLevelCleared = false
+                animHandler.removeCallbacks(animRunnable)
+                celebrationManager.clear()
                 setupLevel()
                 resume()
                 return true
@@ -269,12 +290,19 @@ class BattleTanksView @JvmOverloads constructor(
                 keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
             return if (isGameplayKey) true else super.onKeyDown(keyCode, event)
         }
-        if (gamePaused && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+        if (gamePaused) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
-                keyCode == KeyEvent.KEYCODE_BUTTON_A
-            )) {
-            resume(); return true
+                keyCode == KeyEvent.KEYCODE_BUTTON_A)
+            ) {
+                resume(); return true
+            }
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O)) {
+                showOptions(); return true
+            }
+            return super.onKeyDown(keyCode, event)
         }
 
         when (keyCode) {
@@ -282,15 +310,15 @@ class BattleTanksView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_L -> moveTank(player, 1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_K -> moveTank(player, 2)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_J -> moveTank(player, 3)
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_X -> {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_X -> {
                 fire(player)
                 return true
             }
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -307,12 +335,14 @@ class BattleTanksView @JvmOverloads constructor(
         val spawnCol = cols / 2 - 2
         val spawnRow = rows - 1
         grid[spawnRow][spawnCol] = 0
+        grid[rows - 1][cols / 2] = 3
         player.x = spawnCol
         player.y = spawnRow
         player.dir = 0
         player.blinkUntil = System.currentTimeMillis() + 3500L
-        bullets.removeAll { !it.isPlayer }
+        bullets.clear()
         celebrationManager.clear()
+        animHandler.removeCallbacks(animRunnable)
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
@@ -338,6 +368,15 @@ class BattleTanksView @JvmOverloads constructor(
             performClick()
             if (gameOver) {
                 resetGame(); resume(); return true
+            }
+            if (isLevelCleared) {
+                level++
+                isLevelCleared = false
+                animHandler.removeCallbacks(animRunnable)
+                celebrationManager.clear()
+                setupLevel()
+                resume()
+                return true
             }
             if (gamePaused) {
                 resume(); return true
@@ -402,20 +441,16 @@ class BattleTanksView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (width <= 0 || height <= 0) return
+        val hudBarH = max(86f, height * 0.088f)
         cellW = width.toFloat() / cols
-        cellH = height.toFloat() / rows
-
-        if (!gamePaused && !gameOver) {
-            hintFrameCounter++
-            if (hintFrameCounter >= 250) {
-                hintFrameCounter = 0
-                currentHintIndex = (currentHintIndex + 1) % hints.size
-            }
-        }
-
-        // update() - Moved to gameLoop
+        cellH = (height - hudBarH) / rows
 
         GameEnvironment.draw(canvas, bgType, isNight = isNight, paint = paint, particles = particles)
+
+        // Translate arena cleanly below the dedicated top HUD bar so enemy tanks & top bricks never collide with HUD
+        canvas.save()
+        canvas.translate(0f, hudBarH)
 
         // Draw Map
         for (r in 0 until rows) for (c in 0 until cols) {
@@ -424,11 +459,11 @@ class BattleTanksView @JvmOverloads constructor(
             paint.style = Paint.Style.FILL
             when (type) {
                 1 -> { // Brick
-                    paint.color = Color.parseColor("#A1887F")
+                    paint.color = COLOR_BRICK
                     gridRect.set(c * cellW + 2, r * cellH + 2, (c + 1) * cellW - 2, (r + 1) * cellH - 2)
                     canvas.drawRect(gridRect, paint)
                     // Brick mortar lines (dark brown)
-                    paint.color = Color.parseColor("#795548")
+                    paint.color = COLOR_BRICK_MORTAR
                     paint.strokeWidth = 3f
                     paint.style = Paint.Style.STROKE
                     // Horizontal mortar line
@@ -440,15 +475,15 @@ class BattleTanksView @JvmOverloads constructor(
                     paint.style = Paint.Style.FILL
                 }
                 2 -> { // Steel
-                    paint.color = Color.parseColor("#78909C") // Metallic blue-gray
+                    paint.color = COLOR_STEEL
                     gridRect.set(c * cellW + 2, r * cellH + 2, (c + 1) * cellW - 2, (r + 1) * cellH - 2)
                     canvas.drawRect(gridRect, paint)
                     // Inner plate
-                    paint.color = Color.parseColor("#B0BEC5")
+                    paint.color = COLOR_STEEL_INNER
                     gridRect.set(c * cellW + 6, r * cellH + 6, (c + 1) * cellW - 6, (r + 1) * cellH - 6)
                     canvas.drawRect(gridRect, paint)
                     // Bolts in 4 corners
-                    paint.color = Color.parseColor("#37474F")
+                    paint.color = COLOR_STEEL_BOLT
                     canvas.drawCircle(c * cellW + 9, r * cellH + 9, 3f, paint)
                     canvas.drawCircle((c + 1) * cellW - 9, r * cellH + 9, 3f, paint)
                     canvas.drawCircle(c * cellW + 9, (r + 1) * cellH - 9, 3f, paint)
@@ -456,17 +491,17 @@ class BattleTanksView @JvmOverloads constructor(
                 }
                 3 -> {
                     // Draw outer border (golden shield/brick frame)
-                    paint.color = Color.parseColor("#FFC107")
+                    paint.color = COLOR_BASE_BORDER
                     gridRect.set(c * cellW + 2, r * cellH + 2, (c + 1) * cellW - 2, (r + 1) * cellH - 2)
                     canvas.drawRoundRect(gridRect, 6f, 6f, paint)
 
                     // Inner shield background (dark blue)
-                    paint.color = Color.parseColor("#1A237E")
+                    paint.color = COLOR_BASE_INNER
                     gridRect.set(c * cellW + 6, r * cellH + 6, (c + 1) * cellW - 6, (r + 1) * cellH - 6)
                     canvas.drawRoundRect(gridRect, 4f, 4f, paint)
 
                     // Draw golden wings or shield stripes
-                    paint.color = Color.parseColor("#FFD54F")
+                    paint.color = COLOR_BASE_WINGS
                     tempPath.reset()
                     tempPath.moveTo(c * cellW + 8, r * cellH + cellH * 0.3f)
                     tempPath.lineTo(c * cellW + cellW * 0.3f, r * cellH + cellH * 0.7f)
@@ -484,38 +519,44 @@ class BattleTanksView @JvmOverloads constructor(
                     canvas.drawText("⭐", c * cellW + cellW/2, r * cellH + cellH/2 + cellH/6, paint)
                 }
                 4 -> { // Grass / Trees
-                    paint.color = Color.parseColor("#2E7D32")
+                    paint.color = COLOR_TREE
                     val cx = c * cellW + cellW / 2
                     val cy = r * cellH + cellH / 2
                     canvas.drawCircle(cx - cellW * 0.15f, cy - cellH * 0.15f, cellW * 0.25f, paint)
                     canvas.drawCircle(cx + cellW * 0.15f, cy - cellH * 0.15f, cellW * 0.25f, paint)
                     canvas.drawCircle(cx - cellW * 0.15f, cy + cellH * 0.15f, cellW * 0.25f, paint)
                     canvas.drawCircle(cx + cellW * 0.15f, cy + cellH * 0.15f, cellW * 0.25f, paint)
-                    paint.color = Color.parseColor("#1B5E20") // Darker green detail
+                    paint.color = COLOR_TREE_DARK // Darker green detail
                     canvas.drawCircle(cx, cy, cellW * 0.2f, paint)
                 }
             }
         }
 
         // Draw Player
-        drawTank(canvas, player, Color.parseColor("#4CAF50"))
+        drawTank(canvas, player, COLOR_TANK_TITAN)
 
         // Draw Enemies
-        for (e in enemies) drawTank(canvas, e, if (e.hp > 1) Color.parseColor("#673AB7") else Color.parseColor("#FF5722"))
+        for (e in enemies) drawTank(canvas, e, if (e.hp > 1) COLOR_ENEMY_HEAVY else COLOR_ENEMY_STD)
 
         // Draw Bullets
         paint.color = Color.YELLOW
         for (b in bullets) {
             canvas.drawCircle(b.fx * cellW + cellW / 2, b.fy * cellH + cellH / 2, 6f, paint)
         }
+        canvas.restore()
 
-        // HUD
+        // Dedicated Top HUD Bar (zero overlap with battlefield)
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.WHITE
-        paint.textSize = 34f
         paint.style = Paint.Style.FILL
-        val hudY = max(55f, height * 0.065f)
+        paint.color = Color.argb(235, 10, 14, 24)
+        canvas.drawRect(0f, 0f, width.toFloat(), hudBarH, paint)
+        paint.color = Color.argb(120, 0, 229, 255)
+        canvas.drawRect(0f, hudBarH - 2f, width.toFloat(), hudBarH, paint)
+
+        paint.color = Color.WHITE
+        paint.textSize = 32f
+        val hudY = hudBarH * 0.44f
         val leftX = max(45f, width * 0.04f)
         val rightX = min(width - 45f, width * 0.96f)
         
@@ -530,22 +571,22 @@ class BattleTanksView @JvmOverloads constructor(
         paint.color = Color.WHITE
         canvas.drawText("$strBest: $best", rightX, hudY, paint)
 
-        // Quick Hint (Top/Left)
+        // Quick Hint tucked neatly inside the HUD bar subtitle row
         if (!gameOver) {
             paint.textAlign = Paint.Align.LEFT
-            paint.textSize = 26f
-            paint.color = Color.WHITE
+            paint.textSize = 22f
+            paint.color = Color.LTGRAY
             val alpha = if (gamePaused) {
-                255
+                235
             } else {
                 when {
-                    hintFrameCounter < 40 -> ((hintFrameCounter / 40f) * 255).toInt().coerceIn(0, 255)
-                    hintFrameCounter > 210 -> (((250 - hintFrameCounter) / 40f) * 255).toInt().coerceIn(0, 255)
-                    else -> 255
+                    hintFrameCounter < 40 -> ((hintFrameCounter / 40f) * 235).toInt().coerceIn(0, 235)
+                    hintFrameCounter > 210 -> (((250 - hintFrameCounter) / 40f) * 235).toInt().coerceIn(0, 235)
+                    else -> 235
                 }
             }
             paint.alpha = alpha
-            canvas.drawText(hints[currentHintIndex], leftX, hudY + 40f, paint)
+            canvas.drawText(hints[currentHintIndex], leftX, hudBarH * 0.84f, paint)
             paint.alpha = 255
         }
 
@@ -594,14 +635,14 @@ class BattleTanksView @JvmOverloads constructor(
         
         if (tank.isPlayer) {
             val bodyColor = when(selectedTankType) {
-                1 -> Color.parseColor("#FBC02D") // Yellow (Firestorm)
-                2 -> Color.parseColor("#0288D1") // Blue (Mammoth)
-                else -> Color.parseColor("#4CAF50") // Green (Titan)
+                1 -> COLOR_TANK_FIRESTORM // Yellow (Firestorm)
+                2 -> COLOR_TANK_MAMMOTH // Blue (Mammoth)
+                else -> COLOR_TANK_TITAN // Green (Titan)
             }
             val turretColor = when(selectedTankType) {
-                1 -> Color.parseColor("#FFB300")
-                2 -> Color.parseColor("#90A4AE")
-                else -> Color.parseColor("#81C784")
+                1 -> COLOR_TURRET_FIRESTORM
+                2 -> COLOR_TURRET_MAMMOTH
+                else -> COLOR_TURRET_TITAN
             }
             val starColor = when(selectedTankType) {
                 1 -> Color.RED
@@ -625,7 +666,7 @@ class BattleTanksView @JvmOverloads constructor(
             canvas.drawRect(gridRect, paint)
             
             // Turret (Square)
-            paint.color = if (isBlinking && (now / 80) % 2 == 0L) Color.WHITE else Color.parseColor("#E57373")
+            paint.color = if (isBlinking && (now / 80) % 2 == 0L) Color.WHITE else COLOR_ENEMY_TURRET
             gridRect.set(centerX - cellW * 0.22f, centerY - cellH * 0.22f, centerX + cellW * 0.22f, centerY + cellH * 0.22f)
             canvas.drawRect(gridRect, paint)
         }
@@ -642,7 +683,12 @@ class BattleTanksView @JvmOverloads constructor(
     }
 
     private fun update() {
-        if (isLevelLoading) return
+        if (isLevelLoading || gamePaused || gameOver || isLevelCleared) return
+        hintFrameCounter++
+        if (hintFrameCounter >= 250) {
+            hintFrameCounter = 0
+            currentHintIndex = (currentHintIndex + 1) % hints.size
+        }
         val now = System.currentTimeMillis()
         fire(player)
 
@@ -669,7 +715,9 @@ class BattleTanksView @JvmOverloads constructor(
             if (tile != 0 && tile != 4) { // Hits something solid
                 if (tile == 1) grid[by][bx] = 0 // Break brick
                 if (tile == 3) {
+                    bIter.remove()
                     onGameOverTriggered()
+                    return
                 }
                 bIter.remove()
                 continue
@@ -690,13 +738,18 @@ class BattleTanksView @JvmOverloads constructor(
                             if (score % 1000 == 0) {
                                 isLevelCleared = true
                                 gamePaused = true
+                                handler.removeCallbacks(gameLoop)
+                                val oldBest = best
+                                val isNewHigh = ScoreManager.updateHighScore(context, gameKey, score, startingLevel)
+                                if (isNewHigh) best = score
                                 currentVictoryWord = celebrationManager.getRandomVictoryWord(context, gameKey)
                                 celebrationManager.startOutcome(
                                     width = width.toFloat(),
                                     height = height.toFloat(),
                                     isWin = true,
+                                    isNewHigh = isNewHigh,
                                     score = score,
-                                    highScore = best
+                                    highScore = oldBest
                                 )
                                 animHandler.removeCallbacks(animRunnable)
                                 animHandler.post(animRunnable)
@@ -718,6 +771,7 @@ class BattleTanksView @JvmOverloads constructor(
                         SoundManager.playError()
                         if (playerLives <= 0) {
                             onGameOverTriggered()
+                            return
                         } else {
                             player.blinkUntil = now + 2000L
                         }
@@ -732,6 +786,28 @@ class BattleTanksView @JvmOverloads constructor(
             if (Random.nextFloat() < 0.08) moveTank(e, Random.nextInt(4))
             if (Random.nextFloat() < 0.03) fire(e)
         }
+    }
+
+    companion object {
+        private val COLOR_BRICK = Color.parseColor("#A1887F")
+        private val COLOR_BRICK_MORTAR = Color.parseColor("#795548")
+        private val COLOR_STEEL = Color.parseColor("#78909C")
+        private val COLOR_STEEL_INNER = Color.parseColor("#B0BEC5")
+        private val COLOR_STEEL_BOLT = Color.parseColor("#37474F")
+        private val COLOR_BASE_BORDER = Color.parseColor("#FFC107")
+        private val COLOR_BASE_INNER = Color.parseColor("#1A237E")
+        private val COLOR_BASE_WINGS = Color.parseColor("#FFD54F")
+        private val COLOR_TREE = Color.parseColor("#2E7D32")
+        private val COLOR_TREE_DARK = Color.parseColor("#1B5E20")
+        private val COLOR_TANK_TITAN = Color.parseColor("#4CAF50")
+        private val COLOR_TANK_FIRESTORM = Color.parseColor("#FBC02D")
+        private val COLOR_TANK_MAMMOTH = Color.parseColor("#0288D1")
+        private val COLOR_TURRET_TITAN = Color.parseColor("#81C784")
+        private val COLOR_TURRET_FIRESTORM = Color.parseColor("#FFB300")
+        private val COLOR_TURRET_MAMMOTH = Color.parseColor("#90A4AE")
+        private val COLOR_ENEMY_HEAVY = Color.parseColor("#673AB7")
+        private val COLOR_ENEMY_STD = Color.parseColor("#FF5722")
+        private val COLOR_ENEMY_TURRET = Color.parseColor("#E57373")
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, sub: String) {

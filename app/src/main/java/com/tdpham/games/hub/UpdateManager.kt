@@ -1,5 +1,6 @@
 package com.tdpham.games.hub
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -10,17 +11,20 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.Window
 import android.widget.Button
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.tdpham.games.R
 import com.tdpham.games.common.ConfigManager
 
 object UpdateManager {
     private const val PREFS_NAME = "update_prefs"
     private const val LAST_CHECK_TIME = "last_check_time"
-    private const val CHECK_INTERVAL = 24 * 60 * 60 * 1000L // 24 hours
+    private const val CHECK_INTERVAL = 24L * 60L * 60L * 1000L // 24 hours
 
     fun checkForUpdates(context: Context, onComplete: (Boolean) -> Unit) {
         val latestVersionCode = ConfigManager.getLatestVersionCode()
@@ -40,10 +44,12 @@ object UpdateManager {
 
         // For regular updates, check if 24 hours have passed since the last check
         if (isUpdateAvailable && shouldCheckForUpdate(context)) {
-            showUpdateDialog(context, false) {
+            val shown = showUpdateDialog(context, false) {
                 onComplete(true)
             }
-            updateLastCheckTime(context)
+            if (shown) {
+                updateLastCheckTime(context)
+            }
         } else {
             onComplete(false)
         }
@@ -80,7 +86,13 @@ object UpdateManager {
         }
     }
 
-    private fun showUpdateDialog(context: Context, isForceUpdate: Boolean, onDismiss: () -> Unit) {
+    private fun showUpdateDialog(context: Context, isForceUpdate: Boolean, onDismiss: () -> Unit): Boolean {
+        val activity = context as? Activity
+        if (activity != null && (activity.isFinishing || activity.isDestroyed)) {
+            onDismiss()
+            return false
+        }
+
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(R.layout.dialog_update)
@@ -90,15 +102,37 @@ object UpdateManager {
         val btnUpdate = dialog.findViewById<Button>(R.id.btn_update_now)
         val btnLater = dialog.findViewById<Button>(R.id.btn_update_later)
 
+        var dismissed = false
+        fun invokeDismissOnce() {
+            if (dismissed) return
+            dismissed = true
+            onDismiss()
+        }
+
+        val lifecycleOwner = context as? LifecycleOwner
+        val destroyObserver = object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) {
+                if (dialog.isShowing) {
+                    dialog.dismiss()
+                }
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(destroyObserver)
+
+        dialog.setOnDismissListener {
+            lifecycleOwner?.lifecycle?.removeObserver(destroyObserver)
+            invokeDismissOnce()
+        }
+
         dialog.setOnKeyListener { _, _, event ->
             if (isForceUpdate) {
                 if (com.tdpham.games.common.ControllerNavigationHelper.isBackKey(event.keyCode)) {
-                    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-                        (context as? android.app.Activity)?.finish()
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        activity?.finish()
                     }
                     true
-                } else if (event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A) {
-                    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                } else if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
                         btnUpdate.performClick()
                     }
                     true
@@ -106,9 +140,6 @@ object UpdateManager {
             } else {
                 com.tdpham.games.common.ControllerNavigationHelper.handleDialogKeyEvent(dialog, event)
             }
-        }
-        dialog.setOnCancelListener {
-            onDismiss()
         }
 
         if (isForceUpdate) {
@@ -125,32 +156,39 @@ object UpdateManager {
                 context.startActivity(goToMarket)
             } catch (e: ActivityNotFoundException) {
                 try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName")))
-                } catch (ex: Exception) {
+                    val webIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(webIntent)
+                } catch (ex: Throwable) {
                     Log.e("UpdateManager", "Could not launch Play Store link", ex)
                 }
             }
-            
+
             if (!isForceUpdate) {
                 dialog.dismiss()
-                onDismiss()
             }
         }
 
         btnLater.setOnClickListener {
             dialog.dismiss()
-            onDismiss()
         }
 
         setupFocusEffect(btnUpdate)
         setupFocusEffect(btnLater)
 
-        try {
+        return try {
             dialog.show()
             btnUpdate.requestFocus()
+            true
         } catch (t: Throwable) {
+            lifecycleOwner?.lifecycle?.removeObserver(destroyObserver)
             Log.e("UpdateManager", "Failed to show update dialog: ${t.message}")
-            onDismiss()
+            invokeDismissOnce()
+            false
         }
     }
 

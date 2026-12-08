@@ -59,57 +59,62 @@ class SyobonView @JvmOverloads constructor(
         private const val TILE_HORIZ_PIPE_BODY = 13
         private const val TILE_HORIZ_PIPE_RIM = 14
 
-        // Colors (Pre-parsed for performance)
-        private val COLOR_SKY_DAY = Color.parseColor("#80D8FF")
-        private val COLOR_SKY_CAVERN = Color.parseColor("#151B26")
-        private val COLOR_SKY_CASTLE = Color.parseColor("#1A0A0A")
-        private val COLOR_CLAY = Color.parseColor("#8D6E63")
-        private val COLOR_GRASS = Color.parseColor("#4CAF50")
-        private val COLOR_DAISY_YELLOW = Color.parseColor("#FFD54F")
-        private val COLOR_BRICK_COPPER = Color.parseColor("#BF360C")
-        private val COLOR_BRICK_HIGHLIGHT = Color.parseColor("#FF8A65")
-        private val COLOR_BRICK_LINE = Color.parseColor("#3E2723")
-        private val COLOR_NEON_ORANGE = Color.parseColor("#FF5722")
-        private val COLOR_GLASS_CYAN = Color.parseColor("#B3E5FC")
-        private val COLOR_GLASS_WHITE = Color.parseColor("#80FFFFFF")
-        private val COLOR_IRON_BASE = Color.parseColor("#37474F")
-        private val COLOR_PLASMA_AURA = Color.parseColor("#40FF1744")
-        private val COLOR_METAL_SPIKE = Color.parseColor("#90A4AE")
-        private val COLOR_PLASMA_GLOW = Color.parseColor("#FF1744")
-        private val COLOR_PIPE_JADE = Color.parseColor("#2E7D32")
-        private val COLOR_PIPE_DARK = Color.parseColor("#1B5E20")
-        private val COLOR_FLAG_SEGMENT = Color.parseColor("#ECEFF1")
-        private val COLOR_FLAG_GOLD = Color.parseColor("#FFD700")
-        private val COLOR_FLAG_CYAN = Color.parseColor("#00E5FF")
-        private val COLOR_LAVA_RED = Color.parseColor("#F44336")
-        private val COLOR_BRIDGE_VIOLET = Color.parseColor("#6A1B9A")
-        private val COLOR_BRIDGE_LIGHT = Color.parseColor("#BA68C8")
-        private val COLOR_SPENT_BROWN = Color.parseColor("#5D4037")
-        private val COLOR_SPENT_BORDER = Color.parseColor("#3E2723")
-        private val COLOR_DEEP_SPOT = Color.parseColor("#795548")
-        private val COLOR_NYAN_PURPLE = Color.parseColor("#E040FB")
-        private val COLOR_NYAN_CYAN = Color.parseColor("#00E5FF")
-        private val COLOR_NYAN_BLUE = Color.parseColor("#1976D2")
-        private val COLOR_NYAN_GOLD = Color.parseColor("#FFD54F")
-        private val COLOR_MUSHROOM_PURPLE = Color.parseColor("#7B1FA2")
-        private val COLOR_SLIME_CYAN = Color.parseColor("#00E5FF")
-        private val COLOR_SLIME_GREEN = Color.parseColor("#00E676")
-        private val COLOR_SLIME_YELLOW = Color.parseColor("#FFD600")
-        private val COLOR_SHELL_IRON = Color.parseColor("#455A64")
-        private val COLOR_SHELL_LIGHT = Color.parseColor("#CFD8DC")
-        private val COLOR_SHELL_ORANGE = Color.parseColor("#FF6F00")
-        private val COLOR_HEAVY_SHELL = Color.parseColor("#212121")
-        private val COLOR_CAT_GOLD = Color.parseColor("#FFD700")
-        private val COLOR_CAT_SHADOW = Color.parseColor("#37474F")
-        private val COLOR_EAR_PINK = Color.parseColor("#FFCDD2")
-        private val COLOR_EAR_GOLD = Color.parseColor("#FFF59D")
-        private val COLOR_EAR_SHADOW = Color.parseColor("#7E57C2")
-        private val COLOR_COLLAR_BLUE = Color.parseColor("#00E5FF")
-        private val COLOR_TIE_RED = Color.parseColor("#D50000")
-        private val COLOR_EYE_CLASSIC = Color.parseColor("#29B6F6")
-        private val COLOR_EYE_GOLD = Color.parseColor("#00C853")
-        private val COLOR_OVERLAY_DIM = Color.parseColor("#B3000000")
-        private val COLOR_DIALOG_BG = Color.parseColor("#212121")
+        // Colors (Compile-time ARGB constants - zero runtime Color.parseColor overhead)
+        private const val COLOR_SKY_DAY = 0xFF80D8FF.toInt()
+        private const val COLOR_SKY_CAVERN = 0xFF151B26.toInt()
+        private const val COLOR_SKY_CASTLE = 0xFF1A0A0A.toInt()
+        private const val COLOR_CLAY = 0xFF8D6E63.toInt()
+        private const val COLOR_GRASS = 0xFF4CAF50.toInt()
+        private const val COLOR_DAISY_YELLOW = 0xFFFFD54F.toInt()
+        private const val COLOR_BRICK_COPPER = 0xFFBF360C.toInt()
+        private const val COLOR_BRICK_HIGHLIGHT = 0xFFFF8A65.toInt()
+        private const val COLOR_BRICK_LINE = 0xFF3E2723.toInt()
+        private const val COLOR_NEON_ORANGE = 0xFFFF5722.toInt()
+        private const val COLOR_GLASS_CYAN = 0xFFB3E5FC.toInt()
+        private const val COLOR_GLASS_WHITE = 0x80FFFFFF.toInt()
+        private const val COLOR_IRON_BASE = 0xFF37474F.toInt()
+        private const val COLOR_PLASMA_AURA = 0x40FF1744.toInt()
+        private const val COLOR_METAL_SPIKE = 0xFF90A4AE.toInt()
+        private const val COLOR_PLASMA_GLOW = 0xFFFF1744.toInt()
+        private const val COLOR_PIPE_JADE = 0xFF2E7D32.toInt()
+        private const val COLOR_PIPE_DARK = 0xFF1B5E20.toInt()
+        private const val COLOR_FLAG_SEGMENT = 0xFFECEFF1.toInt()
+        private const val COLOR_FLAG_GOLD = 0xFFFFD700.toInt()
+        private const val COLOR_FLAG_CYAN = 0xFF00E5FF.toInt()
+        private const val COLOR_LAVA_RED = 0xFFF44336.toInt()
+        private const val COLOR_BRIDGE_VIOLET = 0xFF6A1B9A.toInt()
+        private const val COLOR_BRIDGE_LIGHT = 0xFFBA68C8.toInt()
+        private const val COLOR_SPENT_BROWN = 0xFF5D4037.toInt()
+        private const val COLOR_SPENT_BORDER = 0xFF3E2723.toInt()
+        private const val COLOR_DEEP_SPOT = 0xFF795548.toInt()
+        private const val COLOR_NYAN_PURPLE = 0xFFE040FB.toInt()
+        private const val COLOR_NYAN_CYAN = 0xFF00E5FF.toInt()
+        private const val COLOR_NYAN_BLUE = 0xFF1976D2.toInt()
+        private const val COLOR_NYAN_GOLD = 0xFFFFD54F.toInt()
+        private const val COLOR_MUSHROOM_PURPLE = 0xFF7B1FA2.toInt()
+        private const val COLOR_SLIME_CYAN = 0xFF00E5FF.toInt()
+        private const val COLOR_SLIME_GREEN = 0xFF00E676.toInt()
+        private const val COLOR_SLIME_YELLOW = 0xFFFFD600.toInt()
+        private const val COLOR_SHELL_IRON = 0xFF455A64.toInt()
+        private const val COLOR_SHELL_LIGHT = 0xFFCFD8DC.toInt()
+        private const val COLOR_SHELL_ORANGE = 0xFFFF6F00.toInt()
+        private const val COLOR_HEAVY_SHELL = 0xFF212121.toInt()
+        private const val COLOR_CAT_GOLD = 0xFFFFD700.toInt()
+        private const val COLOR_CAT_SHADOW = 0xFF37474F.toInt()
+        private const val COLOR_EAR_PINK = 0xFFFFCDD2.toInt()
+        private const val COLOR_EAR_GOLD = 0xFFFFF59D.toInt()
+        private const val COLOR_EAR_SHADOW = 0xFF7E57C2.toInt()
+        private const val COLOR_COLLAR_BLUE = 0xFF00E5FF.toInt()
+        private const val COLOR_TIE_RED = 0xFFD50000.toInt()
+        private const val COLOR_EYE_CLASSIC = 0xFF29B6F6.toInt()
+        private const val COLOR_EYE_GOLD = 0xFF00C853.toInt()
+        private const val COLOR_OVERLAY_DIM = 0xB3000000.toInt()
+        private const val COLOR_DIALOG_BG = 0xFF212121.toInt()
+
+        private const val MAX_TRAP_ENTITIES = 40
+        private const val MAX_DEBRIS_PARTICLES = 60
+        private const val MAX_FEEDBACK_POPUPS = 16
+        private const val TOTAL_LEVELS = 20
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -120,6 +125,14 @@ class SyobonView @JvmOverloads constructor(
     private val strVictoryDesc by lazy { context.getString(R.string.syobon_victory_desc) }
     private val strGameOver by lazy { context.getString(R.string.game_over) }
     private val strRetryHint by lazy { context.getString(R.string.syobon_retry_hint) }
+    private val strSurprise by lazy { context.getString(R.string.syobon_surprise) }
+    private var cachedLevelClearTitle: String = ""
+    private var cachedLevelClearSub: String = ""
+    private var cachedLevelClearFor: Int = -1
+    private var cachedDifficulty: Int = 1
+    private var frameNow: Long = 0L
+    private var lastLauncherSpawnTime: Long = 0L
+    private var gameOverNotified: Boolean = false
     
     // Reusable objects to minimize allocations in draw/update
     private val tempRectF = RectF()
@@ -242,9 +255,12 @@ class SyobonView @JvmOverloads constructor(
         override fun run() {
             if (!gamePaused && !gameOver && !isLevelCleared) {
                 update()
+                invalidate()
+                mainHandler.postDelayed(this, 16)
+            } else if (!gamePaused && (isLevelCleared || gameOver) && celebrationManager.isActive()) {
+                invalidate()
+                mainHandler.postDelayed(this, 16)
             }
-            invalidate()
-            mainHandler.postDelayed(this, 16)
         }
     }
 
@@ -259,6 +275,7 @@ class SyobonView @JvmOverloads constructor(
     override fun reviveGame(): Boolean {
         if (!gameOver || isLevelCleared) return false
         gameOver = false
+        gameOverNotified = false
         isDying = false
         gamePaused = false
         currentLives = if (initialLivesOption == -99) -99 else 3
@@ -273,6 +290,7 @@ class SyobonView @JvmOverloads constructor(
         mainHandler.removeCallbacks(gameLoop)
         gamePaused = false
         lastUpdate = System.currentTimeMillis()
+        lastLauncherSpawnTime = lastUpdate
         mainHandler.post(gameLoop)
     }
 
@@ -286,42 +304,52 @@ class SyobonView @JvmOverloads constructor(
         gamePaused = false
         lastUpdate = System.currentTimeMillis()
         mainHandler.removeCallbacks(gameLoop)
-        mainHandler.post(gameLoop)
+        if (!gameOver && !isLevelCleared || celebrationManager.isActive()) {
+            mainHandler.post(gameLoop)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            pressedKeys.clear()
+        }
     }
 
     override fun toggleSound(): Boolean {
         return SoundManager.toggleSound()
     }
 
-    override fun resetGame() {
-        currentLevel = 1
-        // Load preferences
+    private fun loadPreferences() {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val livesOption = prefs.getInt(SyobonOptionsDialog.KEY_LIVES_TYPE, 0)
+        val livesOption = prefs.getInt(SyobonOptionsDialog.KEY_LIVES_TYPE, 0).coerceIn(0, 2)
         initialLivesOption = when (livesOption) {
             1 -> 1
             2 -> -99
             else -> 3
         }
+        catType = prefs.getInt(SyobonOptionsDialog.KEY_CAT_TYPE, 0).coerceIn(0, 2)
+        cachedDifficulty = prefs.getInt(SyobonOptionsDialog.KEY_DIFFICULTY, 1).coerceIn(0, 2)
+    }
+
+    override fun resetGame() {
+        currentLevel = 1
+        loadPreferences()
         currentLives = initialLivesOption
-        catType = prefs.getInt("selected_cat_type", 0)
-        if (initialLivesOption == -99) {
-            // Keep deaths from resetting to preserve the joke
-        } else {
+        if (initialLivesOption != -99) {
             deaths = 0
         }
-        
-        // Load best (lowest ouchies is best, but ScoreManager tracks high scores. 
-        // We'll treat completion as the record)
+
         best = ScoreManager.getHighScore(context, gameKey, 0)
 
         resetLevelState()
         celebrationManager.clear()
         gameOver = false
+        gameOverNotified = false
         gamePaused = false
         isLevelCleared = false
         hintShowFrames = 100
-        
+
         startGame()
     }
 
@@ -335,13 +363,17 @@ class SyobonView @JvmOverloads constructor(
         isOnGround = false
         isFacingRight = true
         isDying = false
+        pressedKeys.clear()
         trapEntities.clear()
         landEnemies.clear()
         pipeLaunchers.clear()
         debrisParticles.clear()
+        feedbackPopups.clear()
         trapTriggered.fill(false)
         invisibleBlocks.forEach { it.fill(false) }
         fallingBlocks.forEach { it.fill(0f) }
+        activeBoxBumps.forEach { it.fill(0f) }
+        lastLauncherSpawnTime = System.currentTimeMillis()
 
         // 1. Randomize parameters
         val p1 = random.nextInt(4) - 3 
@@ -402,10 +434,14 @@ class SyobonView @JvmOverloads constructor(
 
         // 4. Randomize the active spike launcher pipe column
         spikeLauncherPipeCol = when {
-            currentLevel <= 5 -> listOf(19 + p1, 35 + p2, 55).shuffled().first()
+            currentLevel <= 5 -> when (random.nextInt(3)) {
+                0 -> 19 + p1
+                1 -> 35 + p2
+                else -> 55
+            }
             currentLevel <= 10 -> 30 + p1
-            else -> listOf(35 + p1, 63 + p2).shuffled().first()
-        }
+            else -> if (random.nextBoolean()) 35 + p1 else 63 + p2
+        }.coerceIn(2, TOTAL_MAP_COLS - 3)
 
         // 5. Spawn enemies (density increases with level)
         val enemyCount = 5 + (currentLevel / 1.5).toInt().coerceAtMost(15)
@@ -653,8 +689,10 @@ class SyobonView @JvmOverloads constructor(
     }
 
     private fun buildHorizontalPipe(row: Int, col: Int, length: Int, facingRight: Boolean, isLauncher: Boolean = false) {
-        val endCol = col + length
-        for (c in col until endCol) {
+        if (row !in 0 until ROWS - 1 || length <= 0) return
+        val startCol = col.coerceIn(0, TOTAL_MAP_COLS - 1)
+        val endCol = (col + length).coerceIn(startCol + 1, TOTAL_MAP_COLS)
+        for (c in startCol until endCol) {
             map[row][c] = 13 // Body
             map[row + 1][c] = 13 // Body
         }
@@ -665,16 +703,18 @@ class SyobonView @JvmOverloads constructor(
                 pipeLaunchers.add(PipeLauncher(endCol.toFloat(), row + 0.5f, 0.12f, 0f, true))
             }
         } else {
-            map[row][col] = 14 // Rim
-            map[row + 1][col] = 14 // Rim
+            map[row][startCol] = 14 // Rim
+            map[row + 1][startCol] = 14 // Rim
             if (isLauncher) {
-                pipeLaunchers.add(PipeLauncher(col - 1f, row + 0.5f, -0.12f, 0f, true))
+                pipeLaunchers.add(PipeLauncher(startCol - 1f, row + 0.5f, -0.12f, 0f, true))
             }
         }
     }
 
     private fun update() {
         if (gamePaused || gameOver || isLevelCleared) return
+
+        if (hintShowFrames > 0) hintShowFrames--
 
         if (isDying) {
             updateDeathAnimation()
@@ -699,7 +739,14 @@ class SyobonView @JvmOverloads constructor(
             currentLives--
             if (initialLivesOption != -99 && currentLives <= 0) {
                 gameOver = true
-                onGameOver?.invoke(deaths)
+                if (!gameOverNotified) {
+                    gameOverNotified = true
+                    val clearScore = ((currentLevel - 1) * 1000 - deaths * 10).coerceAtLeast(0)
+                    if (clearScore > 0 && ScoreManager.updateHighScore(context, gameKey, clearScore, 0)) {
+                        best = clearScore
+                    }
+                    onGameOver?.invoke(clearScore)
+                }
             } else {
                 resetLevelState()
             }
@@ -805,27 +852,29 @@ class SyobonView @JvmOverloads constructor(
     }
 
     private fun updateTrapsAndHazards() {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val difficulty = prefs.getInt(SyobonOptionsDialog.KEY_DIFFICULTY, 1)
+        val difficulty = cachedDifficulty
 
         checkTrapTriggers(difficulty)
 
-        // Periodic Spawner Check (Hazards from launchers)
-        if (System.currentTimeMillis() % 3000 < 20) { 
-             for (i in 0 until pipeLaunchers.size) {
-                 val launcher = pipeLaunchers[i]
-                 if (Math.abs(playerX - launcher.x) < 12f) {
-                     val hazardType = if (random.nextBoolean()) 2 else 0
-                     val speedVar = 1.0f + random.nextFloat() * 0.5f
-                     trapEntities.add(TrapEntity(launcher.x, launcher.y, launcher.vx * speedVar, launcher.vy * speedVar, hazardType))
-                     SoundManager.playError()
-                 }
-             }
-             
-             if (currentLevel in 11..15 && playerX > 10f) {
-                 trapEntities.add(TrapEntity(cameraX + COLS + 1f, random.nextFloat() * 10f, -0.2f, 0f, 1))
-                 SoundManager.playError()
-             }
+        // Periodic Spawner Check (Hazards from launchers, deterministic 3s interval)
+        val now = System.currentTimeMillis()
+        if (now - lastLauncherSpawnTime >= 3000L) {
+            lastLauncherSpawnTime = now
+            for (i in 0 until pipeLaunchers.size) {
+                if (trapEntities.size >= MAX_TRAP_ENTITIES) break
+                val launcher = pipeLaunchers[i]
+                if (Math.abs(playerX - launcher.x) < 12f) {
+                    val hazardType = if (random.nextBoolean()) 2 else 0
+                    val speedVar = 1.0f + random.nextFloat() * 0.5f
+                    trapEntities.add(TrapEntity(launcher.x, launcher.y, launcher.vx * speedVar, launcher.vy * speedVar, hazardType))
+                    SoundManager.playError()
+                }
+            }
+
+            if (currentLevel in 11..15 && playerX > 10f && trapEntities.size < MAX_TRAP_ENTITIES) {
+                trapEntities.add(TrapEntity(cameraX + COLS + 1f, random.nextFloat() * 10f, -0.2f, 0f, 1))
+                SoundManager.playError()
+            }
         }
 
         updateTrapEntities()
@@ -1025,30 +1074,36 @@ class SyobonView @JvmOverloads constructor(
         // 2. Spawn a flying spike (Nyan Cat style) at col 32 when passing near pipe
         if (playerX > 28f && !trapTriggered[32]) {
             trapTriggered[32.coerceAtMost(TOTAL_MAP_COLS - 1)] = true
-            val rand = java.util.Random()
             // Spawn nyan cat flying from right side
             val speedFactor = if (difficulty == 2) 1.5f else 1.0f
-            trapEntities.add(
-                TrapEntity(
-                    x = cameraX + COLS + 1f,
-                    y = 8f,
-                    vx = -0.18f * speedFactor,
-                    vy = 0f,
-                    type = 0, // Nyan Cat
-                    variant = rand.nextInt(3)
+            if (trapEntities.size < MAX_TRAP_ENTITIES) {
+                trapEntities.add(
+                    TrapEntity(
+                        x = cameraX + COLS + 1f,
+                        y = 8f,
+                        vx = -0.18f * speedFactor,
+                        vy = 0f,
+                        type = 0, // Nyan Cat
+                        variant = random.nextInt(3)
+                    )
                 )
-            )
+            }
             SoundManager.playError() // Spawn/Alert warning beep
         }
 
         // 3. Falling floor/bridge at col 45-47
         if (playerX >= 43.5f && playerX <= 49f && !trapTriggered[45]) {
             trapTriggered[45.coerceAtMost(TOTAL_MAP_COLS - 1)] = true
+            val currentReset = levelResetCount
             // Begin bridge collapse!
             mainHandler.postDelayed(object : Runnable {
                 var ticks = 0
                 override fun run() {
-                    if (gameOver || isLevelCleared) return
+                    if (gameOver || isLevelCleared || levelResetCount != currentReset) return
+                    if (gamePaused) {
+                        mainHandler.postDelayed(this, 60)
+                        return
+                    }
                     for (c in 45..47) {
                         fallingBlocks[13][c] = (ticks * ticks) * 0.02f
                     }
@@ -1200,9 +1255,11 @@ class SyobonView @JvmOverloads constructor(
         
         // Mystery Box Bump Animation
         if (cellType == TILE_MYSTERY || cellType == TILE_INVISIBLE || cellType == TILE_BRICK) {
+            val currentReset = levelResetCount
             mainHandler.post(object : Runnable {
                 var ticks = 0
                 override fun run() {
+                    if (levelResetCount != currentReset) return
                     if (ticks < 10) {
                         activeBoxBumps[r][c] = Math.sin(ticks * 0.314).toFloat() * -0.2f
                         ticks++
@@ -1237,35 +1294,42 @@ class SyobonView @JvmOverloads constructor(
             // 0.2 second delay before opening
             mainHandler.postDelayed({
                 if (gameOver || isLevelCleared || levelResetCount != currentReset || isDying) return@postDelayed
-                
-                val rand = java.util.Random()
-                val randVal = rand.nextInt(100)
+
+                val randVal = random.nextInt(100)
                 when {
                     randVal < 30 -> { // 30% Coin
                         SoundManager.playScore()
                         deaths = Math.max(0, deaths - 1)
                     }
                     randVal < 45 -> { // 15% Lucky Bell (Pops out and floats)
-                        trapEntities.add(TrapEntity(c.toFloat(), r - 1f, -0.05f, -0.15f, 5))
+                        if (trapEntities.size < MAX_TRAP_ENTITIES) {
+                            trapEntities.add(TrapEntity(c.toFloat(), r - 1f, -0.05f, -0.15f, 5))
+                        }
                     }
                     randVal < 60 -> { // 15% Golden Heart (Pops out and floats)
-                        trapEntities.add(TrapEntity(c.toFloat(), r - 1f, 0.05f, -0.15f, 4))
+                        if (trapEntities.size < MAX_TRAP_ENTITIES) {
+                            trapEntities.add(TrapEntity(c.toFloat(), r - 1f, 0.05f, -0.15f, 4))
+                        }
                     }
                     randVal < 75 -> { // 15% Companion Slime
-                        trapEntities.add(TrapEntity(c.toFloat(), r - 1f, -0.06f, -0.12f, 3))
+                        if (trapEntities.size < MAX_TRAP_ENTITIES) {
+                            trapEntities.add(TrapEntity(c.toFloat(), r - 1f, -0.06f, -0.12f, 3))
+                        }
                     }
                     randVal < 90 -> { // 15% Chasing Poison Mushroom (Trap)
-                        val huntFrames = 180 + rand.nextInt(180) // 3-6 seconds
+                        val huntFrames = 180 + random.nextInt(180) // 3-6 seconds
                         landEnemies.add(LandEnemy(c.toFloat(), r - 1f, -0.04f, 0f, type = 0, huntTimer = huntFrames))
                         SoundManager.playError()
                     }
                     else -> { // 10% Chasing Turbo Slime (Trap)
-                        val huntFrames = 120 + rand.nextInt(60) // 2-3 seconds of high speed
+                        val huntFrames = 120 + random.nextInt(60) // 2-3 seconds of high speed
                         landEnemies.add(LandEnemy(c.toFloat(), r - 1f, -0.1f, 0f, type = 2, huntTimer = huntFrames))
                         SoundManager.playError()
                     }
                 }
-                feedbackPopups.add(FeedbackPopup(c.toFloat(), r.toFloat() - 0.5f, context.getString(R.string.syobon_surprise), Color.WHITE))
+                if (feedbackPopups.size < MAX_FEEDBACK_POPUPS) {
+                    feedbackPopups.add(FeedbackPopup(c.toFloat(), r.toFloat() - 0.5f, strSurprise, Color.WHITE))
+                }
             }, 200)
             return
         }
@@ -1278,13 +1342,14 @@ class SyobonView @JvmOverloads constructor(
             // Spawn debris particles
             val centerX = c + 0.5f
             val centerY = r + 0.5f
-            val rand = java.util.Random()
             repeat(4) {
-                debrisParticles.add(Debris(
-                    centerX, centerY,
-                    (rand.nextFloat() * 0.16f - 0.08f),
-                    (rand.nextFloat() * -0.15f - 0.05f)
-                ))
+                if (debrisParticles.size < MAX_DEBRIS_PARTICLES) {
+                    debrisParticles.add(Debris(
+                        centerX, centerY,
+                        (random.nextFloat() * 0.16f - 0.08f),
+                        (random.nextFloat() * -0.15f - 0.05f)
+                    ))
+                }
             }
             return
         }
@@ -1313,26 +1378,29 @@ class SyobonView @JvmOverloads constructor(
     }
 
     private fun triggerVictory() {
+        if (isLevelCleared || isDying) return
         isLevelCleared = true
-        celebrationManager.start(width / 2f, height / 3f)
+        pressedKeys.clear()
+        celebrationManager.start(width.toFloat(), height.toFloat())
         SoundManager.playSuccess() // victory chime
-        
-        // Update best ouchies if current run was better (only on full completion)
-        if (currentLevel == 20) {
-            val oldBest = ScoreManager.getHighScore(context, gameKey, 0)
-            if (oldBest == 0 || deaths < oldBest) {
-                ScoreManager.updateHighScore(context, gameKey, deaths, 0)
-                best = deaths
-            }
+
+        // Higher-is-better clear score so ScoreManager & Leaderboard rank higher levels and fewer deaths better
+        val clearScore = (currentLevel * 1000 + (500 - deaths * 10).coerceAtLeast(0))
+        if (ScoreManager.updateHighScore(context, gameKey, clearScore, 0)) {
+            best = clearScore
+        } else {
+            best = max(best, ScoreManager.getHighScore(context, gameKey, 0))
         }
     }
 
     private fun handleNextLevelOrReset() {
         if (isLevelCleared) {
             isLevelCleared = false
-            if (currentLevel < 20) {
+            celebrationManager.clear()
+            if (currentLevel < TOTAL_LEVELS) {
                 currentLevel++
                 resetLevelState()
+                startGame()
             } else {
                 currentLevel = 1
                 resetGame()
@@ -1344,7 +1412,9 @@ class SyobonView @JvmOverloads constructor(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (gameOver || isLevelCleared) {
+            if (event != null && event.repeatCount > 0) return true
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 handleNextLevelOrReset()
                 return true
@@ -1443,6 +1513,7 @@ class SyobonView @JvmOverloads constructor(
     private fun showOptions() {
         pause()
         SyobonOptionsDialog.show(context) {
+            loadPreferences()
             resume()
         }
     }
@@ -1503,15 +1574,26 @@ class SyobonView @JvmOverloads constructor(
         cellW = w.toFloat() / COLS
         cellH = h.toFloat() / ROWS
         if (w > 0 && h > 0 && !isInitialized) {
-            resetGame()
             isInitialized = true
+            val wasPaused = gamePaused
+            loadPreferences()
+            currentLives = initialLivesOption
+            best = ScoreManager.getHighScore(context, gameKey, 0)
+            resetLevelState()
+            hintShowFrames = 100
+            if (!wasPaused) {
+                startGame()
+            } else {
+                invalidate()
+            }
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        
-        if (hintShowFrames > 0) hintShowFrames--
+        if (width <= 0 || height <= 0) return
+
+        frameNow = System.currentTimeMillis()
 
         drawBackground(canvas)
 
@@ -1532,12 +1614,48 @@ class SyobonView @JvmOverloads constructor(
     }
 
     private fun drawBackground(canvas: Canvas) {
-        val skyColor = when (currentLevel) {
-            1 -> COLOR_SKY_DAY
-            2 -> COLOR_SKY_CAVERN
+        val skyColor = when {
+            currentLevel <= 5 -> COLOR_SKY_DAY
+            currentLevel <= 10 -> COLOR_SKY_CAVERN
+            currentLevel <= 15 -> COLOR_SKY_DAY
             else -> COLOR_SKY_CASTLE
         }
         canvas.drawColor(skyColor)
+
+        // Add gentle parallax sky clouds & soft distant hills on outdoor daytime levels
+        if (currentLevel <= 5 || currentLevel in 11..15) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val parallaxFar = (cameraX * cellW * 0.25f)
+            val parallaxMid = (cameraX * cellW * 0.45f)
+
+            // Soft distant pastel green hills
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb(95, 76, 175, 80)
+            val hillStep = 480f
+            val hillBaseY = h - cellH * 2f
+            val hillOffset = -(parallaxMid % hillStep)
+            var hx = hillOffset - hillStep
+            while (hx < w + hillStep) {
+                canvas.drawOval(hx, hillBaseY - 110f, hx + 360f, hillBaseY + 120f, paint)
+                hx += hillStep
+            }
+
+            // Fluffy parallax clouds
+            paint.color = Color.argb(200, 255, 255, 255)
+            val cloudStep = 420f
+            val cloudOffset = -(parallaxFar % cloudStep)
+            var idx = 0
+            var cx = cloudOffset - cloudStep
+            while (cx < w + cloudStep) {
+                val cy = h * (0.17f + (idx % 3) * 0.085f)
+                canvas.drawOval(cx, cy, cx + 110f, cy + 44f, paint)
+                canvas.drawOval(cx + 25f, cy - 22f, cx + 95f, cy + 28f, paint)
+                canvas.drawOval(cx + 55f, cy - 4f, cx + 145f, cy + 44f, paint)
+                cx += cloudStep
+                idx++
+            }
+        }
     }
 
     private fun drawLevelTiles(canvas: Canvas) {
@@ -1610,9 +1728,9 @@ class SyobonView @JvmOverloads constructor(
     }
 
     private fun drawHUD(canvas: Canvas) {
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.color = if (currentLevel == 1) Color.BLACK else Color.WHITE
+        paint.style = Paint.Style.FILL
+        paint.alpha = 255
+        paint.color = if (currentLevel <= 5 || currentLevel in 11..15) Color.BLACK else Color.WHITE
         paint.textSize = 32f
         paint.typeface = Typeface.MONOSPACE
         paint.textAlign = Paint.Align.LEFT
@@ -1640,8 +1758,13 @@ class SyobonView @JvmOverloads constructor(
     private fun drawOverlays(canvas: Canvas) {
         if (isLevelCleared) {
             celebrationManager.draw(canvas)
-            if (currentLevel < 3) {
-                drawOverlayScreen(canvas, context.getString(R.string.syobon_level_clear, currentLevel), context.getString(R.string.syobon_next_level, currentLevel + 1))
+            if (currentLevel < TOTAL_LEVELS) {
+                if (cachedLevelClearFor != currentLevel) {
+                    cachedLevelClearFor = currentLevel
+                    cachedLevelClearTitle = context.getString(R.string.syobon_level_clear, currentLevel)
+                    cachedLevelClearSub = context.getString(R.string.syobon_next_level, currentLevel + 1)
+                }
+                drawOverlayScreen(canvas, cachedLevelClearTitle, cachedLevelClearSub)
             } else {
                 drawOverlayScreen(canvas, strVictoryTitle, strVictoryDesc)
             }
@@ -1692,7 +1815,7 @@ class SyobonView @JvmOverloads constructor(
                 canvas.drawLine(l + 3 * w/4, t + h/2, l + 3 * w/4, b, paint)
             }
             TILE_MYSTERY -> { // Pulsing Neon Golden Question Block
-                val pulse = (Math.sin(System.currentTimeMillis() / 120.0) * 15 + 15).toInt()
+                val pulse = (Math.sin(frameNow / 120.0) * 15 + 15).toInt()
                 paint.color = Color.rgb(255, 193 + pulse, 7) // Pulsing gold
                 canvas.drawRect(l, t, r, b, paint)
                 // Neon orange border
@@ -1774,7 +1897,7 @@ class SyobonView @JvmOverloads constructor(
                 }
             }
             TILE_LAVA -> { // Animated Lava Molten Flow
-                val pulse = (Math.sin(System.currentTimeMillis() / 150.0) * 18).toInt()
+                val pulse = (Math.sin(frameNow / 150.0) * 18).toInt()
                 paint.color = Color.rgb(244, 67 + pulse, 54) // Vibrant lava red
                 canvas.drawRect(l, t, r, b, paint)
                 // Heat waves overlay
@@ -1899,7 +2022,7 @@ class SyobonView @JvmOverloads constructor(
                 canvas.drawCircle(cx, t + (b - t) * 0.1f, 4.5f, paint)
             }
             3 -> { // Companion Slime (Cyan, happy face)
-                val bounce = (Math.sin(System.currentTimeMillis() / 100.0) * 3f).toFloat()
+                val bounce = (Math.sin(frameNow / 100.0) * 3f).toFloat()
                 
                 paint.color = COLOR_SLIME_CYAN // Electric cyan
                 tempRectF.set(l, t + h * 0.1f + bounce, r, b)
@@ -1920,7 +2043,7 @@ class SyobonView @JvmOverloads constructor(
                 paint.style = Paint.Style.FILL
             }
             4 -> { // Golden Heart (1-UP)
-                val pulse = (Math.sin(System.currentTimeMillis() / 150.0) * 4f).toFloat()
+                val pulse = (Math.sin(frameNow / 150.0) * 4f).toFloat()
                 paint.color = COLOR_FLAG_GOLD // Gold
                 tempPath.reset()
                 val top = t + pulse
@@ -1960,7 +2083,7 @@ class SyobonView @JvmOverloads constructor(
 
         when (type) {
             0 -> { // 1. Cyber Slime
-                val bounce = (Math.sin(System.currentTimeMillis() / 100.0) * 3f).toFloat()
+                val bounce = (Math.sin(frameNow / 100.0) * 3f).toFloat()
                 paint.color = COLOR_SLIME_GREEN // Neon green
                 tempRectF.set(l, t + h * 0.2f + bounce, r, b)
                 canvas.drawOval(tempRectF, paint)
@@ -1985,7 +2108,7 @@ class SyobonView @JvmOverloads constructor(
                 canvas.drawRoundRect(tempRectF, 2f, 2f, paint)
             }
             2 -> { // 3. Jump Slime
-                val bounce = (Math.sin(System.currentTimeMillis() / 80.0) * 5f).toFloat()
+                val bounce = (Math.sin(frameNow / 80.0) * 5f).toFloat()
                 paint.color = COLOR_SLIME_YELLOW // Yellow
                 tempRectF.set(l, t + h * 0.1f + bounce, r, b)
                 canvas.drawOval(tempRectF, paint)
@@ -2069,7 +2192,7 @@ class SyobonView @JvmOverloads constructor(
         }
 
         // 3. Draw Legs (animated walking offsets)
-        val walkOffset = if (!isOnGround) 0f else Math.sin(System.currentTimeMillis() / 80.0).toFloat() * 4f
+        val walkOffset = if (!isOnGround) 0f else Math.sin(frameNow / 80.0).toFloat() * 4f
         paint.color = catColor
         canvas.drawRoundRect(l + w * 0.25f, b - h * 0.15f, l + w * 0.4f, b + walkOffset, 3f, 3f, paint)
         canvas.drawRoundRect(r - w * 0.4f, b - h * 0.15f, r - w * 0.25f, b - walkOffset, 3f, 3f, paint)
@@ -2200,7 +2323,8 @@ class SyobonView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        mainHandler.removeCallbacks(gameLoop)
+        pressedKeys.clear()
+        mainHandler.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
     }
 }

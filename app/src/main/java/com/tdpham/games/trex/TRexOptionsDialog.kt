@@ -37,7 +37,7 @@ object TRexOptionsDialog {
 
         BaseOptionsDialog(context)
             .setTitle(context.getString(R.string.game_trex).uppercase() + " " + context.getString(R.string.settings).uppercase())
-            .setTitleColor(context.getColor(R.color.white).let { android.graphics.Color.parseColor("#FFEB3B") })
+            .setTitleColor(0xFFFFEB3B.toInt())
             .setBackgroundResource(R.drawable.dialog_trex_bg)
             .addOption(
                 label = context.getString(R.string.trex_character_label),
@@ -73,7 +73,7 @@ object TRexOptionsDialog {
                     if (mode == "random") {
                         prefs.edit { putString("trex_char_mode", "specific").putInt("selected_char_index", 0) }
                     } else {
-                        val index = prefs.getInt("selected_char_index", 0)
+                        val index = prefs.getInt("selected_char_index", 0).coerceIn(0, characters.size - 2)
                         if (index < characters.size - 2) {
                             prefs.edit { putInt("selected_char_index", index + 1) }
                         } else {

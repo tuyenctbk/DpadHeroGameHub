@@ -1,7 +1,9 @@
 package com.tdpham.games.common
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Color
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -12,11 +14,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.drawable.toDrawable
-import androidx.core.graphics.toColorInt
 import com.tdpham.games.R
 
 class BaseOptionsDialog(context: Context) : Dialog(context) {
 
+    private val hostContext: Context = context
     private val container: LinearLayout
     private val titleView: TextView
     private val btnDone: Button
@@ -27,7 +29,11 @@ class BaseOptionsDialog(context: Context) : Dialog(context) {
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(R.layout.dialog_base_settings)
-        window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+        window?.apply {
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.68f)
+        }
         setCancelable(true)
 
         container = findViewById(R.id.options_container)
@@ -42,15 +48,34 @@ class BaseOptionsDialog(context: Context) : Dialog(context) {
 
         btnHelp.setOnClickListener {
             dismiss()
-            onHelpAction?.invoke() ?: (context as? BaseGameActivity)?.showGameGuide()
+            onHelpAction?.invoke() ?: (findActivity(hostContext) as? BaseGameActivity)?.showGameGuide()
         }
         setupFocusEffect(btnHelp)
 
         setOnDismissListener { onDismissAction?.invoke() }
     }
 
+    private fun findActivity(ctx: Context): Activity? {
+        var current: Context? = ctx
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return current as? Activity
+    }
+
     override fun show() {
-        super.show()
+        val act = findActivity(hostContext)
+        if (act != null && (act.isFinishing || act.isDestroyed)) {
+            onDismissAction?.invoke()
+            return
+        }
+        try {
+            super.show()
+        } catch (_: Throwable) {
+            onDismissAction?.invoke()
+            return
+        }
         val firstChild = container.getChildAt(0)
         if (firstChild != null) {
             firstChild.requestFocus()
@@ -62,25 +87,28 @@ class BaseOptionsDialog(context: Context) : Dialog(context) {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             IdleAdManager.notifyInteraction()
-            if (event.keyCode == KeyEvent.KEYCODE_H || event.keyCode == KeyEvent.KEYCODE_HELP) {
-                btnHelp.performClick()
+            if (event.keyCode == KeyEvent.KEYCODE_H || event.keyCode == KeyEvent.KEYCODE_HELP || event.keyCode == KeyEvent.KEYCODE_INFO) {
+                if (event.repeatCount == 0) btnHelp.performClick()
                 return true
             }
             if (ControllerNavigationHelper.isBackKey(event.keyCode)) {
-                dismiss()
+                if (event.repeatCount == 0) dismiss()
                 return true
             }
             if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 val focused = currentFocus
-                if (focused != null && focused.isClickable) {
-                    focused.performClick()
+                if (focused != null && focused.isClickable && focused.isEnabled) {
+                    if (event.repeatCount == 0) focused.performClick()
                     return true
                 }
             }
         } else if (event.action == KeyEvent.ACTION_UP) {
+            if (ControllerNavigationHelper.isBackKey(event.keyCode)) {
+                return true
+            }
             if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 val focused = currentFocus
-                if (focused != null && focused.isClickable) {
+                if (focused != null && focused.isClickable && focused.isEnabled) {
                     return true
                 }
             }
@@ -104,7 +132,7 @@ class BaseOptionsDialog(context: Context) : Dialog(context) {
     }
 
     fun setBackgroundResource(resId: Int): BaseOptionsDialog {
-        findViewById<View>(R.id.root_container).setBackgroundResource(resId)
+        findViewById<View>(R.id.root_container)?.setBackgroundResource(resId)
         return this
     }
 
@@ -150,6 +178,7 @@ class BaseOptionsDialog(context: Context) : Dialog(context) {
 
     private fun setupFocusEffect(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 IdleAdManager.notifyInteraction()
                 SoundManager.playClick()

@@ -1,12 +1,9 @@
 package com.tdpham.games.hub
 
-import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.os.Vibrator
-import android.os.VibratorManager
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -20,22 +17,21 @@ import com.tdpham.games.R
 import com.tdpham.games.common.HapticManager
 import com.tdpham.games.common.SettingsManager
 import com.tdpham.games.common.SoundManager
+import java.util.Locale
 
 class ControllerSettingsActivity : AppCompatActivity() {
 
+    companion object {
+        private const val COLOR_DARK_TEXT: Int = 0xFF0A0E17.toInt()
+    }
+
     private var selectedTestProfile: String = "click"
+    private lateinit var tvGamepadStatus: TextView
+    private lateinit var tvVibratorInfo: TextView
+    private var tvDeadzoneFeedback: TextView? = null
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_controller_settings)
-
-        // 1. Hardware Diagnostic Info
-        val tvGamepadStatus = findViewById<TextView>(R.id.tv_gamepad_status)
-        val tvVibratorInfo = findViewById<TextView>(R.id.tv_vibrator_hardware_info)
-
-        val isGamepadConnected = SoundManager.isGamepadConnected(this)
-        val gamepadSummary = SoundManager.getGamepadStatusSummary(this)
-        tvGamepadStatus.text = gamepadSummary
+    private fun refreshHardwareDiagnostics() {
+        tvGamepadStatus.text = SoundManager.getGamepadStatusSummary(this)
 
         val vibrator = HapticManager.getVibrator(this)
         val hasVibrator = vibrator?.hasVibrator() ?: false
@@ -43,7 +39,11 @@ class ControllerSettingsActivity : AppCompatActivity() {
             vibrator?.hasAmplitudeControl() ?: false
         } else false
 
-        val apiLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) getString(R.string.vibrator_manager_api) else getString(R.string.vibrator_legacy)
+        val apiLevel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getString(R.string.vibrator_manager_api)
+        } else {
+            getString(R.string.vibrator_legacy)
+        }
         val statusYes = getString(R.string.status_yes)
         val statusNo = getString(R.string.status_no)
         val statusFallback = getString(R.string.status_fallback)
@@ -53,6 +53,17 @@ class ControllerSettingsActivity : AppCompatActivity() {
             if (hasVibrator) statusYes else statusNo,
             if (hasAmplitude) statusYes else statusFallback
         )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_controller_settings)
+
+        // 1. Hardware Diagnostic Info
+        tvGamepadStatus = findViewById(R.id.tv_gamepad_status)
+        tvVibratorInfo = findViewById(R.id.tv_vibrator_hardware_info)
+        tvDeadzoneFeedback = findViewById(R.id.tv_deadzone_live_feedback)
+        refreshHardwareDiagnostics()
 
         // 2. Master Haptic Switch
         val layoutMasterToggle = findViewById<LinearLayout>(R.id.layout_haptic_master_toggle)
@@ -75,6 +86,7 @@ class ControllerSettingsActivity : AppCompatActivity() {
         val seekbarIntensity = findViewById<SeekBar>(R.id.seekbar_haptic_intensity)
         val currentIntensity = SettingsManager.getHapticIntensity(this)
 
+        seekbarIntensity.keyProgressIncrement = 5
         seekbarIntensity.progress = currentIntensity
         tvIntensityPercent.text = "$currentIntensity%"
 
@@ -116,10 +128,12 @@ class ControllerSettingsActivity : AppCompatActivity() {
             selectedTestProfile = selected
             for ((btn, type) in profileButtons) {
                 if (type == selected) {
-                    btn.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
-                    btn.setTextColor(Color.parseColor("#0A0E17"))
+                    btn.background = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_pill_cyan)
+                    btn.backgroundTintList = null
+                    btn.setTextColor(COLOR_DARK_TEXT)
                 } else {
-                    btn.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1B263B"))
+                    btn.background = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.bg_pill_dark)
+                    btn.backgroundTintList = null
                     btn.setTextColor(Color.WHITE)
                 }
             }
@@ -169,10 +183,10 @@ class ControllerSettingsActivity : AppCompatActivity() {
         // 6. Controller Deadzone Adjustment Slider
         val tvDeadzonePercent = findViewById<TextView>(R.id.tv_deadzone_percent)
         val seekbarDeadzone = findViewById<SeekBar>(R.id.seekbar_controller_deadzone)
-        val tvDeadzoneFeedback = findViewById<TextView>(R.id.tv_deadzone_live_feedback)
 
         val currentDeadzone = SettingsManager.getControllerDeadzonePercent(this)
         // Seekbar range: 0..55 maps to 5%..60%
+        seekbarDeadzone.keyProgressIncrement = 5
         seekbarDeadzone.progress = (currentDeadzone - 5).coerceIn(0, 55)
         tvDeadzonePercent.text = "$currentDeadzone%"
 
@@ -216,6 +230,11 @@ class ControllerSettingsActivity : AppCompatActivity() {
         layoutMasterToggle.requestFocus()
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshHardwareDiagnostics()
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (com.tdpham.games.common.ControllerNavigationHelper.handleUiKeyEvent(this, event)) {
             return true
@@ -224,12 +243,11 @@ class ControllerSettingsActivity : AppCompatActivity() {
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if ((event.source and android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK) {
+        if ((event.source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) {
             val axisX = event.getAxisValue(MotionEvent.AXIS_X)
             val axisY = event.getAxisValue(MotionEvent.AXIS_Y)
             val (filteredX, filteredY) = SettingsManager.applyDeadzone(this, axisX, axisY)
-            val tvFeedback = findViewById<TextView>(R.id.tv_deadzone_live_feedback)
-            if (tvFeedback != null) {
+            tvDeadzoneFeedback?.let { tvFeedback ->
                 val activeStr = if (filteredX != 0f || filteredY != 0f) {
                     val dir = when {
                         filteredY < -0.3f -> "UP ⬆️"
@@ -238,13 +256,20 @@ class ControllerSettingsActivity : AppCompatActivity() {
                         filteredX > 0.3f -> "RIGHT ➡️"
                         else -> "ACTIVE"
                     }
-                    "🎮 Stick: Active ($dir) Raw: (%.2f, %.2f) Filtered: (%.2f, %.2f)".format(axisX, axisY, filteredX, filteredY)
+                    String.format(
+                        Locale.US,
+                        "🎮 Stick: Active (%s) Raw: (%.2f, %.2f) Filtered: (%.2f, %.2f)",
+                        dir, axisX, axisY, filteredX, filteredY
+                    )
                 } else {
-                    "🕹️ Stick: Inside Deadzone Neutral Raw: (%.2f, %.2f)".format(axisX, axisY)
+                    String.format(
+                        Locale.US,
+                        "🕹️ Stick: Inside Deadzone Neutral Raw: (%.2f, %.2f)",
+                        axisX, axisY
+                    )
                 }
                 tvFeedback.text = activeStr
             }
-            return true
         }
         return super.onGenericMotionEvent(event)
     }

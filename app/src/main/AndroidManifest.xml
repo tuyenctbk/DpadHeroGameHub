@@ -89,6 +89,7 @@
             android:name="com.tdpham.games.hub.SplashActivity"
             android:exported="true"
             android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
             android:theme="@style/Theme.MyApplication"
             tools:ignore="LockedOrientationActivity">
             <intent-filter>
@@ -101,12 +102,14 @@
             android:name="com.tdpham.games.hub.profile.ProfileSelectionActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
             tools:ignore="LockedOrientationActivity" />
 
         <activity
             android:name="com.tdpham.games.hub.profile.ProfileCreationActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
             tools:ignore="LockedOrientationActivity" />
 
         <activity
@@ -120,6 +123,7 @@
             android:name="com.tdpham.games.hub.LeaderboardActivity"
             android:exported="false"
             android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|keyboard|keyboardHidden"
             tools:ignore="LockedOrientationActivity" />
 
         <activity

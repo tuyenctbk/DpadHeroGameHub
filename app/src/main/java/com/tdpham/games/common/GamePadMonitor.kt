@@ -3,19 +3,21 @@ package com.tdpham.games.common
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.tdpham.games.R
 import com.tdpham.games.hub.ControllerSettingsActivity
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Real-time GamePad & Bluetooth Controller Monitoring System.
@@ -23,7 +25,7 @@ import com.tdpham.games.hub.ControllerSettingsActivity
  * and dynamically updates the header UI status indicator.
  */
 class GamePadMonitor(context: Context) {
-    private val appContext: Context = context.applicationContext
+    private val appContext: Context = context.applicationContext ?: context
 
     enum class InputMode {
         GAMEPAD,
@@ -42,7 +44,7 @@ class GamePadMonitor(context: Context) {
 
     private val inputManager = appContext.getSystemService(Context.INPUT_SERVICE) as? InputManager
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val listeners = mutableListOf<OnModeChangeListener>()
+    private val listeners = CopyOnWriteArrayList<OnModeChangeListener>()
 
     fun getConnectedGamepads(): List<InputDevice> {
         val list = mutableListOf<InputDevice>()
@@ -61,7 +63,18 @@ class GamePadMonitor(context: Context) {
     }
 
     fun isGamePadConnected(): Boolean {
-        return getConnectedGamepads().isNotEmpty()
+        val deviceIds = InputDevice.getDeviceIds()
+        for (id in deviceIds) {
+            val device = InputDevice.getDevice(id) ?: continue
+            if (device.isVirtual) continue
+            val sources = device.sources
+            val isGamepad = (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+            val isJoystick = (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            if (isGamepad || isJoystick) {
+                return true
+            }
+        }
+        return false
     }
 
     fun getCurrentMode(): InputMode {
@@ -71,7 +84,7 @@ class GamePadMonitor(context: Context) {
     fun getControllerInfo(): ControllerInfo {
         val gamepads = getConnectedGamepads()
         return if (gamepads.isNotEmpty()) {
-            val names = gamepads.map { it.name }
+            val names = gamepads.map { it.name ?: "Bluetooth GamePad" }
             ControllerInfo(
                 mode = InputMode.GAMEPAD,
                 deviceNames = names,
@@ -103,10 +116,19 @@ class GamePadMonitor(context: Context) {
         lifecycleOwner: LifecycleOwner,
         onModeChanged: (mode: InputMode, deviceName: String) -> Unit
     ) {
+        if (lifecycleOwner.lifecycle.currentState == Lifecycle.State.DESTROYED) return
+
         val listener = OnModeChangeListener { mode, name ->
             onModeChanged(mode, name)
         }
         addListener(listener)
+
+        var isActive = true
+        val notifyRunnable = Runnable {
+            if (!isActive) return@Runnable
+            val info = getControllerInfo()
+            listener.onModeChanged(info.mode, info.primaryDeviceName)
+        }
 
         val inputDeviceListener = object : InputManager.InputDeviceListener {
             override fun onInputDeviceAdded(deviceId: Int) {
@@ -122,10 +144,9 @@ class GamePadMonitor(context: Context) {
             }
 
             private fun notifyChange() {
-                val info = getControllerInfo()
-                mainHandler.post {
-                    listener.onModeChanged(info.mode, info.primaryDeviceName)
-                }
+                if (!isActive) return
+                mainHandler.removeCallbacks(notifyRunnable)
+                mainHandler.post(notifyRunnable)
             }
         }
 
@@ -133,11 +154,14 @@ class GamePadMonitor(context: Context) {
 
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onResume(owner: LifecycleOwner) {
+                if (!isActive) return
                 val info = getControllerInfo()
                 onModeChanged(info.mode, info.primaryDeviceName)
             }
 
             override fun onDestroy(owner: LifecycleOwner) {
+                isActive = false
+                mainHandler.removeCallbacks(notifyRunnable)
                 removeListener(listener)
                 inputManager?.unregisterInputDeviceListener(inputDeviceListener)
             }
@@ -145,12 +169,24 @@ class GamePadMonitor(context: Context) {
     }
 
     companion object {
+        private const val COLOR_GAMEPAD_CYAN = 0xFF00E5FF.toInt()
+        private const val COLOR_GAMEPAD_BG = 0x2200E5FF
+        private const val COLOR_REMOTE_SLATE = 0xFF94A3B8.toInt()
+        private const val COLOR_REMOTE_DOT = 0xFF64748B.toInt()
+        private const val COLOR_REMOTE_BG = 0x15FFFFFF
+
+        private val TINT_GAMEPAD_CYAN = ColorStateList.valueOf(COLOR_GAMEPAD_CYAN)
+        private val TINT_GAMEPAD_BG = ColorStateList.valueOf(COLOR_GAMEPAD_BG)
+        private val TINT_REMOTE_SLATE = ColorStateList.valueOf(COLOR_REMOTE_SLATE)
+        private val TINT_REMOTE_DOT = ColorStateList.valueOf(COLOR_REMOTE_DOT)
+        private val TINT_REMOTE_BG = ColorStateList.valueOf(COLOR_REMOTE_BG)
+
         @Volatile
         private var instance: GamePadMonitor? = null
 
         fun getInstance(context: Context): GamePadMonitor {
             return instance ?: synchronized(this) {
-                instance ?: GamePadMonitor(context.applicationContext).also { instance = it }
+                instance ?: GamePadMonitor(context.applicationContext ?: context).also { instance = it }
             }
         }
 
@@ -169,24 +205,25 @@ class GamePadMonitor(context: Context) {
             statusDot: View? = null,
             onCustomClick: (() -> Unit)? = null
         ) {
+            if (activity.lifecycle.currentState == Lifecycle.State.DESTROYED) return
             val monitor = getInstance(activity)
 
             fun updateUi(mode: InputMode, primaryName: String) {
                 if (activity.isFinishing || activity.isDestroyed) return
                 if (mode == InputMode.GAMEPAD) {
                     iconView.setImageResource(R.drawable.ic_gamepad_connected)
-                    iconView.imageTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
+                    iconView.imageTintList = TINT_GAMEPAD_CYAN
                     textView.text = activity.getString(R.string.gamepad_connected)
-                    textView.setTextColor(Color.parseColor("#00E5FF"))
-                    statusDot?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
-                    container.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#2200E5FF"))
+                    textView.setTextColor(COLOR_GAMEPAD_CYAN)
+                    statusDot?.backgroundTintList = TINT_GAMEPAD_CYAN
+                    container.backgroundTintList = TINT_GAMEPAD_BG
                 } else {
                     iconView.setImageResource(R.drawable.ic_remote_mode)
-                    iconView.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
+                    iconView.imageTintList = TINT_REMOTE_SLATE
                     textView.text = activity.getString(R.string.remote_mode)
-                    textView.setTextColor(Color.parseColor("#94A3B8"))
-                    statusDot?.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
-                    container.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#15FFFFFF"))
+                    textView.setTextColor(COLOR_REMOTE_SLATE)
+                    statusDot?.backgroundTintList = TINT_REMOTE_DOT
+                    container.backgroundTintList = TINT_REMOTE_BG
                 }
             }
 
@@ -204,6 +241,7 @@ class GamePadMonitor(context: Context) {
             }
 
             container.setOnFocusChangeListener { v, hasFocus ->
+                v.animate().cancel()
                 if (hasFocus) {
                     SoundManager.playDpadMove()
                     v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start()
@@ -211,6 +249,19 @@ class GamePadMonitor(context: Context) {
                     v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(120).start()
                 }
             }
+
+            container.setOnHoverListener { v, event ->
+                if (event.action == MotionEvent.ACTION_HOVER_ENTER) {
+                    v.requestFocus()
+                }
+                false
+            }
+
+            activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onDestroy(owner: LifecycleOwner) {
+                    container.animate().cancel()
+                }
+            })
 
             // Initial UI state
             val initial = monitor.getControllerInfo()

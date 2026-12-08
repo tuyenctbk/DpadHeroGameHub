@@ -45,34 +45,61 @@ class CheckersView @JvmOverloads constructor(
     private val KEY_DIFFICULTY = "difficulty_index"
     private var currentDifficultyIndex = 1
     private var hintShowFrames = 0
+    private val strWins by lazy { context.getString(R.string.wins_label) }
+    private val strMode by lazy { context.getString(R.string.mode_label) }
+    private val strDiff1 by lazy { context.getString(R.string.checkers_difficulty_1) }
+    private val strDiff2 by lazy { context.getString(R.string.checkers_difficulty_2) }
+    private val strMenuOptions by lazy { context.getString(R.string.trex_press_menu_options) }
+    private val strCpuWins by lazy { context.getString(R.string.cpu_wins_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strYourTurn by lazy { context.getString(R.string.your_turn_label) }
+    private val strJumpAgain by lazy { context.getString(R.string.jump_again_label) }
+    private val strNoMoves by lazy { context.getString(R.string.no_moves_label) }
+    private val strCpuThinking by lazy { context.getString(R.string.cpu_thinking_label) }
+
     private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver) {
+            var keepRunning = false
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
-                invalidate()
+                keepRunning = true
             }
-            animHandler.postDelayed(this, 50)
+            if (hintShowFrames > 0) {
+                hintShowFrames--
+                if (hintShowFrames > 0) keepRunning = true
+            }
+            invalidate()
+            if (keepRunning) {
+                animHandler.postDelayed(this, 50)
+            }
         }
     }
     private val handler = Handler(Looper.getMainLooper())
     private val cpuRunnable = Runnable { cpuTurnLogic() }
 
+    private fun ensureAnimRunning() {
+        if ((gameOver && celebrationManager.isActive()) || hintShowFrames > 0) {
+            animHandler.removeCallbacks(animRunnable)
+            animHandler.post(animRunnable)
+        }
+    }
+
     init {
         isFocusable = true
         isFocusableInTouchMode = true
         resetGame()
-        animHandler.post(animRunnable)
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(cpuRunnable)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
     }
 
     override fun startGame() {
         requestFocus()
+        ensureAnimRunning()
     }
 
     private var playerWon = false
@@ -84,8 +111,7 @@ class CheckersView @JvmOverloads constructor(
 
     override fun resume() {
         requestFocus()
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        ensureAnimRunning()
         if (!gameOver && isCpuTurn) {
             handler.removeCallbacks(cpuRunnable)
             handler.postDelayed(cpuRunnable, 400)
@@ -94,6 +120,8 @@ class CheckersView @JvmOverloads constructor(
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
 
     override fun resetGame() {
+        handler.removeCallbacks(cpuRunnable)
+        animHandler.removeCallbacks(animRunnable)
         celebrationManager.clear()
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -113,19 +141,24 @@ class CheckersView @JvmOverloads constructor(
         gameOver = false
         playerWon = false
         isCpuTurn = false
-        status = context.getString(R.string.your_turn_label)
+        status = strYourTurn
         wins = ScoreManager.getHighScore(context, gameKey, currentDifficultyIndex)
         hintShowFrames = 100
+        ensureAnimRunning()
         invalidate()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (gameOver && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
-            resetGame()
-            return true
+        val isInitialPress = event == null || event.repeatCount == 0
+        if (gameOver) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER || keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A)) {
+                resetGame()
+                return true
+            }
+            return super.onKeyDown(keyCode, event)
         }
         if (isCpuTurn) {
-            if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O) {
+            if (isInitialPress && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_O)) {
                 showOptions()
                 return true
             }
@@ -135,6 +168,7 @@ class CheckersView @JvmOverloads constructor(
                 keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
                 keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_ENTER ||
+                keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE ||
                 keyCode == KeyEvent.KEYCODE_BUTTON_A
             return if (isGameplayKey) true else super.onKeyDown(keyCode, event)
@@ -144,12 +178,12 @@ class CheckersView @JvmOverloads constructor(
             KeyEvent.KEYCODE_DPAD_DOWN -> { cursorR = (cursorR + 1) % 8; SoundManager.playClick() }
             KeyEvent.KEYCODE_DPAD_LEFT -> { cursorC = (cursorC + 7) % 8; SoundManager.playClick() }
             KeyEvent.KEYCODE_DPAD_RIGHT -> { cursorC = (cursorC + 1) % 8; SoundManager.playClick() }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> onSelect()
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> if (isInitialPress) onSelect()
             KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_O -> {
-                showOptions()
+                if (isInitialPress) showOptions()
                 return true
             }
-            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_VOLUME_MUTE -> toggleSound()
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_VOLUME_MUTE -> if (isInitialPress) toggleSound()
             else -> return super.onKeyDown(keyCode, event)
         }
         invalidate()
@@ -157,6 +191,7 @@ class CheckersView @JvmOverloads constructor(
     }
 
     private fun showOptions() {
+        pause()
         CheckersOptionsDialog.show(context) {
             resetGame()
         }
@@ -282,28 +317,33 @@ class CheckersView @JvmOverloads constructor(
     }
 
     private fun endPlayerWin() {
+        if (gameOver) return
         gameOver = true
         playerWon = true
         currentVictoryWord = celebrationManager.getRandomVictoryWord(context, gameKey)
         val oldWins = wins
         val newWins = wins + 1
-        if (ScoreManager.updateHighScore(context, gameKey, newWins, currentDifficultyIndex)) wins = newWins
+        val isNewHigh = ScoreManager.updateHighScore(context, gameKey, newWins, currentDifficultyIndex)
+        if (isNewHigh) wins = newWins
         celebrationManager.startOutcome(
             width = width.toFloat(),
             height = height.toFloat(),
             isWin = true,
+            isNewHigh = isNewHigh,
             score = wins,
             highScore = oldWins
         )
+        ensureAnimRunning()
         status = currentVictoryWord
         SoundManager.playSuccess()
         onGameOver?.invoke(wins)
     }
 
     private fun endCpuWin() {
+        if (gameOver) return
         gameOver = true
         playerWon = false
-        status = context.getString(R.string.cpu_wins_label)
+        status = strCpuWins
         celebrationManager.startOutcome(
             width = width.toFloat(),
             height = height.toFloat(),
@@ -311,6 +351,7 @@ class CheckersView @JvmOverloads constructor(
             score = 0,
             highScore = 100
         )
+        ensureAnimRunning()
         SoundManager.playError()
     }
 
@@ -574,9 +615,9 @@ class CheckersView @JvmOverloads constructor(
     private fun directionsFor(piece: Int, side: Int): List<Pair<Int, Int>> {
         val king = piece == PLAYER_KING || piece == CPU_KING
         return when {
-            king -> listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1)
-            side == PLAYER -> listOf(-1 to -1, -1 to 1)
-            else -> listOf(1 to -1, 1 to 1)
+            king -> DIRS_KING
+            side == PLAYER -> DIRS_PLAYER
+            else -> DIRS_CPU
         }
     }
 
@@ -598,10 +639,7 @@ class CheckersView @JvmOverloads constructor(
     private fun isCpuPiece(v: Int) = v == CPU_MAN || v == CPU_KING
 
     override fun onDraw(canvas: Canvas) {
-        if (hintShowFrames > 0) {
-            hintShowFrames--
-            invalidate()
-        }
+        if (width <= 0 || height <= 0) return
         canvas.drawColor(GamePalette.BACKGROUND)
         val size = width.coerceAtMost(height) * 0.8f
         val left = (width - size) / 2f
@@ -611,11 +649,11 @@ class CheckersView @JvmOverloads constructor(
             val x = left + c * cell
             val y = top + r * cell
             paint.style = Paint.Style.FILL
-            paint.color = if (darkSquare(r, c)) Color.parseColor("#6D4C41") else Color.parseColor("#BCAAA4")
+            paint.color = if (darkSquare(r, c)) COLOR_DARK_SQUARE else COLOR_LIGHT_SQUARE
             canvas.drawRect(x, y, x + cell, y + cell, paint)
             when (board[r][c]) {
                 PLAYER_MAN -> {
-                    paint.color = Color.parseColor("#EF5350")
+                    paint.color = COLOR_PLAYER_PIECE
                     canvas.drawCircle(x + cell / 2, y + cell / 2, cell * 0.35f, paint)
                     // Bevel
                     paint.color = Color.WHITE
@@ -624,7 +662,7 @@ class CheckersView @JvmOverloads constructor(
                     paint.alpha = 255
                 }
                 CPU_MAN -> {
-                    paint.color = Color.parseColor("#EEEEEE")
+                    paint.color = COLOR_CPU_PIECE
                     canvas.drawCircle(x + cell / 2, y + cell / 2, cell * 0.35f, paint)
                     // Bevel
                     paint.color = Color.WHITE
@@ -633,7 +671,7 @@ class CheckersView @JvmOverloads constructor(
                     paint.alpha = 255
                 }
                 PLAYER_KING -> {
-                    paint.color = Color.parseColor("#EF5350")
+                    paint.color = COLOR_PLAYER_PIECE
                     canvas.drawCircle(x + cell / 2, y + cell / 2, cell * 0.35f, paint)
                     // Bevel
                     paint.color = Color.WHITE
@@ -641,13 +679,13 @@ class CheckersView @JvmOverloads constructor(
                     canvas.drawCircle(x + cell * 0.4f, y + cell * 0.4f, cell * 0.1f, paint)
                     paint.alpha = 255
                     
-                    paint.color = Color.parseColor("#FFD54F")
+                    paint.color = COLOR_KING_CROWN
                     paint.textAlign = Paint.Align.CENTER
                     paint.textSize = cell * 0.45f
                     canvas.drawText("K", x + cell / 2, y + cell * 0.62f, paint)
                 }
                 CPU_KING -> {
-                    paint.color = Color.parseColor("#EEEEEE")
+                    paint.color = COLOR_CPU_PIECE
                     canvas.drawCircle(x + cell / 2, y + cell / 2, cell * 0.35f, paint)
                     // Bevel
                     paint.color = Color.WHITE
@@ -655,7 +693,7 @@ class CheckersView @JvmOverloads constructor(
                     canvas.drawCircle(x + cell * 0.4f, y + cell * 0.4f, cell * 0.1f, paint)
                     paint.alpha = 255
                     
-                    paint.color = Color.parseColor("#424242")
+                    paint.color = COLOR_CPU_CROWN
                     paint.textAlign = Paint.Align.CENTER
                     paint.textSize = cell * 0.45f
                     canvas.drawText("K", x + cell / 2, y + cell * 0.62f, paint)
@@ -694,12 +732,13 @@ class CheckersView @JvmOverloads constructor(
         val leftX = max(45f, width * 0.04f)
         val rightX = min(width - 45f, width * 0.96f)
 
-        canvas.drawText("${context.getString(R.string.wins_label)}: $wins", leftX, hudY, paint)
+        canvas.drawText("$strWins: $wins", leftX, hudY, paint)
 
         paint.textAlign = Paint.Align.RIGHT
         paint.color = Color.LTGRAY
-        val modeStr = context.getString(if (currentDifficultyIndex == 0) R.string.checkers_difficulty_1 else R.string.checkers_difficulty_2)
-        canvas.drawText("${context.getString(R.string.mode_label)}: $modeStr", rightX, hudY, paint)
+        val modeStr = if (currentDifficultyIndex == 0) strDiff1 else strDiff2
+        val cleanMode = modeStr.substringAfter(":").substringAfter("：").trim().ifEmpty { modeStr }
+        canvas.drawText("$strMode: $cleanMode", rightX, hudY, paint)
         paint.textAlign = Paint.Align.LEFT
 
         // Quick Hint (Top/Left)
@@ -708,7 +747,7 @@ class CheckersView @JvmOverloads constructor(
             paint.textSize = 26f
             paint.color = Color.WHITE
             paint.alpha = (hintShowFrames * 3).coerceAtMost(255)
-            canvas.drawText(context.getString(R.string.trex_press_menu_options), leftX, hudY + 40f, paint)
+            canvas.drawText(strMenuOptions, leftX, hudY + 40f, paint)
             paint.alpha = 255
         }
         
@@ -721,7 +760,7 @@ class CheckersView @JvmOverloads constructor(
         canvas.drawText(status, width / 2f, top - 16f, paint)
 
         if (gameOver) {
-            drawOverlay(canvas, if (playerWon) currentVictoryWord else context.getString(R.string.cpu_wins_label), context.getString(R.string.restart_hint))
+            drawOverlay(canvas, if (playerWon) currentVictoryWord else strCpuWins, strRestartHint)
         }
     }
 
@@ -757,5 +796,16 @@ class CheckersView @JvmOverloads constructor(
         private const val CPU_KING = 4
         private const val PLAYER = 1
         private const val CPU = 2
+
+        private val DIRS_KING = listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1)
+        private val DIRS_PLAYER = listOf(-1 to -1, -1 to 1)
+        private val DIRS_CPU = listOf(1 to -1, 1 to 1)
+
+        private val COLOR_DARK_SQUARE = Color.parseColor("#6D4C41")
+        private val COLOR_LIGHT_SQUARE = Color.parseColor("#BCAAA4")
+        private val COLOR_PLAYER_PIECE = Color.parseColor("#EF5350")
+        private val COLOR_CPU_PIECE = Color.parseColor("#EEEEEE")
+        private val COLOR_KING_CROWN = Color.parseColor("#FFD54F")
+        private val COLOR_CPU_CROWN = Color.parseColor("#424242")
     }
 }

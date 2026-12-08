@@ -18,13 +18,22 @@ import com.tdpham.games.common.AdManager
 import com.tdpham.games.common.ConfigManager
 import com.tdpham.games.common.SoundManager
 import com.tdpham.games.common.profile.ProfileManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SplashActivity : AppCompatActivity() {
+
+    companion object {
+        // App-lifetime scope so skipping splash early never cancels singleton SDK initialization
+        private val appInitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
+
     private val handler = Handler(Looper.getMainLooper())
+    private var canvasView: RetroSplashCanvasView? = null
     private var hasNavigated = false
 
     private val startMainRunnable = Runnable {
@@ -35,6 +44,8 @@ class SplashActivity : AppCompatActivity() {
         if (hasNavigated || isFinishing || isDestroyed) return
         hasNavigated = true
         handler.removeCallbacks(startMainRunnable)
+        canvasView?.onSplashFinished = null
+        canvasView?.stopAnimation()
 
         ProfileManager.ensureDefaultProfileExists(this)
         val lastPlayerId = ProfileManager.getLastPlayerId(this)
@@ -46,8 +57,12 @@ class SplashActivity : AppCompatActivity() {
                 putExtra("AUTO_LOGGED_IN", true)
             }
         } else {
-            val activeId = ProfileManager.getActiveProfileId(this) ?: profiles.first().id
-            ProfileManager.setActiveProfileId(this, activeId)
+            val storedActiveId = ProfileManager.getActiveProfileId(this)
+                ?.takeIf { id -> profiles.any { it.id == id } }
+            val activeId = storedActiveId ?: profiles.firstOrNull()?.id
+            if (activeId != null) {
+                ProfileManager.setActiveProfileId(this, activeId)
+            }
             Intent(this, MainActivity::class.java)
         }
         startActivity(intent)
@@ -60,27 +75,32 @@ class SplashActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash)
 
+        val appContext = applicationContext
+        appInitScope.launch {
+            SoundManager.init(appContext)
+            launch { ConfigManager.init() }
+            launch {
+                delay(150L)
+                AdManager.init(appContext)
+            }
+        }
+
         lifecycleScope.launch(Dispatchers.IO) {
-            SoundManager.init(this@SplashActivity)
+            SoundManager.init(appContext)
             withContext(Dispatchers.Main) {
                 if (!hasNavigated && !isFinishing && !isDestroyed) {
                     SoundManager.playRetroSplashChime()
                 }
             }
-
-            launch { ConfigManager.init() }
-            launch {
-                delay(150)
-                AdManager.init(this@SplashActivity)
-            }
         }
 
         val splashDurationMs = 1400L
-        val canvasView = findViewById<RetroSplashCanvasView>(R.id.retro_splash_canvas)
-        canvasView?.onSplashFinished = {
-            navigateToMain()
+        canvasView = findViewById<RetroSplashCanvasView>(R.id.retro_splash_canvas)?.also { view ->
+            view.onSplashFinished = {
+                navigateToMain()
+            }
+            view.startAnimation(splashDurationMs)
         }
-        canvasView?.startAnimation(splashDurationMs)
 
         findViewById<View>(android.R.id.content)?.setOnClickListener {
             navigateToMain()
@@ -99,6 +119,7 @@ class SplashActivity : AppCompatActivity() {
         ) {
             return super.onKeyDown(keyCode, event)
         }
+        if ((event?.repeatCount ?: 0) > 0) return true
         navigateToMain()
         return true
     }
@@ -114,6 +135,9 @@ class SplashActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(startMainRunnable)
+        canvasView?.onSplashFinished = null
+        canvasView?.stopAnimation()
+        canvasView = null
     }
 
     private fun hideSystemUI() {

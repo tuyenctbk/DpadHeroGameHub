@@ -1,9 +1,14 @@
 package com.tdpham.games.hub.profile
 
+import android.app.Dialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
+import android.view.Window
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -11,42 +16,48 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.tdpham.games.R
+import com.tdpham.games.common.ScoreManager
 import com.tdpham.games.common.SoundManager
 import com.tdpham.games.common.profile.ProfileManager
 import com.tdpham.games.common.profile.UserProfile
-import com.tdpham.games.common.ScoreManager
 import com.tdpham.games.hub.MainActivity
 
 class ProfileCreationActivity : AppCompatActivity() {
 
+    companion object {
+        private const val COLOR_SUBTEXT: Int = 0xFFB0BEC5.toInt()
+        private val TINT_LTGRAY: ColorStateList = ColorStateList.valueOf(Color.LTGRAY)
+
+        private val AVATAR_RES_IDS = intArrayOf(
+            R.drawable.ic_hero_knight,
+            R.drawable.ic_hero_wizard,
+            R.drawable.ic_hero_archer,
+            R.drawable.ic_hero_ninja,
+            R.drawable.ic_hero_viking,
+            R.drawable.ic_hero_dragon,
+            R.drawable.ic_hero_phoenix,
+            R.drawable.ic_hero_shield,
+            R.drawable.ic_hero_sword,
+            R.drawable.ic_hero_crown
+        )
+
+        private val AVATAR_COLORS = intArrayOf(
+            0xFFF44336.toInt(), 0xFFE91E63.toInt(), 0xFF9C27B0.toInt(), 0xFF673AB7.toInt(), 0xFF3F51B5.toInt(),
+            0xFF2196F3.toInt(), 0xFF00E5FF.toInt(), 0xFF009688.toInt(), 0xFF4CAF50.toInt(), 0xFF8BC34A.toInt(),
+            0xFFCDDC39.toInt(), 0xFFFFEB3B.toInt(), 0xFFFFD700.toInt(), 0xFFFF9800.toInt(), 0xFFFF5722.toInt(),
+            0xFFFF4081.toInt(), 0xFF76FF03.toInt(), 0xFFFFFFFF.toInt()
+        )
+    }
+
     private var editingProfileId: String? = null
     private var selectedAvatarId = 0
     private var selectedColor = Color.WHITE
+    private var deleteDialog: Dialog? = null
 
     private fun dpToPx(dp: Int): Int = (dp * resources.displayMetrics.density).toInt()
-    
-    private val avatars = listOf(
-        0 to R.drawable.ic_hero_knight,
-        1 to R.drawable.ic_hero_wizard,
-        2 to R.drawable.ic_hero_archer,
-        3 to R.drawable.ic_hero_ninja,
-        4 to R.drawable.ic_hero_viking,
-        5 to R.drawable.ic_hero_dragon,
-        6 to R.drawable.ic_hero_phoenix,
-        7 to R.drawable.ic_hero_shield,
-        8 to R.drawable.ic_hero_sword,
-        9 to R.drawable.ic_hero_crown
-    )
-
-    private val colors = listOf(
-        "#F44336", "#E91E63", "#9C27B0", "#673AB7", "#3F51B5",
-        "#2196F3", "#00E5FF", "#009688", "#4CAF50", "#8BC34A",
-        "#CDDC39", "#FFEB3B", "#FFD700", "#FF9800", "#FF5722",
-        "#FF4081", "#76FF03", "#FFFFFF"
-    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,25 +74,26 @@ class ProfileCreationActivity : AppCompatActivity() {
         val btnDelete = findViewById<Button>(R.id.btn_delete_profile)
         val titleView = findViewById<TextView>(R.id.create_hero_title)
 
-        if (editingProfileId != null) {
-            val profile = ProfileManager.getProfiles(this).find { it.id == editingProfileId }
-            if (profile != null) {
-                editName.setText(profile.name)
-                editPin.setText(profile.pin)
-                checkProtected.isChecked = profile.pin != null
-                pinContainer.visibility = if (profile.pin != null) View.VISIBLE else View.GONE
-                selectedAvatarId = profile.avatarId
-                selectedColor = profile.avatarColor
-                btnCreate.text = getString(R.string.save)
-                titleView.text = getString(R.string.edit_profile)
-                
-                btnDelete.visibility = View.VISIBLE
-                btnDelete.setOnClickListener {
-                    confirmDelete(profile)
-                }
+        val existingProfile = editingProfileId?.let { id ->
+            ProfileManager.getProfiles(this).find { it.id == id }
+        }
+        if (existingProfile != null) {
+            editName.setText(existingProfile.name)
+            editPin.setText(existingProfile.pin ?: "")
+            checkProtected.isChecked = existingProfile.pin != null
+            pinContainer.visibility = if (existingProfile.pin != null) View.VISIBLE else View.GONE
+            selectedAvatarId = existingProfile.avatarId.coerceIn(0, AVATAR_RES_IDS.lastIndex)
+            selectedColor = existingProfile.avatarColor
+            btnCreate.text = getString(R.string.save)
+            titleView.text = getString(R.string.edit_profile)
+
+            btnDelete.visibility = View.VISIBLE
+            btnDelete.setOnClickListener {
+                confirmDelete(existingProfile)
             }
         } else {
-            selectedColor = Color.parseColor(colors.random())
+            editingProfileId = null
+            selectedColor = AVATAR_COLORS.random()
         }
 
         checkProtected.setOnCheckedChangeListener { _, isChecked ->
@@ -105,15 +117,20 @@ class ProfileCreationActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.please_enter_name), Toast.LENGTH_SHORT).show()
             }
         }
-        
+
         btnCancel.setOnClickListener { finish() }
-        
+
         setupFocusEffects(listOf(btnCreate, btnCancel, btnDelete))
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+        editName.post { editName.requestFocus() }
     }
 
     private fun confirmDelete(profile: UserProfile) {
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
-        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        if (isFinishing || isDestroyed) return
+        deleteDialog?.dismiss()
+
+        val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val pad = dpToPx(24)
         val view = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -133,7 +150,7 @@ class ProfileCreationActivity : AppCompatActivity() {
         }
         val msg = TextView(this).apply {
             text = getString(R.string.confirm_delete_profile)
-            setTextColor(Color.parseColor("#B0BEC5"))
+            setTextColor(COLOR_SUBTEXT)
             textSize = 15f
             gravity = android.view.Gravity.CENTER
             setPadding(0, 0, 0, dpToPx(20))
@@ -145,12 +162,18 @@ class ProfileCreationActivity : AppCompatActivity() {
             textSize = 16f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             isFocusable = true
+            isFocusableInTouchMode = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(48)).apply {
                 setMargins(0, 0, 0, dpToPx(10))
             }
             setOnClickListener {
+                SoundManager.playClick()
                 dialog.dismiss()
                 ProfileManager.deleteProfile(this@ProfileCreationActivity, profile.id)
+                val remaining = ProfileManager.getProfiles(this@ProfileCreationActivity)
+                if (remaining.isNotEmpty() && ProfileManager.getActiveProfileId(this@ProfileCreationActivity) == null) {
+                    ProfileManager.setActiveProfileId(this@ProfileCreationActivity, remaining.first().id)
+                }
                 val intent = Intent(this@ProfileCreationActivity, ProfileSelectionActivity::class.java)
                 intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
                 startActivity(intent)
@@ -164,9 +187,14 @@ class ProfileCreationActivity : AppCompatActivity() {
             textSize = 15f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             isFocusable = true
+            isFocusableInTouchMode = true
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpToPx(48))
-            setOnClickListener { dialog.dismiss() }
+            setOnClickListener {
+                SoundManager.playClick()
+                dialog.dismiss()
+            }
         }
+        setupFocusEffects(listOf(btnYes, btnNo))
         btnYes.id = View.generateViewId()
         btnNo.id = View.generateViewId()
         btnYes.nextFocusDownId = btnNo.id
@@ -178,46 +206,54 @@ class ProfileCreationActivity : AppCompatActivity() {
         view.addView(btnNo)
 
         dialog.setContentView(view)
-        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         dialog.setCancelable(true)
         dialog.setOnKeyListener { _, _, event ->
             com.tdpham.games.common.ControllerNavigationHelper.handleDialogKeyEvent(dialog, event)
         }
+        dialog.setOnDismissListener {
+            if (deleteDialog === dialog) deleteDialog = null
+        }
+        deleteDialog = dialog
         dialog.show()
         btnNo.requestFocus()
     }
 
     private fun setupAvatarSelection() {
         val container = findViewById<LinearLayout>(R.id.avatar_selection_container)
+        val scrollView = findViewById<android.widget.HorizontalScrollView?>(R.id.avatar_scroll_view)
         val iconSize = dpToPx(64)
         val iconMargin = dpToPx(8)
         val iconPad = dpToPx(10)
-        avatars.forEach { (id, resId) ->
+        AVATAR_RES_IDS.forEachIndexed { id, resId ->
             val iconView = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply { setMargins(iconMargin, 0, iconMargin, 0) }
                 setImageResource(resId)
+                contentDescription = null
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 setPadding(iconPad, iconPad, iconPad, iconPad)
-                background = getDrawable(R.drawable.game_item_background)
-                backgroundTintList = android.content.res.ColorStateList.valueOf(if (selectedAvatarId == id) Color.parseColor("#33FFFFFF") else Color.parseColor("#1AFFFFFF"))
-                imageTintList = android.content.res.ColorStateList.valueOf(if (selectedAvatarId == id) selectedColor else Color.LTGRAY)
+                background = ContextCompat.getDrawable(this@ProfileCreationActivity, R.drawable.bg_settings_card)
+                imageTintList = if (selectedAvatarId == id) ColorStateList.valueOf(selectedColor) else TINT_LTGRAY
                 isFocusable = true
                 isFocusableInTouchMode = true
-                
+
                 setOnClickListener {
                     selectedAvatarId = id
                     updateAvatarSelection()
                     SoundManager.playClick()
                 }
-                
+
                 setOnFocusChangeListener { view, hasFocus ->
                     if (hasFocus) {
-                        view.animate().scaleX(1.18f).scaleY(1.18f).setDuration(180).start()
-                        view.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#55FFFFFF"))
+                        SoundManager.playClick()
+                        view.animate().scaleX(1.15f).scaleY(1.15f).setDuration(180).start()
+                        scrollView?.post {
+                            val targetX = view.left - (scrollView.width - view.width) / 2
+                            scrollView.smoothScrollTo(targetX.coerceAtLeast(0), 0)
+                        }
                     } else {
                         val isSelected = selectedAvatarId == id
                         view.animate().scaleX(if (isSelected) 1.08f else 1.0f).scaleY(if (isSelected) 1.08f else 1.0f).setDuration(180).start()
-                        view.backgroundTintList = android.content.res.ColorStateList.valueOf(if (isSelected) Color.parseColor("#33FFFFFF") else Color.parseColor("#1AFFFFFF"))
                     }
                 }
             }
@@ -227,30 +263,35 @@ class ProfileCreationActivity : AppCompatActivity() {
 
     private fun setupColorSelection() {
         val container = findViewById<LinearLayout>(R.id.color_selection_container)
-        val swatchSize = dpToPx(36)
-        val swatchMargin = dpToPx(8)
-        colors.forEach { hex ->
-            val color = Color.parseColor(hex)
+        val scrollView = findViewById<android.widget.HorizontalScrollView?>(R.id.color_scroll_view)
+        val swatchSize = dpToPx(34)
+        val swatchMargin = dpToPx(6)
+        AVATAR_COLORS.forEach { color ->
             val colorView = View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(swatchSize, swatchSize).apply { setMargins(swatchMargin, 0, swatchMargin, 0) }
-                background = getDrawable(R.drawable.avatar_circle_placeholder)
-                backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+                background = ContextCompat.getDrawable(this@ProfileCreationActivity, R.drawable.avatar_circle_placeholder)
+                backgroundTintList = ColorStateList.valueOf(color)
                 isFocusable = true
                 isFocusableInTouchMode = true
-                
+
                 setOnClickListener {
                     selectedColor = color
                     updateAvatarSelection()
                     updateColorSelection()
                     SoundManager.playClick()
                 }
-                
+
                 setOnFocusChangeListener { view, hasFocus ->
                     if (hasFocus) {
-                        view.animate().scaleX(1.35f).scaleY(1.35f).setDuration(180).start()
+                        SoundManager.playClick()
+                        view.animate().scaleX(1.32f).scaleY(1.32f).setDuration(180).start()
+                        scrollView?.post {
+                            val targetX = view.left - (scrollView.width - view.width) / 2
+                            scrollView.smoothScrollTo(targetX.coerceAtLeast(0), 0)
+                        }
                     } else {
                         val isSelected = color == selectedColor
-                        view.animate().scaleX(if (isSelected) 1.2f else 1.0f).scaleY(if (isSelected) 1.2f else 1.0f).setDuration(180).start()
+                        view.animate().scaleX(if (isSelected) 1.18f else 1.0f).scaleY(if (isSelected) 1.18f else 1.0f).setDuration(180).start()
                     }
                 }
             }
@@ -261,12 +302,11 @@ class ProfileCreationActivity : AppCompatActivity() {
 
     private fun updateAvatarSelection() {
         val container = findViewById<LinearLayout>(R.id.avatar_selection_container)
+        val selectedTint = ColorStateList.valueOf(selectedColor)
         for (i in 0 until container.childCount) {
             val view = container.getChildAt(i) as ImageView
-            val id = avatars[i].first
-            val isSelected = selectedAvatarId == id
-            view.imageTintList = android.content.res.ColorStateList.valueOf(if (isSelected) selectedColor else Color.LTGRAY)
-            view.backgroundTintList = android.content.res.ColorStateList.valueOf(if (isSelected) Color.parseColor("#33FFFFFF") else Color.parseColor("#1AFFFFFF"))
+            val isSelected = selectedAvatarId == i
+            view.imageTintList = if (isSelected) selectedTint else TINT_LTGRAY
             if (!view.hasFocus()) {
                 view.scaleX = if (isSelected) 1.08f else 1.0f
                 view.scaleY = if (isSelected) 1.08f else 1.0f
@@ -278,7 +318,7 @@ class ProfileCreationActivity : AppCompatActivity() {
         val container = findViewById<LinearLayout>(R.id.color_selection_container)
         for (i in 0 until container.childCount) {
             val view = container.getChildAt(i)
-            val color = Color.parseColor(colors[i])
+            val color = AVATAR_COLORS[i]
             val isSelected = color == selectedColor
             view.alpha = if (isSelected) 1.0f else 0.65f
             if (!view.hasFocus()) {
@@ -311,7 +351,7 @@ class ProfileCreationActivity : AppCompatActivity() {
                 ScoreManager.migrateGlobalToProfile(this, newProfile.id)
             }
         }
-        
+
         SoundManager.playSuccess()
         val intent = Intent(this, MainActivity::class.java)
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
@@ -331,11 +371,23 @@ class ProfileCreationActivity : AppCompatActivity() {
             view.setOnFocusChangeListener { v, hasFocus ->
                 if (hasFocus) {
                     SoundManager.playClick()
-                    v.animate().scaleX(1.1f).scaleY(1.1f).setDuration(200).start()
+                    v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(180).start()
                 } else {
-                    v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(200).start()
+                    v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
                 }
             }
+            view.setOnHoverListener { v, event ->
+                if (event.action == MotionEvent.ACTION_HOVER_ENTER) {
+                    v.requestFocus()
+                }
+                false
+            }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        deleteDialog?.dismiss()
+        deleteDialog = null
     }
 }

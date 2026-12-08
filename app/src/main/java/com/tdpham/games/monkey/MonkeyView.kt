@@ -24,6 +24,70 @@ class MonkeyView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr), GameView {
 
+    companion object {
+        private const val COLOR_VINE = 0xFF2E7D32.toInt()
+        private const val COLOR_LEAF = 0xFF4CAF50.toInt()
+        private const val COLOR_EMPTY_HEART = 0xFF757575.toInt()
+        private const val COLOR_WARN_RED = 0xFFFF5252.toInt()
+        private const val COLOR_DIM_BG = 0xD9000000.toInt()
+
+        private const val COLOR_SEASON_AUTUMN_TOP = 0xFF4E260A.toInt()
+        private const val COLOR_SEASON_AUTUMN_BOT = 0xFF1B0B02.toInt()
+        private const val COLOR_SEASON_AUTUMN_LEAF = 0xFFFF9800.toInt()
+        private const val COLOR_SEASON_WINTER_TOP = 0xFF1A2E3B.toInt()
+        private const val COLOR_SEASON_WINTER_BOT = 0xFF091218.toInt()
+        private const val COLOR_SEASON_WINTER_LEAF = 0xFF80DEEA.toInt()
+        private const val COLOR_SEASON_TWILIGHT_TOP = 0xFF261438.toInt()
+        private const val COLOR_SEASON_TWILIGHT_BOT = 0xFF0C0414.toInt()
+        private const val COLOR_SEASON_TWILIGHT_LEAF = 0xFFCE93D8.toInt()
+        private const val COLOR_SEASON_JUNGLE_TOP = 0xFF0F381B.toInt()
+        private const val COLOR_SEASON_JUNGLE_BOT = 0xFF05160A.toInt()
+
+        private const val COLOR_SPIDER_DARK = 0xFF263238.toInt()
+        private const val COLOR_COCOA = 0xFF3E2723.toInt()
+        private const val COLOR_GIBBON_LIMB = 0xFF4E342E.toInt()
+        private const val COLOR_TARZAN_LIMB = 0xFFFFB74D.toInt()
+        private const val COLOR_CHIMP_LIMB = 0xFF271712.toInt()
+        private const val COLOR_GIBBON_BODY = 0xFF5D4037.toInt()
+        private const val COLOR_TARZAN_SKIN = 0xFFFFCC80.toInt()
+        private const val COLOR_SPIDER_BODY = 0xFF37474F.toInt()
+        private const val COLOR_LOINCLOTH_SPOT = 0xFFFFEB3B.toInt()
+        private const val COLOR_SPIDER_CHEST = 0xFFB0BEC5.toInt()
+        private const val COLOR_GIBBON_BELLY = 0xFF8D6E63.toInt()
+        private const val COLOR_NEON_RED = 0xFFFF1744.toInt()
+        private const val COLOR_GIBBON_MUZZLE = 0xFFFFD180.toInt()
+        private const val COLOR_CHIMP_MUZZLE = 0xFFA1887F.toInt()
+        private const val COLOR_CYAN = 0xFF00E5FF.toInt()
+        private const val COLOR_NEON_GREEN = 0xFF00E676.toInt()
+        private const val COLOR_MOUTH_RED = 0xFFD32F2F.toInt()
+        private const val COLOR_STAR_GOLD = 0xFFFFD54F.toInt()
+
+        private const val COLOR_BANANA = 0xFFFFEE58.toInt()
+        private const val COLOR_BANANA_HI = 0xFFFFF59D.toInt()
+        private const val COLOR_WEB = 0xCCFFFFFF.toInt()
+        private const val COLOR_SPIDER_BUG = 0xFF212121.toInt()
+        private const val COLOR_RED_SPOT = 0xFFD50000.toInt()
+        private const val COLOR_SNAKE_TAIL = 0xFF43A047.toInt()
+        private const val COLOR_BIRD_BODY = 0xFF0288D1.toInt()
+        private const val COLOR_BIRD_WING = 0xFF03A9F4.toInt()
+        private const val COLOR_BEAK = 0xFFFFCA28.toInt()
+        private const val COLOR_PINEAPPLE = 0xFFFFB300.toInt()
+        private const val COLOR_PINEAPPLE_LINE = 0xFFE65100.toInt()
+        private const val COLOR_MANGO_START = 0xFFFF3D00.toInt()
+        private const val COLOR_MANGO_END = 0xFFFFEA00.toInt()
+        private const val COLOR_PAPAYA_SKIN = 0xFF81C784.toInt()
+        private const val COLOR_PAPAYA_FLESH = 0xFFFF7043.toInt()
+        private const val COLOR_EAGLE_BODY = 0xFF455A64.toInt()
+        private const val COLOR_EAGLE_CHEST = 0xFFECEFF1.toInt()
+        private const val COLOR_JAGUAR_SNOUT = 0xFF1A1A1A.toInt()
+        private const val COLOR_HEART_RED = 0xFFFF3D00.toInt()
+        private const val COLOR_BEETLE_DARK = 0xFF1A237E.toInt()
+        private const val COLOR_BEETLE_SHELL = 0xFF3F51B5.toInt()
+
+        private const val MAX_OBSTACLES = 40
+        private const val MAX_FIBER_PARTICLES = 60
+    }
+
     override var gameKey: String = "monkey"
     override var onGameOver: ((Int) -> Unit)? = null
     
@@ -78,7 +142,37 @@ class MonkeyView @JvmOverloads constructor(
     
     private val mangoGradient by lazy {
         LinearGradient(-15f, -15f, 15f, 15f,
-            Color.parseColor("#FF3D00"), Color.parseColor("#FFEA00"), Shader.TileMode.CLAMP)
+            COLOR_MANGO_START, COLOR_MANGO_END, Shader.TileMode.CLAMP)
+    }
+
+    private var cachedBgGradient: LinearGradient? = null
+    private var cachedBgHeight = -1
+    private var cachedBgSeason = -1
+    private var frameNow = 0L
+
+    private val strScoreLabel by lazy { context.getString(R.string.score_label) }
+    private val strBestLabel by lazy { context.getString(R.string.best_label) }
+    private val strGameOver by lazy { context.getString(R.string.game_over) }
+    private val strFinalScore by lazy { context.getString(R.string.final_score_label) }
+    private val strRestartHint by lazy { context.getString(R.string.restart_hint) }
+    private val strGameMonkey by lazy { context.getString(R.string.game_monkey) }
+    private val strResumeHint by lazy { context.getString(R.string.resume_hint) }
+    private val strEagleWarning by lazy { context.getString(R.string.monkey_eagle_warning) }
+    private val strJaguarWarning by lazy { context.getString(R.string.monkey_jaguar_warning) }
+    private val strDeathFell by lazy { context.getString(R.string.monkey_death_fell) }
+    private val strDeathEagle by lazy { context.getString(R.string.monkey_death_eagle) }
+    private val strDeathJaguar by lazy { context.getString(R.string.monkey_death_jaguar) }
+    private val strDeathCoconut by lazy { context.getString(R.string.monkey_death_coconut) }
+    private val strDeathSpider by lazy { context.getString(R.string.monkey_death_spider) }
+    private val strDeathSnake by lazy { context.getString(R.string.monkey_death_snake) }
+    private val strDeathBird by lazy { context.getString(R.string.monkey_death_bird) }
+    private val charNames by lazy {
+        arrayOf(
+            context.getString(R.string.monkey_char_gibbon),
+            context.getString(R.string.monkey_char_climber),
+            context.getString(R.string.monkey_char_spider),
+            context.getString(R.string.monkey_char_chimp)
+        )
     }
     
     private val handler = Handler(Looper.getMainLooper())
@@ -95,11 +189,11 @@ class MonkeyView @JvmOverloads constructor(
     private val animHandler = Handler(Looper.getMainLooper())
     private val animRunnable = object : Runnable {
         override fun run() {
-            if (gameOver || gamePaused) {
+            if (gameOver && celebrationManager.isActive()) {
                 celebrationManager.update()
                 invalidate()
+                animHandler.postDelayed(this, 33)
             }
-            animHandler.postDelayed(this, 50)
         }
     }
 
@@ -136,21 +230,57 @@ class MonkeyView @JvmOverloads constructor(
     init {
         isFocusable = true
         isFocusableInTouchMode = true
-        animHandler.post(animRunnable)
+    }
+
+    private fun loadOptions() {
+        val prefs = context.getSharedPreferences(MonkeyOptionsDialog.PREFS_NAME, Context.MODE_PRIVATE)
+        selectedCharacter = prefs.getInt(MonkeyOptionsDialog.KEY_CHARACTER, 0).coerceIn(0, 3)
+        selectedSeason = prefs.getInt(MonkeyOptionsDialog.KEY_SEASON, 0).coerceIn(0, 3)
+    }
+
+    private fun triggerGameOver() {
+        if (gameOver) return
+        gameOver = true
+        val oldBest = best
+        val isNewHigh = score > oldBest
+        if (isNewHigh) {
+            ScoreManager.updateHighScore(context, gameKey, score)
+            best = score
+        }
+        celebrationManager.startOutcome(
+            width = width.toFloat(),
+            height = height.toFloat(),
+            isWin = false,
+            isNewHigh = isNewHigh,
+            score = score,
+            highScore = oldBest
+        )
+        animHandler.removeCallbacks(animRunnable)
+        if (celebrationManager.isActive()) {
+            animHandler.post(animRunnable)
+        }
+        onGameOver?.invoke(score)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0 && !isInitialized) {
+            val wasPaused = gamePaused
             resetGame()
             isInitialized = true
+            if (!wasPaused) {
+                startGame()
+            }
+        } else if (w > 0 && h > 0) {
+            playerY = h * 0.72f
+            playerRenderX = getRopeX(currentRope)
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        handler.removeCallbacks(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
+        handler.removeCallbacksAndMessages(null)
+        animHandler.removeCallbacksAndMessages(null)
         celebrationManager.clear()
     }
 
@@ -186,10 +316,10 @@ class MonkeyView @JvmOverloads constructor(
     override fun startGame() {
         requestFocus()
         gamePaused = false
+        val now = System.currentTimeMillis()
+        lastSpawnTime = now
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
         invalidate()
     }
 
@@ -200,11 +330,11 @@ class MonkeyView @JvmOverloads constructor(
     }
 
     override fun resume() {
+        if (gameOver) return
         gamePaused = false
         handler.removeCallbacks(gameLoop)
         handler.post(gameLoop)
-        animHandler.removeCallbacks(animRunnable)
-        animHandler.post(animRunnable)
+        invalidate()
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
@@ -227,20 +357,22 @@ class MonkeyView @JvmOverloads constructor(
         gameOver = false
         gamePaused = true
         harpyEagle = null
-        lastEagleSpawnTime = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        lastSpawnTime = now
+        lastEagleSpawnTime = now
         blackJaguar = null
-        lastJaguarSpawnTime = System.currentTimeMillis()
+        lastJaguarSpawnTime = now
         fiberParticles.clear()
         deathReason = null
         deathReasonDisplayUntil = 0L
-        val prefs = context.getSharedPreferences("monkey_settings", Context.MODE_PRIVATE)
-        selectedCharacter = prefs.getInt("character", 0).coerceIn(0, 3)
-        selectedSeason = prefs.getInt("season", 0).coerceIn(0, 3)
+        loadOptions()
         celebrationManager.clear()
+        animHandler.removeCallbacks(animRunnable)
         invalidate()
     }
 
     private fun spawnItem() {
+        if (obstacles.size >= MAX_OBSTACLES) return
         // Higher score = slightly faster spawning
         spawnInterval = (1200L - (score * 2L)).coerceAtLeast(650L)
 
@@ -308,20 +440,14 @@ class MonkeyView @JvmOverloads constructor(
                 isFalling = false
                 playerY = height * 0.72f
                 lives--
-                deathReason = context.getString(R.string.monkey_death_fell)
+                deathReason = strDeathFell
                 deathReasonDisplayUntil = now + 1800L
                 playerDizzyUntil = now + 1500L
                 SoundManager.playError()
-                
+
                 if (lives <= 0) {
-                    gameOver = true
-                    val isNewHigh = score > best
-                    if (isNewHigh) {
-                        ScoreManager.updateHighScore(context, gameKey, score)
-                        best = score
-                    }
-                    celebrationManager.start(width / 2f, height / 2f)
-                    onGameOver?.invoke(score)
+                    triggerGameOver()
+                    return
                 }
             }
         }
@@ -369,7 +495,7 @@ class MonkeyView @JvmOverloads constructor(
                 if (!monkeyGrabbed && !isFalling && eagle.y > playerY - 35f && eagle.y < playerY + 35f) {
                     if (Math.abs(eagle.x - playerRenderX) < 60f) {
                         monkeyGrabbed = true
-                        deathReason = context.getString(R.string.monkey_death_eagle)
+                        deathReason = strDeathEagle
                         deathReasonDisplayUntil = now + 2500L
                         SoundManager.playError()
                         eagle.state = 2 // retreat
@@ -391,14 +517,8 @@ class MonkeyView @JvmOverloads constructor(
                     harpyEagle = null
                     if (wasGrabbed) {
                         lives = 0
-                        gameOver = true
-                        val isNewHigh = score > best
-                        if (isNewHigh) {
-                            ScoreManager.updateHighScore(context, gameKey, score)
-                            best = score
-                        }
-                        celebrationManager.start(width / 2f, height / 2f)
-                        onGameOver?.invoke(score)
+                        triggerGameOver()
+                        return
                     }
                 }
             }
@@ -441,17 +561,11 @@ class MonkeyView @JvmOverloads constructor(
                 if (!isFalling && !monkeyGrabbed && jaguar.y < playerY + 40f && jaguar.y > playerY - 40f) {
                     if (Math.abs(jaguar.x - playerRenderX) < 55f) {
                         lives = 0
-                        gameOver = true
-                        deathReason = context.getString(R.string.monkey_death_jaguar)
+                        deathReason = strDeathJaguar
                         deathReasonDisplayUntil = now + 3000L
                         SoundManager.playError()
-                        val isNewHigh = score > best
-                        if (isNewHigh) {
-                            ScoreManager.updateHighScore(context, gameKey, score)
-                            best = score
-                        }
-                        celebrationManager.start(width / 2f, height / 2f)
-                        onGameOver?.invoke(score)
+                        triggerGameOver()
+                        return
                     }
                 }
                 
@@ -518,23 +632,18 @@ class MonkeyView @JvmOverloads constructor(
                         hitTime = now
                         playerDizzyUntil = now + 1500L
                         deathReason = when (item.type) {
-                            1 -> context.getString(R.string.monkey_death_coconut)
-                            2 -> context.getString(R.string.monkey_death_spider)
-                            3 -> context.getString(R.string.monkey_death_snake)
-                            else -> context.getString(R.string.monkey_death_bird)
+                            1 -> strDeathCoconut
+                            2 -> strDeathSpider
+                            3 -> strDeathSnake
+                            else -> strDeathBird
                         }
                         deathReasonDisplayUntil = now + 1800L
                         SoundManager.playError()
-                        
+
                         if (lives <= 0) {
-                            gameOver = true
-                            val isNewHigh = score > best
-                            if (isNewHigh) {
-                                ScoreManager.updateHighScore(context, gameKey, score)
-                                best = score
-                            }
-                            celebrationManager.start(width / 2f, height / 2f)
-                            onGameOver?.invoke(score)
+                            iterator.remove()
+                            triggerGameOver()
+                            return
                         }
                     }
                 }
@@ -550,16 +659,18 @@ class MonkeyView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (!isInitialized) return
+        if (!isInitialized || width <= 0 || height <= 0) return
+
+        frameNow = System.currentTimeMillis()
+        val nowTime = frameNow
 
         // 1. Draw Seasonal Background
         drawSeasonalBackground(canvas)
 
         // 2. Draw Vines (Swaying slightly + scrolling leaves)
         paint.style = Paint.Style.STROKE
-        val nowTime = System.currentTimeMillis()
-        val jungleVineColor = Color.parseColor("#2E7D32")
-        val jungleLeafColor = Color.parseColor("#4CAF50")
+        val jungleVineColor = COLOR_VINE
+        val jungleLeafColor = COLOR_LEAF
 
         for (i in 0 until 3) {
             val rx = getRopeX(i)
@@ -647,14 +758,14 @@ class MonkeyView @JvmOverloads constructor(
         paint.reset()
         paint.isAntiAlias = true
         paint.strokeWidth = 2f
-        paint.color = Color.parseColor("#2E7D32")
+        paint.color = COLOR_VINE
         for (p in fiberParticles) {
             paint.alpha = p.alpha
             canvas.drawLine(p.x, p.y, p.x + 8f, p.y + 4f, paint)
         }
 
         // Draw Harpy Eagle
-        val now = System.currentTimeMillis()
+        val now = frameNow
         harpyEagle?.let { eagle ->
             // If monkey grabbed, Eagle carries monkey
             val ex = if (monkeyGrabbed) playerRenderX else eagle.x
@@ -695,7 +806,7 @@ class MonkeyView @JvmOverloads constructor(
                 // Draw empty heart outline
                 paint.reset()
                 paint.isAntiAlias = true
-                paint.color = Color.parseColor("#757575")
+                paint.color = COLOR_EMPTY_HEART
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 3f
                 canvas.drawCircle(hx - 16f * 0.35f, hy - 16f * 0.2f, 16f * 0.4f, paint)
@@ -709,27 +820,53 @@ class MonkeyView @JvmOverloads constructor(
             }
         }
         
-        paint.color = Color.WHITE
+        // Translucent dark HUD pill behind center SCORE so scrolling vines/spiders never clash with text
+        paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
         paint.textSize = 34f
-        canvas.drawText("${context.getString(R.string.score_label)}: $score", width / 2f, hudY, paint)
+        val scoreLabelText = "$strScoreLabel: $score"
+        val scoreW = paint.measureText(scoreLabelText)
+        reusablePaint.reset()
+        reusablePaint.isAntiAlias = true
+        reusablePaint.style = Paint.Style.FILL
+        reusablePaint.color = Color.argb(150, 8, 22, 12)
+        canvas.drawRoundRect(
+            width / 2f - scoreW / 2f - 24f,
+            hudY - 36f,
+            width / 2f + scoreW / 2f + 24f,
+            hudY + 14f,
+            20f, 20f,
+            reusablePaint
+        )
+        paint.color = Color.WHITE
+        canvas.drawText(scoreLabelText, width / 2f, hudY, paint)
         
         paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${context.getString(R.string.best_label)}: $best", rightX, hudY, paint)
+        val bestLabelText = "$strBestLabel: $best"
+        val bestW = paint.measureText(bestLabelText)
+        canvas.drawRoundRect(
+            rightX - bestW - 22f,
+            hudY - 36f,
+            rightX + 18f,
+            hudY + 14f,
+            20f, 20f,
+            reusablePaint
+        )
+        canvas.drawText(bestLabelText, rightX, hudY, paint)
 
         // Draw Death Reason Notification
         if (now < deathReasonDisplayUntil) {
             val text = deathReason ?: ""
             paint.reset()
             paint.isAntiAlias = true
-            paint.color = Color.parseColor("#FF5252") // Soft warning red
+            paint.color = COLOR_WARN_RED // Soft warning red
             paint.textSize = 38f
             paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.typeface = Typeface.DEFAULT_BOLD
             
             val textWidth = paint.measureText(text)
             reusablePaint.reset()
-            reusablePaint.color = Color.parseColor("#D9000000") // 85% opacity black
+            reusablePaint.color = COLOR_DIM_BG // 85% opacity black
             reusablePaint.style = Paint.Style.FILL
             reusablePaint.isAntiAlias = true
             
@@ -748,32 +885,33 @@ class MonkeyView @JvmOverloads constructor(
         // 7. State Overlays
         if (gameOver) {
             celebrationManager.draw(canvas)
-            drawOverlay(canvas, context.getString(R.string.game_over), "${context.getString(R.string.final_score_label)}: $score\n${context.getString(R.string.restart_hint)}")
+            drawOverlay(canvas, strGameOver, "$strFinalScore: $score\n$strRestartHint")
         } else if (gamePaused) {
-            val charName = when (selectedCharacter) {
-                0 -> context.getString(R.string.monkey_char_gibbon)
-                1 -> context.getString(R.string.monkey_char_climber)
-                2 -> context.getString(R.string.monkey_char_spider)
-                3 -> context.getString(R.string.monkey_char_chimp)
-                else -> context.getString(R.string.monkey_char_default)
-            }
-            drawOverlay(canvas, context.getString(R.string.game_monkey), "${context.getString(R.string.resume_hint)}\n\nCHARACTER: < $charName >\n(Press DPAD Left/Right to Switch)")
+            val charName = charNames[selectedCharacter.coerceIn(0, charNames.lastIndex)]
+            drawOverlay(canvas, strGameMonkey, "$strResumeHint\n\nCHARACTER: < $charName >\n(Press DPAD Left/Right to Switch)")
         }
     }
 
     private fun drawSeasonalBackground(canvas: Canvas) {
-        val (jungleBgTop, jungleBgBot, leafColor) = when (selectedSeason) {
-            1 -> Triple(Color.parseColor("#4E260A"), Color.parseColor("#1B0B02"), Color.parseColor("#FF9800")) // Autumn Amber
-            2 -> Triple(Color.parseColor("#1A2E3B"), Color.parseColor("#091218"), Color.parseColor("#80DEEA")) // Winter Frost
-            3 -> Triple(Color.parseColor("#261438"), Color.parseColor("#0C0414"), Color.parseColor("#CE93D8")) // Twilight Mist
-            else -> Triple(Color.parseColor("#0F381B"), Color.parseColor("#05160A"), Color.parseColor("#4CAF50")) // Emerald Jungle
+        val jungleBgTop: Int
+        val jungleBgBot: Int
+        val leafColor: Int
+        when (selectedSeason) {
+            1 -> { jungleBgTop = COLOR_SEASON_AUTUMN_TOP; jungleBgBot = COLOR_SEASON_AUTUMN_BOT; leafColor = COLOR_SEASON_AUTUMN_LEAF }
+            2 -> { jungleBgTop = COLOR_SEASON_WINTER_TOP; jungleBgBot = COLOR_SEASON_WINTER_BOT; leafColor = COLOR_SEASON_WINTER_LEAF }
+            3 -> { jungleBgTop = COLOR_SEASON_TWILIGHT_TOP; jungleBgBot = COLOR_SEASON_TWILIGHT_BOT; leafColor = COLOR_SEASON_TWILIGHT_LEAF }
+            else -> { jungleBgTop = COLOR_SEASON_JUNGLE_TOP; jungleBgBot = COLOR_SEASON_JUNGLE_BOT; leafColor = COLOR_LEAF }
         }
 
-        // Draw sky gradient
-        val gradient = LinearGradient(0f, 0f, 0f, height.toFloat(), jungleBgTop, jungleBgBot, Shader.TileMode.CLAMP)
+        // Draw sky gradient (cached by size and season)
+        if (cachedBgGradient == null || cachedBgHeight != height || cachedBgSeason != selectedSeason) {
+            cachedBgHeight = height
+            cachedBgSeason = selectedSeason
+            cachedBgGradient = LinearGradient(0f, 0f, 0f, height.toFloat().coerceAtLeast(1f), jungleBgTop, jungleBgBot, Shader.TileMode.CLAMP)
+        }
         paint.reset()
         paint.isAntiAlias = true
-        paint.shader = gradient
+        paint.shader = cachedBgGradient
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.shader = null
 
@@ -843,13 +981,13 @@ class MonkeyView @JvmOverloads constructor(
         
         // Dizzy shake / spin rotation
         if (dizzy) {
-            canvas.rotate((System.currentTimeMillis() % 360).toFloat(), x, y)
+            canvas.rotate((frameNow % 360).toFloat(), x, y)
         }
 
         // 1. Draw Tail (Long curly monkey tail)
         // Gibbons (0) and Tarzan (1) don't have monkey tails, Spider Monkey (2) and Punk Chimp (3) have it!
         if (selectedCharacter == 2 || selectedCharacter == 3) {
-            paint.color = if (selectedCharacter == 2) Color.parseColor("#263238") else Color.parseColor("#3E2723")
+            paint.color = if (selectedCharacter == 2) COLOR_SPIDER_DARK else COLOR_COCOA
             paint.strokeWidth = 6f
             paint.style = Paint.Style.STROKE
             drawPath.reset()
@@ -866,10 +1004,10 @@ class MonkeyView @JvmOverloads constructor(
         paint.style = Paint.Style.STROKE
         
         paint.color = when (selectedCharacter) {
-            0 -> Color.parseColor("#4E342E") // Golden Gibbon dark limbs
-            1 -> Color.parseColor("#FFB74D") // Tarzan skin limbs
-            2 -> Color.parseColor("#263238") // Spider Monkey dark grey limbs
-            else -> Color.parseColor("#271712") // Punk Chimp cocoa limbs
+            0 -> COLOR_GIBBON_LIMB // Golden Gibbon dark limbs
+            1 -> COLOR_TARZAN_LIMB // Tarzan skin limbs
+            2 -> COLOR_SPIDER_DARK // Spider Monkey dark grey limbs
+            else -> COLOR_CHIMP_LIMB // Punk Chimp cocoa limbs
         }
 
         // Back Left leg
@@ -885,10 +1023,10 @@ class MonkeyView @JvmOverloads constructor(
         // Hands & Feet circles
         paint.style = Paint.Style.FILL
         paint.color = when (selectedCharacter) {
-            0 -> Color.parseColor("#5D4037")
-            1 -> Color.parseColor("#FFCC80") // Tarzan hand color
-            2 -> Color.parseColor("#37474F") // Spider Monkey grey hands
-            else -> Color.parseColor("#3E2723")
+            0 -> COLOR_GIBBON_BODY
+            1 -> COLOR_TARZAN_SKIN // Tarzan hand color
+            2 -> COLOR_SPIDER_BODY // Spider Monkey grey hands
+            else -> COLOR_COCOA
         }
         canvas.drawCircle(x - 22f, y + 42f + legWiggle, 7f, paint) // left foot
         canvas.drawCircle(x + 22f, y + 42f - legWiggle, 7f, paint) // right foot
@@ -898,56 +1036,56 @@ class MonkeyView @JvmOverloads constructor(
         // 3. Main Torso Body
         val bodyRadius = if (selectedCharacter == 2) 20f else 24f // Spider Monkey body is sleeker!
         paint.color = when (selectedCharacter) {
-            0 -> Color.parseColor("#5D4037") // Golden Gibbon torso
-            1 -> Color.parseColor("#FFCC80") // Tarzan skin torso
-            2 -> Color.parseColor("#37474F") // Spider Monkey grey torso
-            else -> Color.parseColor("#3E2723") // Punk Chimp cocoa torso
+            0 -> COLOR_GIBBON_BODY // Golden Gibbon torso
+            1 -> COLOR_TARZAN_SKIN // Tarzan skin torso
+            2 -> COLOR_SPIDER_BODY // Spider Monkey grey torso
+            else -> COLOR_COCOA // Punk Chimp cocoa torso
         }
         canvas.drawCircle(x, y, bodyRadius, paint)
 
         // Belly Patch / Loincloth / Chestplate
         if (selectedCharacter == 1) { // Tarzan loincloth
-            paint.color = Color.parseColor("#4CAF50") // Green loincloth
+            paint.color = COLOR_LEAF // Green loincloth
             canvas.drawRect(x - 18f, y + 5f, x + 18f, y + bodyRadius, paint)
             // Loincloth yellow spots
-            paint.color = Color.parseColor("#FFEB3B")
+            paint.color = COLOR_LOINCLOTH_SPOT
             canvas.drawCircle(x - 10f, y + 12f, 3.5f, paint)
             canvas.drawCircle(x + 8f, y + 18f, 3.5f, paint)
         } else if (selectedCharacter == 2) { // Spider Monkey chest mark
-            paint.color = Color.parseColor("#B0BEC5") // Light grey mark
+            paint.color = COLOR_SPIDER_CHEST // Light grey mark
             canvas.drawCircle(x, y + 4f, 10f, paint)
         } else { // Golden Gibbon or Punk Chimp belly patch
-            paint.color = if (selectedCharacter == 0) Color.parseColor("#8D6E63") else Color.parseColor("#5D4037")
+            paint.color = if (selectedCharacter == 0) COLOR_GIBBON_BELLY else COLOR_GIBBON_BODY
             canvas.drawCircle(x, y + 5f, 15f, paint)
         }
 
         // 4. Head
         val headRadius = if (selectedCharacter == 2) 18f else 20f // Spider Monkey head is smaller!
         paint.color = when (selectedCharacter) {
-            0 -> Color.parseColor("#5D4037")
-            1 -> Color.parseColor("#FFCC80") // Tarzan head skin
-            2 -> Color.parseColor("#37474F")
-            else -> Color.parseColor("#3E2723")
+            0 -> COLOR_GIBBON_BODY
+            1 -> COLOR_TARZAN_SKIN // Tarzan head skin
+            2 -> COLOR_SPIDER_BODY
+            else -> COLOR_COCOA
         }
         canvas.drawCircle(x, y - 26f, headRadius, paint)
 
         // Ears
         if (selectedCharacter != 1) {
             paint.color = when (selectedCharacter) {
-                0 -> Color.parseColor("#5D4037")
-                2 -> Color.parseColor("#37474F")
-                else -> Color.parseColor("#3E2723")
+                0 -> COLOR_GIBBON_BODY
+                2 -> COLOR_SPIDER_BODY
+                else -> COLOR_COCOA
             }
             canvas.drawCircle(x - (headRadius + 1f), y - 26f, 7f, paint)
             canvas.drawCircle(x + (headRadius + 1f), y - 26f, 7f, paint)
-            paint.color = if (selectedCharacter == 0) Color.parseColor("#8D6E63") else Color.parseColor("#4E342E")
+            paint.color = if (selectedCharacter == 0) COLOR_GIBBON_BELLY else COLOR_GIBBON_LIMB
             canvas.drawCircle(x - (headRadius + 1f), y - 26f, 4f, paint)
             canvas.drawCircle(x + (headRadius + 1f), y - 26f, 4f, paint)
         }
 
         // Draw Hair (Tarzan or Punk Chimp)
         if (selectedCharacter == 1) { // Tarzan wild hair/locks
-            paint.color = Color.parseColor("#4E342E") // Brown wild hair
+            paint.color = COLOR_GIBBON_LIMB // Brown wild hair
             drawPath.reset()
             drawPath.moveTo(x - 22f, y - 26f)
             drawPath.quadTo(x - 25f, y - 48f, x, y - 50f) // wild messy top
@@ -957,13 +1095,13 @@ class MonkeyView @JvmOverloads constructor(
             drawPath.close()
             canvas.drawPath(drawPath, paint)
         } else if (selectedCharacter == 3) { // Punk Chimp bright red mohawk!
-            paint.color = Color.parseColor("#FF1744") // Hot neon red
+            paint.color = COLOR_NEON_RED // Hot neon red
             canvas.drawRect(x - 4f, y - 56f, x + 4f, y - 36f, paint)
         }
 
         // 5. Face Muzzle
         if (selectedCharacter == 0 || selectedCharacter == 3) {
-            paint.color = if (selectedCharacter == 0) Color.parseColor("#FFD180") else Color.parseColor("#A1887F")
+            paint.color = if (selectedCharacter == 0) COLOR_GIBBON_MUZZLE else COLOR_CHIMP_MUZZLE
             drawPath.reset()
             drawPath.moveTo(x, y - 16f)
             drawPath.quadTo(x - 15f, y - 18f, x - 13f, y - 30f)
@@ -972,15 +1110,15 @@ class MonkeyView @JvmOverloads constructor(
             drawPath.close()
             canvas.drawPath(drawPath, paint)
         } else if (selectedCharacter == 2) { // Spider Monkey face pattern
-            paint.color = Color.parseColor("#B0BEC5")
+            paint.color = COLOR_SPIDER_CHEST
             canvas.drawCircle(x, y - 22f, 12f, paint)
         }
 
         // Eyes
         if (selectedCharacter == 3) { // Punk Chimp Cool Neon Shades!
-            paint.color = Color.parseColor("#00E5FF") // Cyan bridge
+            paint.color = COLOR_CYAN // Cyan bridge
             canvas.drawRect(x - 14f, y - 28f, x + 14f, y - 25f, paint)
-            paint.color = Color.parseColor("#00E676") // Neon green lenses
+            paint.color = COLOR_NEON_GREEN // Neon green lenses
             canvas.drawCircle(x - 7f, y - 26f, 6f, paint)
             canvas.drawCircle(x + 7f, y - 26f, 6f, paint)
         } else if (selectedCharacter == 2) { // Spider Monkey black bead eyes
@@ -1004,10 +1142,10 @@ class MonkeyView @JvmOverloads constructor(
 
         // Nose/Mouth
         if (selectedCharacter != 3) { // Punk Chimp wears glasses so mouth is simpler
-            paint.color = Color.parseColor("#8D6E63")
+            paint.color = COLOR_GIBBON_BELLY
             canvas.drawCircle(x, y - 20f, 2f, paint)
             
-            paint.color = Color.parseColor("#D32F2F")
+            paint.color = COLOR_MOUTH_RED
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2f
             drawRectF.set(x - 4f, y - 22f, x + 4f, y - 16f)
@@ -1025,8 +1163,8 @@ class MonkeyView @JvmOverloads constructor(
         if (dizzy) {
             paint.reset()
             paint.isAntiAlias = true
-            paint.color = Color.parseColor("#FFD54F")
-            val cycle = (System.currentTimeMillis() / 70) % 360
+            paint.color = COLOR_STAR_GOLD
+            val cycle = (frameNow / 70) % 360
             for (i in 0 until 3) {
                 val angle = Math.toRadians((cycle + i * 120).toDouble())
                 val sx = x + cos(angle).toFloat() * 22f
@@ -1041,8 +1179,8 @@ class MonkeyView @JvmOverloads constructor(
         paint.isAntiAlias = true
         
         // Gentle rotation/floating animation for bananas
-        val pulse = (1.0f + 0.1f * sin(System.currentTimeMillis() / 120.0).toFloat())
-        val rotation = (sin(System.currentTimeMillis() / 150.0) * 15.0).toFloat()
+        val pulse = (1.0f + 0.1f * sin(frameNow / 120.0).toFloat())
+        val rotation = (sin(frameNow / 150.0) * 15.0).toFloat()
         
         canvas.save()
         canvas.translate(cx, cy)
@@ -1050,7 +1188,7 @@ class MonkeyView @JvmOverloads constructor(
         canvas.scale(pulse, pulse)
 
         // Yellow banana main body (crescent)
-        paint.color = Color.parseColor("#FFEE58")
+        paint.color = COLOR_BANANA
         paint.style = Paint.Style.FILL
         drawPath.reset()
         drawPath.moveTo(-20f, -6f)
@@ -1059,7 +1197,7 @@ class MonkeyView @JvmOverloads constructor(
         canvas.drawPath(drawPath, paint)
 
         // Inner lighter highlight
-        paint.color = Color.parseColor("#FFF59D")
+        paint.color = COLOR_BANANA_HI
         drawPath.reset()
         drawPath.moveTo(-16f, -2f)
         drawPath.quadTo(0f, 16f, 18f, -2f)
@@ -1067,7 +1205,7 @@ class MonkeyView @JvmOverloads constructor(
         canvas.drawPath(drawPath, paint)
 
         // Brown tip and stem
-        paint.color = Color.parseColor("#5D4037")
+        paint.color = COLOR_GIBBON_BODY
         canvas.drawCircle(22f, -4f, 3f, paint) // Tip
         
         paint.strokeWidth = 3f
@@ -1082,7 +1220,7 @@ class MonkeyView @JvmOverloads constructor(
         paint.isAntiAlias = true
         
         // Coconuts spin as they fall down
-        val spinAngle = (System.currentTimeMillis() * (speed / 10f)) % 360
+        val spinAngle = (frameNow * (speed / 10f)) % 360
         
         canvas.save()
         canvas.translate(cx, cy)
@@ -1090,12 +1228,12 @@ class MonkeyView @JvmOverloads constructor(
 
         // Coconut shell (Brown circle)
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#4E342E")
+        paint.color = COLOR_GIBBON_LIMB
         canvas.drawCircle(0f, 0f, 26f, paint)
 
         // Inner texture line/highlight
         paint.style = Paint.Style.STROKE
-        paint.color = Color.parseColor("#3E2723")
+        paint.color = COLOR_COCOA
         paint.strokeWidth = 2.5f
         canvas.drawCircle(0f, 0f, 22f, paint)
 
@@ -1114,24 +1252,24 @@ class MonkeyView @JvmOverloads constructor(
         paint.isAntiAlias = true
 
         // Draw web line hanging from top
-        paint.color = Color.parseColor("#CCFFFFFF")
+        paint.color = COLOR_WEB
         paint.strokeWidth = 1.5f
         canvas.drawLine(cx, 0f, cx, cy, paint)
 
         // Leg crawl animation
-        val crawl = sin(System.currentTimeMillis() / 70.0).toFloat() * 6f
+        val crawl = sin(frameNow / 70.0).toFloat() * 6f
 
         // Body
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#212121")
+        paint.color = COLOR_SPIDER_BUG
         canvas.drawCircle(cx, cy, 18f, paint)
 
         // Skull pattern/danger warning spot
-        paint.color = Color.parseColor("#D50000") // Red spot
+        paint.color = COLOR_RED_SPOT // Red spot
         canvas.drawCircle(cx, cy - 2f, 7f, paint)
 
         // Crawling legs (8 legs)
-        paint.color = Color.parseColor("#212121")
+        paint.color = COLOR_SPIDER_BUG
         paint.strokeWidth = 3f
         paint.style = Paint.Style.STROKE
         paint.strokeCap = Paint.Cap.ROUND
@@ -1155,17 +1293,17 @@ class MonkeyView @JvmOverloads constructor(
         paint.style = Paint.Style.FILL
 
         // Green scales body
-        paint.color = Color.parseColor("#2E7D32")
+        paint.color = COLOR_VINE
         canvas.drawCircle(cx, cy, 15f, paint)
         
         // Tail (wiggly behind body)
-        paint.color = Color.parseColor("#43A047")
+        paint.color = COLOR_SNAKE_TAIL
         val wiggleTail = sin(cy / 15.0).toFloat() * 10f
         canvas.drawCircle(cx + wiggleTail, cy - 20f, 10f, paint)
         canvas.drawCircle(cx - wiggleTail, cy - 35f, 6f, paint)
 
         // Snake Head
-        paint.color = Color.parseColor("#2E7D32")
+        paint.color = COLOR_VINE
         canvas.drawCircle(cx, cy + 14f, 17f, paint)
 
         // Eyes (yellow dots)
@@ -1177,7 +1315,7 @@ class MonkeyView @JvmOverloads constructor(
         paint.color = Color.RED
         paint.strokeWidth = 3f
         paint.style = Paint.Style.STROKE
-        val tongueLength = 10f + sin(System.currentTimeMillis() / 50.0).toFloat() * 4f
+        val tongueLength = 10f + sin(frameNow / 50.0).toFloat() * 4f
         canvas.drawLine(cx, cy + 28f, cx, cy + 28f + tongueLength, paint)
     }
 
@@ -1187,14 +1325,14 @@ class MonkeyView @JvmOverloads constructor(
         paint.style = Paint.Style.FILL
 
         // Flapping wing angle
-        val wingFlap = sin(System.currentTimeMillis() / 60.0).toFloat() * 15f
+        val wingFlap = sin(frameNow / 60.0).toFloat() * 15f
 
         // Body (Blue bird)
-        paint.color = Color.parseColor("#0288D1")
+        paint.color = COLOR_BIRD_BODY
         canvas.drawCircle(cx, cy, 16f, paint)
 
         // Wing
-        paint.color = Color.parseColor("#03A9F4")
+        paint.color = COLOR_BIRD_WING
         drawPath.reset()
         drawPath.moveTo(cx, cy)
         drawPath.lineTo(cx - 5f, cy - 25f + wingFlap)
@@ -1203,12 +1341,12 @@ class MonkeyView @JvmOverloads constructor(
         canvas.drawPath(drawPath, paint)
 
         // Head/Beak facing direction
-        paint.color = Color.parseColor("#0288D1")
+        paint.color = COLOR_BIRD_BODY
         val beakX = if (leftToRight) cx + 18f else cx - 18f
         canvas.drawCircle(beakX, cy - 4f, 11f, paint)
 
         // Yellow Beak triangle
-        paint.color = Color.parseColor("#FFCA28")
+        paint.color = COLOR_BEAK
         drawPath.reset()
         drawPath.moveTo(beakX, cy - 7f)
         if (leftToRight) {
@@ -1232,7 +1370,7 @@ class MonkeyView @JvmOverloads constructor(
         paint.isAntiAlias = true
         
         // Main Body (Yellow-Orange Oval)
-        paint.color = Color.parseColor("#FFB300")
+        paint.color = COLOR_PINEAPPLE
         paint.style = Paint.Style.FILL
         val r = 24f
         drawRectF.set(cx - r * 0.8f, cy - r * 1.1f, cx + r * 0.8f, cy + r * 1.1f)
@@ -1240,14 +1378,14 @@ class MonkeyView @JvmOverloads constructor(
         
         // Draw cross-hatch lines
         paint.strokeWidth = 2f
-        paint.color = Color.parseColor("#E65100")
+        paint.color = COLOR_PINEAPPLE_LINE
         paint.style = Paint.Style.STROKE
         canvas.drawLine(cx - r * 0.6f, cy - r * 0.6f, cx + r * 0.6f, cy + r * 0.6f, paint)
         canvas.drawLine(cx - r * 0.6f, cy + r * 0.6f, cx + r * 0.6f, cy - r * 0.6f, paint)
         canvas.drawLine(cx - r * 0.7f, cy, cx + r * 0.7f, cy, paint)
         
         // Spiked Leaf Crown (Green Path at top)
-        paint.color = Color.parseColor("#2E7D32")
+        paint.color = COLOR_VINE
         paint.style = Paint.Style.FILL
         drawPath.reset()
         drawPath.moveTo(cx, cy - r * 1.1f)
@@ -1263,28 +1401,33 @@ class MonkeyView @JvmOverloads constructor(
     private fun drawCartoonMango(canvas: Canvas, cx: Float, cy: Float) {
         paint.reset()
         paint.isAntiAlias = true
-        
-        // Gradient color for Mango (red to yellow blend)
+
+        canvas.save()
+        canvas.translate(cx, cy)
+
+        // Gradient color for Mango (red to yellow blend in local coordinates matching mangoGradient)
         paint.shader = mangoGradient
         paint.style = Paint.Style.FILL
-        
+
         // Kidney shape/asymmetric oval
         drawPath.reset()
-        drawPath.moveTo(cx - 12f, cy - 20f)
-        drawPath.quadTo(cx + 25f, cy - 18f, cx + 18f, cy + 18f)
-        drawPath.quadTo(cx - 5f, cy + 24f, cx - 18f, cy)
+        drawPath.moveTo(-12f, -20f)
+        drawPath.quadTo(25f, -18f, 18f, 18f)
+        drawPath.quadTo(-5f, 24f, -18f, 0f)
         drawPath.close()
         canvas.drawPath(drawPath, paint)
         paint.shader = null
-        
+
         // Small leaf on top
-        paint.color = Color.parseColor("#4CAF50")
+        paint.color = COLOR_LEAF
         drawPath.reset()
-        drawPath.moveTo(cx - 6f, cy - 18f)
-        drawPath.quadTo(cx - 15f, cy - 28f, cx - 20f, cy - 24f)
-        drawPath.quadTo(cx - 12f, cy - 20f, cx - 6f, cy - 18f)
+        drawPath.moveTo(-6f, -18f)
+        drawPath.quadTo(-15f, -28f, -20f, -24f)
+        drawPath.quadTo(-12f, -20f, -6f, -18f)
         drawPath.close()
         canvas.drawPath(drawPath, paint)
+
+        canvas.restore()
     }
 
     private fun drawCartoonPapaya(canvas: Canvas, cx: Float, cy: Float) {
@@ -1292,7 +1435,7 @@ class MonkeyView @JvmOverloads constructor(
         paint.isAntiAlias = true
         
         // Outer skin (Olive green-orange)
-        paint.color = Color.parseColor("#81C784")
+        paint.color = COLOR_PAPAYA_SKIN
         paint.style = Paint.Style.FILL
         val r = 24f
         // Pear shape
@@ -1306,7 +1449,7 @@ class MonkeyView @JvmOverloads constructor(
         canvas.drawPath(drawPath, paint)
         
         // Inner orange flesh
-        paint.color = Color.parseColor("#FF7043")
+        paint.color = COLOR_PAPAYA_FLESH
         canvas.drawCircle(cx, cy + 8f, 14f, paint)
         canvas.drawCircle(cx, cy - 4f, 8f, paint)
         
@@ -1338,19 +1481,19 @@ class MonkeyView @JvmOverloads constructor(
             // Warning text "EAGLE!"
             paint.reset()
             paint.isAntiAlias = true
-            paint.color = if (flash) Color.RED else Color.parseColor("#FFD54F")
+            paint.color = if (flash) Color.RED else COLOR_STAR_GOLD
             paint.textSize = 28f
             paint.textAlign = Paint.Align.CENTER
             paint.typeface = Typeface.DEFAULT_BOLD
-            canvas.drawText(context.getString(R.string.monkey_eagle_warning), cx, cy + 80f, paint)
+            canvas.drawText(strEagleWarning, cx, cy + 80f, paint)
             return
         }
 
         // Swooping/Chasing or Retreating
-        val flap = sin(System.currentTimeMillis() / 80.0).toFloat() * 20f
+        val flap = sin(frameNow / 80.0).toFloat() * 20f
         
         // Large Wings (Dark grey-brown)
-        paint.color = Color.parseColor("#37474F")
+        paint.color = COLOR_SPIDER_BODY
         paint.style = Paint.Style.FILL
         drawPath.reset()
         drawPath.moveTo(cx, cy)
@@ -1367,19 +1510,19 @@ class MonkeyView @JvmOverloads constructor(
         canvas.drawPath(drawPath, paint)
 
         // Main eagle body
-        paint.color = Color.parseColor("#455A64")
+        paint.color = COLOR_EAGLE_BODY
         drawRectF.set(cx - 20f, cy - 24f, cx + 20f, cy + 24f)
         canvas.drawOval(drawRectF, paint)
         
         // White chest feathers
-        paint.color = Color.parseColor("#ECEFF1")
+        paint.color = COLOR_EAGLE_CHEST
         canvas.drawCircle(cx, cy + 4f, 12f, paint)
 
         // Head (White)
         canvas.drawCircle(cx, cy - 22f, 15f, paint)
         
         // Curved yellow beak pointing down
-        paint.color = Color.parseColor("#FFCA28")
+        paint.color = COLOR_BEAK
         drawPath.reset()
         drawPath.moveTo(cx - 6f, cy - 22f)
         drawPath.lineTo(cx + 6f, cy - 22f)
@@ -1399,7 +1542,7 @@ class MonkeyView @JvmOverloads constructor(
     private fun drawCrackedVineEnd(canvas: Canvas, x: Float, y1: Float, y2: Float, isTopPiece: Boolean) {
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 10f
-        paint.color = Color.parseColor("#2E7D32")
+        paint.color = COLOR_VINE
         
         // Main core
         canvas.drawLine(x, y1, x, y2, paint)
@@ -1435,11 +1578,11 @@ class MonkeyView @JvmOverloads constructor(
             if (blink) {
                 paint.reset()
                 paint.isAntiAlias = true
-                paint.color = Color.parseColor("#FF1744")
+                paint.color = COLOR_NEON_RED
                 paint.textSize = 28f
                 paint.textAlign = Paint.Align.CENTER
                 paint.typeface = Typeface.DEFAULT_BOLD
-                canvas.drawText(context.getString(R.string.monkey_jaguar_warning), width / 2f, height - 80f, paint)
+                canvas.drawText(strJaguarWarning, width / 2f, height - 80f, paint)
             }
             return
         }
@@ -1449,7 +1592,7 @@ class MonkeyView @JvmOverloads constructor(
         canvas.translate(cx, cy)
         
         // Twitching tail
-        val tailTwitch = sin(System.currentTimeMillis() * 0.01).toFloat() * 15f
+        val tailTwitch = sin(frameNow * 0.01).toFloat() * 15f
         paint.reset()
         paint.isAntiAlias = true
         paint.color = Color.BLACK
@@ -1468,7 +1611,7 @@ class MonkeyView @JvmOverloads constructor(
 
         // Limbs (climbing pose)
         paint.strokeWidth = 10f
-        val legMove = sin(System.currentTimeMillis() * 0.15).toFloat() * 10f
+        val legMove = sin(frameNow * 0.15).toFloat() * 10f
         canvas.drawLine(-20f, -25f, -35f, -50f + legMove, paint) // Front left
         canvas.drawLine(20f, -25f, 35f, -50f - legMove, paint)  // Front right
         canvas.drawLine(-20f, 20f, -35f, 45f - legMove, paint)  // Back left
@@ -1494,7 +1637,7 @@ class MonkeyView @JvmOverloads constructor(
         canvas.drawCircle(8f, -50f, 1.5f, paint)
 
         // Snout
-        paint.color = Color.parseColor("#1A1A1A")
+        paint.color = COLOR_JAGUAR_SNOUT
         canvas.drawCircle(0f, -40f, 6f, paint)
 
         canvas.restore()
@@ -1503,7 +1646,7 @@ class MonkeyView @JvmOverloads constructor(
     private fun drawOverlay(canvas: Canvas, title: String, subtitle: String) {
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.parseColor("#D9000000")
+        paint.color = COLOR_DIM_BG
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
 
         paint.color = Color.WHITE
@@ -1522,9 +1665,16 @@ class MonkeyView @JvmOverloads constructor(
         }
     }
 
+    private fun saveSelectedCharacter() {
+        context.getSharedPreferences(MonkeyOptionsDialog.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putInt(MonkeyOptionsDialog.KEY_CHARACTER, selectedCharacter).apply()
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (gameOver) {
-            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+            if (event != null && event.repeatCount > 0) return true
+            if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
                 keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
                 resetGame()
                 startGame()
@@ -1535,21 +1685,31 @@ class MonkeyView @JvmOverloads constructor(
 
         if (gamePaused) {
             when (keyCode) {
-                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_BUTTON_A -> {
+                    if (event != null && event.repeatCount > 0) return true
                     resume()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> {
                     selectedCharacter = (selectedCharacter - 1 + 4) % 4
+                    saveSelectedCharacter()
                     SoundManager.playClick()
                     invalidate()
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
                     selectedCharacter = (selectedCharacter + 1) % 4
+                    saveSelectedCharacter()
                     SoundManager.playClick()
                     invalidate()
+                    return true
+                }
+                KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_O -> {
+                    MonkeyOptionsDialog.show(context) {
+                        loadOptions()
+                        invalidate()
+                    }
                     return true
                 }
             }
@@ -1558,7 +1718,7 @@ class MonkeyView @JvmOverloads constructor(
 
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> {
-                if (currentRope > 0) {
+                if (!isFalling && !monkeyGrabbed && currentRope > 0) {
                     currentRope--
                     SoundManager.playClick()
                     invalidate()
@@ -1566,10 +1726,18 @@ class MonkeyView @JvmOverloads constructor(
                 return true
             }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> {
-                if (currentRope < 2) {
+                if (!isFalling && !monkeyGrabbed && currentRope < 2) {
                     currentRope++
                     SoundManager.playClick()
                     invalidate()
+                }
+                return true
+            }
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS, KeyEvent.KEYCODE_M, KeyEvent.KEYCODE_O -> {
+                pause()
+                MonkeyOptionsDialog.show(context) {
+                    loadOptions()
+                    resume()
                 }
                 return true
             }
@@ -1577,8 +1745,14 @@ class MonkeyView @JvmOverloads constructor(
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
         if (event.action == android.view.MotionEvent.ACTION_DOWN) {
+            performClick()
             if (gameOver) {
                 resetGame()
                 startGame()
@@ -1588,6 +1762,7 @@ class MonkeyView @JvmOverloads constructor(
                 resume()
                 return true
             }
+            if (isFalling || monkeyGrabbed || width <= 0) return true
 
             val touchX = event.x
             val ropeWidth = width / 3f
@@ -1609,19 +1784,21 @@ class MonkeyView @JvmOverloads constructor(
 
     private fun spawnFiberParticles(x: Float, y: Float) {
         repeat(15) {
-            fiberParticles.add(FiberParticle(
-                x, y,
-                Random.nextFloat() * 10f - 5f,
-                Random.nextFloat() * 10f - 5f,
-                255
-            ))
+            if (fiberParticles.size < MAX_FIBER_PARTICLES) {
+                fiberParticles.add(FiberParticle(
+                    x, y,
+                    Random.nextFloat() * 10f - 5f,
+                    Random.nextFloat() * 10f - 5f,
+                    255
+                ))
+            }
         }
     }
 
     private fun drawHeart(canvas: Canvas, x: Float, y: Float, size: Float, isHalf: Boolean) {
         paint.reset()
         paint.isAntiAlias = true
-        paint.color = Color.parseColor("#FF3D00") // Vibrant red
+        paint.color = COLOR_HEART_RED // Vibrant red
         paint.style = Paint.Style.FILL
 
         if (isHalf) {
@@ -1651,9 +1828,9 @@ class MonkeyView @JvmOverloads constructor(
         paint.style = Paint.Style.FILL
 
         // 1. Draw 6 little insect legs
-        paint.color = Color.parseColor("#1A237E") // Deep dark indigo legs
+        paint.color = COLOR_BEETLE_DARK // Deep dark indigo legs
         paint.strokeWidth = 3f
-        val legWiggle = sin(System.currentTimeMillis() * 0.05).toFloat() * 4f
+        val legWiggle = sin(frameNow * 0.05).toFloat() * 4f
         canvas.drawLine(cx - 15f, cy - 6f, cx - 22f, cy - 10f + legWiggle, paint)
         canvas.drawLine(cx + 15f, cy - 6f, cx + 22f, cy - 10f - legWiggle, paint)
         canvas.drawLine(cx - 15f, cy,      cx - 24f, cy + legWiggle, paint)
@@ -1663,24 +1840,24 @@ class MonkeyView @JvmOverloads constructor(
 
         // 2. Beetle body (metallic indigo shell)
         paint.style = Paint.Style.FILL
-        paint.color = Color.parseColor("#3F51B5")
+        paint.color = COLOR_BEETLE_SHELL
         drawRectF.set(cx - 14f, cy - 18f, cx + 14f, cy + 18f)
         canvas.drawOval(drawRectF, paint)
 
         // Back split line
-        paint.color = Color.parseColor("#1A237E")
+        paint.color = COLOR_BEETLE_DARK
         paint.strokeWidth = 2f
         canvas.drawLine(cx, cy - 18f, cx, cy + 18f, paint)
 
         // Golden warning dots
-        paint.color = Color.parseColor("#FFD54F")
+        paint.color = COLOR_STAR_GOLD
         canvas.drawCircle(cx - 6f, cy - 6f, 2.5f, paint)
         canvas.drawCircle(cx + 6f, cy - 6f, 2.5f, paint)
         canvas.drawCircle(cx - 6f, cy + 6f, 2.5f, paint)
         canvas.drawCircle(cx + 6f, cy + 6f, 2.5f, paint)
 
         // Head and pincers
-        paint.color = Color.parseColor("#1A237E")
+        paint.color = COLOR_BEETLE_DARK
         canvas.drawCircle(cx, cy - 22f, 7f, paint)
 
         // Pincers

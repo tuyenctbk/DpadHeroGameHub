@@ -16,6 +16,7 @@
         android:layout_width="56dp"
         android:layout_height="56dp"
         android:src="@drawable/ic_exit"
+        android:contentDescription="@null"
         app:tint="#FF5252"
         android:layout_marginBottom="16dp" />
 

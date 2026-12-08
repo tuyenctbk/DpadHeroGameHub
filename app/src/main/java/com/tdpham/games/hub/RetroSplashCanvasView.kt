@@ -16,6 +16,7 @@ import android.graphics.Typeface
 import android.util.AttributeSet
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import com.tdpham.games.R
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
@@ -32,17 +33,55 @@ class RetroSplashCanvasView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
+    companion object {
+        private const val COLOR_BG_TOP: Int = 0xFF040712.toInt()
+        private const val COLOR_BG_MID: Int = 0xFF0B1024.toInt()
+        private const val COLOR_BG_BOT: Int = 0xFF1A0B2E.toInt()
+        private const val COLOR_AURA_INNER: Int = 0x5500E5FF
+        private const val COLOR_AURA_MID: Int = 0x28EC4899
+        private const val COLOR_BADGE_1: Int = 0xFF131C3A.toInt()
+        private const val COLOR_BADGE_2: Int = 0xFF1E1245.toInt()
+        private const val COLOR_BADGE_3: Int = 0xFF28104E.toInt()
+        private const val COLOR_CYAN: Int = 0xFF00E5FF.toInt()
+        private const val COLOR_SKY: Int = 0xFF38BDF8.toInt()
+        private const val COLOR_PURPLE: Int = 0xFFA855F7.toInt()
+        private const val COLOR_VIOLET: Int = 0xFF8B5CF6.toInt()
+        private const val COLOR_PINK: Int = 0xFFEC4899.toInt()
+        private const val COLOR_YELLOW: Int = 0xFFFACC15.toInt()
+        private const val COLOR_BAR_BG: Int = 0xFF1E293B.toInt()
+        private const val COLOR_SCANLINE: Int = 0x12FFFFFF
+
+        private const val H_LINES = 9
+        private const val V_LINES = 14
+        private const val SCANLINE_STEP = 5f
+
+        private val BG_COLORS = intArrayOf(COLOR_BG_TOP, COLOR_BG_MID, COLOR_BG_BOT)
+        private val BG_STOPS = floatArrayOf(0f, 0.58f, 1f)
+        private val AURA_COLORS = intArrayOf(COLOR_AURA_INNER, COLOR_AURA_MID, Color.TRANSPARENT)
+        private val AURA_STOPS = floatArrayOf(0f, 0.5f, 1f)
+        private val BADGE_FILL_COLORS = intArrayOf(COLOR_BADGE_1, COLOR_BADGE_2, COLOR_BADGE_3)
+        private val BADGE_BORDER_COLORS = intArrayOf(COLOR_CYAN, COLOR_PURPLE, COLOR_PINK)
+        private val BAR_COLORS = intArrayOf(COLOR_CYAN, COLOR_VIOLET, COLOR_PINK)
+
+        private val HEX_COS = FloatArray(6) { i -> cos(Math.toRadians(60.0 * i - 30.0)).toFloat() }
+        private val HEX_SIN = FloatArray(6) { i -> sin(Math.toRadians(60.0 * i - 30.0)).toFloat() }
+    }
+
     var onSplashFinished: (() -> Unit)? = null
+
+    // Cached strings to avoid AssetManager/JNI lookups inside onDraw()
+    private val splashTitle: String = context.getString(R.string.splash_title)
+    private val splashSubtitle: String = context.getString(R.string.splash_subtitle)
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val horizonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EC4899")
+        color = COLOR_PINK
         strokeWidth = 3f
         style = Paint.Style.STROKE
     }
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#38BDF8")
+        color = COLOR_SKY
         strokeWidth = 2f
         style = Paint.Style.STROKE
     }
@@ -70,7 +109,7 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         letterSpacing = 0.14f
     }
     private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#38BDF8")
+        color = COLOR_SKY
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         letterSpacing = 0.24f
@@ -83,14 +122,14 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val barBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#1E293B")
+        color = COLOR_BAR_BG
         style = Paint.Style.FILL
     }
     private val barFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
     private val scanlinePaint = Paint().apply {
-        color = Color.parseColor("#12FFFFFF")
+        color = COLOR_SCANLINE
         strokeWidth = 1.5f
     }
 
@@ -99,17 +138,28 @@ class RetroSplashCanvasView @JvmOverloads constructor(
     private val tempRect = RectF()
     private val barBgRect = RectF()
     private val barFillRect = RectF()
+    private val hGridPts = FloatArray(H_LINES * 4)
+    private val vGridPts = FloatArray((V_LINES + 1) * 4)
+    private var scanlinePts = FloatArray(0)
 
     private var cachedWidth = 0f
     private var cachedHeight = 0f
+    private var cachedBarWidth = 220f
+    private var cachedBarHeight = 8f
+    private var cachedBarY = 0f
+    private var cachedBarLeft = 0f
+    private var cachedBarRight = 0f
+    private var cachedBarRadius = 4f
     private var badgeGradient: LinearGradient? = null
     private var barGradient: LinearGradient? = null
 
     private var progress: Float = 0f
     private var animator: ValueAnimator? = null
+    private var hasCompletedOrStopped = false
 
     private data class Particle(
-        val angle: Float,
+        val cosAngle: Float,
+        val sinAngle: Float,
         val speedFactor: Float,
         val size: Float,
         val color: Int
@@ -122,19 +172,19 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         val phase: Float
     )
 
-    private val particles = List(40) {
+    private val particles = Array(40) { idx ->
         val angle = Random.nextFloat() * (2f * Math.PI.toFloat())
         val speedFactor = 0.16f + Random.nextFloat() * 0.34f
         val size = 2.5f + Random.nextFloat() * 4.5f
-        val color = when (it % 3) {
-            0 -> Color.parseColor("#00E5FF")
-            1 -> Color.parseColor("#EC4899")
-            else -> Color.parseColor("#FACC15")
+        val color = when (idx % 3) {
+            0 -> COLOR_CYAN
+            1 -> COLOR_PINK
+            else -> COLOR_YELLOW
         }
-        Particle(angle, speedFactor, size, color)
+        Particle(cos(angle), sin(angle), speedFactor, size, color)
     }
 
-    private val stars = List(48) {
+    private val stars = Array(48) {
         Star(
             xNorm = Random.nextFloat(),
             yNorm = Random.nextFloat() * 0.56f,
@@ -148,7 +198,8 @@ class RetroSplashCanvasView @JvmOverloads constructor(
     }
 
     fun startAnimation(durationMs: Long = 1400L) {
-        animator?.cancel()
+        stopAnimation()
+        hasCompletedOrStopped = false
         progress = 0f
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = durationMs
@@ -165,6 +216,7 @@ class RetroSplashCanvasView @JvmOverloads constructor(
 
                 override fun onAnimationEnd(animation: Animator) {
                     if (cancelled) return
+                    hasCompletedOrStopped = true
                     progress = 1f
                     invalidate()
                     onSplashFinished?.invoke()
@@ -172,6 +224,16 @@ class RetroSplashCanvasView @JvmOverloads constructor(
             })
             start()
         }
+    }
+
+    fun stopAnimation() {
+        hasCompletedOrStopped = true
+        animator?.let { anim ->
+            anim.removeAllUpdateListeners()
+            anim.removeAllListeners()
+            anim.cancel()
+        }
+        animator = null
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -186,36 +248,24 @@ class RetroSplashCanvasView @JvmOverloads constructor(
 
         bgPaint.shader = LinearGradient(
             0f, 0f, 0f, cachedHeight,
-            intArrayOf(
-                Color.parseColor("#040712"),
-                Color.parseColor("#0B1024"),
-                Color.parseColor("#1A0B2E")
-            ),
-            floatArrayOf(0f, 0.58f, 1f),
+            BG_COLORS,
+            BG_STOPS,
             Shader.TileMode.CLAMP
         )
 
         auraPaint.shader = RadialGradient(
-            cx, cy - unit * 0.11f, unit * 0.42f,
-            intArrayOf(
-                Color.parseColor("#5500E5FF"),
-                Color.parseColor("#28EC4899"),
-                Color.TRANSPARENT
-            ),
-            floatArrayOf(0f, 0.5f, 1f),
+            cx, cy - unit * 0.145f, (unit * 0.42f).coerceAtLeast(1f),
+            AURA_COLORS,
+            AURA_STOPS,
             Shader.TileMode.CLAMP
         )
 
         val emblemR = unit * 0.145f
-        val emblemY = cy - unit * 0.11f
+        val emblemY = cy - unit * 0.145f
         badgeGradient = LinearGradient(
             cx - emblemR, emblemY - emblemR,
             cx + emblemR, emblemY + emblemR,
-            intArrayOf(
-                Color.parseColor("#131C3A"),
-                Color.parseColor("#1E1245"),
-                Color.parseColor("#28104E")
-            ),
+            BADGE_FILL_COLORS,
             null,
             Shader.TileMode.CLAMP
         )
@@ -224,43 +274,68 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         badgeBorderPaint.shader = LinearGradient(
             cx - emblemR, emblemY - emblemR,
             cx + emblemR, emblemY + emblemR,
-            intArrayOf(
-                Color.parseColor("#00E5FF"),
-                Color.parseColor("#A855F7"),
-                Color.parseColor("#EC4899")
-            ),
+            BADGE_BORDER_COLORS,
             null,
             Shader.TileMode.CLAMP
         )
 
-        val barWidth = (unit * 0.46f).coerceIn(220f, 440f)
-        val barLeft = cx - barWidth / 2f
-        val barRight = cx + barWidth / 2f
-        val barY = cy + unit * 0.255f
+        cachedBarWidth = (unit * 0.46f).coerceIn(220f, 440f)
+        cachedBarHeight = (unit * 0.013f).coerceIn(7f, 12f)
+        cachedBarLeft = cx - cachedBarWidth / 2f
+        cachedBarRight = cx + cachedBarWidth / 2f
+        cachedBarY = cy + unit * 0.255f
+        cachedBarRadius = cachedBarHeight / 2f
+        barBgRect.set(cachedBarLeft, cachedBarY, cachedBarRight, cachedBarY + cachedBarHeight)
+
         barGradient = LinearGradient(
-            barLeft, barY, barRight, barY,
-            intArrayOf(
-                Color.parseColor("#00E5FF"),
-                Color.parseColor("#8B5CF6"),
-                Color.parseColor("#EC4899")
-            ),
+            cachedBarLeft, cachedBarY, cachedBarRight, cachedBarY,
+            BAR_COLORS,
             null,
             Shader.TileMode.CLAMP
         )
         barFillPaint.shader = barGradient
+
+        gridPaint.strokeWidth = (unit * 0.0025f).coerceAtLeast(1.5f)
+        glowRingPaint.strokeWidth = (unit * 0.0045f).coerceAtLeast(2.5f)
+        badgeBorderPaint.strokeWidth = (unit * 0.007f).coerceAtLeast(4f)
+        titlePaint.textSize = (unit * 0.068f).coerceIn(28f, 68f)
+        subTextPaint.textSize = (unit * 0.024f).coerceIn(13f, 24f)
+
+        // Precompute static perspective vertical grid lines
+        val horizonY = cy + unit * 0.08f
+        for (i in 0..V_LINES) {
+            val startX = (cachedWidth / V_LINES) * i
+            val bottomX = cx + (startX - cx) * 2.9f
+            val base = i * 4
+            vGridPts[base] = startX
+            vGridPts[base + 1] = horizonY
+            vGridPts[base + 2] = bottomX
+            vGridPts[base + 3] = cachedHeight
+        }
+
+        // Precompute static CRT scanline segments for a single drawLines call
+        val scanCount = ((cachedHeight / SCANLINE_STEP).toInt() + 1).coerceAtLeast(0)
+        scanlinePts = FloatArray(scanCount * 4)
+        for (i in 0 until scanCount) {
+            val sy = i * SCANLINE_STEP
+            val base = i * 4
+            scanlinePts[base] = 0f
+            scanlinePts[base + 1] = sy
+            scanlinePts[base + 2] = cachedWidth
+            scanlinePts[base + 3] = sy
+        }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (animator == null) {
+        if (animator == null && !hasCompletedOrStopped) {
             startAnimation(1400L)
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        animator?.cancel()
-        animator = null
+        stopAnimation()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -279,66 +354,70 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, w, h, auraPaint)
 
         // 2. Twinkling Starfield
-        for (star in stars) {
+        val minStarProgress = progress.coerceAtLeast(0.25f)
+        for (i in stars.indices) {
+            val star = stars[i]
             val twinkle = 0.45f + 0.55f * sin(star.phase + progress * 9f)
-            starPaint.alpha = (twinkle * 210 * progress.coerceAtLeast(0.25f)).toInt().coerceIn(0, 255)
+            starPaint.alpha = (twinkle * 210 * minStarProgress).toInt().coerceIn(0, 255)
             canvas.drawCircle(star.xNorm * w, star.yNorm * h, star.radius, starPaint)
         }
 
         // 3. Scrolling Perspective Neon Grid
         val horizonY = cy + unit * 0.08f
         gridPaint.alpha = (35 + (115 * progress)).toInt().coerceIn(0, 255)
-        gridPaint.strokeWidth = (unit * 0.0025f).coerceAtLeast(1.5f)
-        val hLines = 9
         val scrollFrac = (progress * 1.6f) % 1f
-        for (i in 0 until hLines) {
-            val ratio = (i + scrollFrac) / hLines.toFloat()
-            val y = horizonY + (h - horizonY) * (ratio * ratio)
-            canvas.drawLine(0f, y, w, y, gridPaint)
+        val gridSpanH = h - horizonY
+        for (i in 0 until H_LINES) {
+            val ratio = (i + scrollFrac) / H_LINES.toFloat()
+            val y = horizonY + gridSpanH * (ratio * ratio)
+            val base = i * 4
+            hGridPts[base] = 0f
+            hGridPts[base + 1] = y
+            hGridPts[base + 2] = w
+            hGridPts[base + 3] = y
         }
-        val vLines = 14
-        for (i in 0..vLines) {
-            val startX = (w / vLines) * i
-            val bottomX = cx + (startX - cx) * 2.9f
-            canvas.drawLine(startX, horizonY, bottomX, h, gridPaint)
-        }
+        canvas.drawLines(hGridPts, gridPaint)
+        canvas.drawLines(vGridPts, gridPaint)
+
         horizonPaint.alpha = (110 + (120 * progress)).toInt().coerceIn(0, 255)
         canvas.drawLine(0f, horizonY, w, horizonY, horizonPaint)
 
         // 4. Radial Particle Burst
         val burstProgress = (progress * 1.15f).coerceIn(0f, 1f)
-        for (p in particles) {
-            val dist = unit * p.speedFactor * burstProgress
-            val px = cx + cos(p.angle) * dist
-            val py = (cy - unit * 0.11f) + sin(p.angle) * dist * 0.72f
-            particlePaint.color = p.color
-            particlePaint.alpha = ((1f - burstProgress) * 240).toInt().coerceIn(0, 255)
-            canvas.drawCircle(px, py, p.size, particlePaint)
+        val emblemY = cy - unit * 0.145f
+        val burstAlpha = ((1f - burstProgress) * 240).toInt().coerceIn(0, 255)
+        if (burstAlpha > 0) {
+            for (i in particles.indices) {
+                val p = particles[i]
+                val dist = unit * p.speedFactor * burstProgress
+                val px = cx + p.cosAngle * dist
+                val py = emblemY + p.sinAngle * dist * 0.72f
+                particlePaint.color = p.color
+                particlePaint.alpha = burstAlpha
+                canvas.drawCircle(px, py, p.size, particlePaint)
+            }
         }
 
         // 5. Center Hexagonal D-Pad Arcade Emblem
-        val easeOutBack = 1f - (1f - progress) * (1f - progress) * (1f - progress)
+        val inv = 1f - progress
+        val easeOutBack = 1f - inv * inv * inv
         val emblemScale = (0.45f + 0.55f * easeOutBack).coerceIn(0.45f, 1.05f)
         val emblemR = unit * 0.145f * emblemScale
-        val emblemY = cy - unit * 0.11f
 
         // Outer Neon Pulse Rings
-        glowRingPaint.strokeWidth = (unit * 0.0045f).coerceAtLeast(2.5f)
-        glowRingPaint.color = Color.parseColor("#00E5FF")
+        glowRingPaint.color = COLOR_CYAN
         glowRingPaint.alpha = ((1f - progress * 0.35f) * 190).toInt().coerceIn(0, 255)
         canvas.drawCircle(cx, emblemY, emblemR * (1.22f + progress * 0.14f), glowRingPaint)
 
-        glowRingPaint.color = Color.parseColor("#EC4899")
+        glowRingPaint.color = COLOR_PINK
         glowRingPaint.alpha = (210 * progress).toInt().coerceIn(0, 255)
         canvas.drawCircle(cx, emblemY, emblemR * 1.08f, glowRingPaint)
 
         // Hexagon Badge
         hexPath.reset()
         for (i in 0 until 6) {
-            val deg = 60.0 * i - 30.0
-            val rad = Math.toRadians(deg)
-            val vx = cx + (emblemR * cos(rad)).toFloat()
-            val vy = emblemY + (emblemR * sin(rad)).toFloat()
+            val vx = cx + emblemR * HEX_COS[i]
+            val vy = emblemY + emblemR * HEX_SIN[i]
             if (i == 0) hexPath.moveTo(vx, vy) else hexPath.lineTo(vx, vy)
         }
         hexPath.close()
@@ -347,7 +426,6 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         badgeFillPaint.alpha = badgeAlpha
         canvas.drawPath(hexPath, badgeFillPaint)
 
-        badgeBorderPaint.strokeWidth = (unit * 0.007f).coerceAtLeast(4f)
         badgeBorderPaint.alpha = badgeAlpha
         canvas.drawPath(hexPath, badgeBorderPaint)
 
@@ -364,16 +442,16 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         tempRect.set(dpadCx - armThick, emblemY - armLen, dpadCx + armThick, emblemY + armLen)
         canvas.drawRoundRect(tempRect, cornerR, cornerR, dpadFillPaint)
         // Center pivot dot
-        dpadAccentPaint.color = Color.parseColor("#00E5FF")
+        dpadAccentPaint.color = COLOR_CYAN
         dpadAccentPaint.alpha = badgeAlpha
         canvas.drawCircle(dpadCx, emblemY, armThick * 0.45f, dpadAccentPaint)
 
         // Dual Neon Arcade Action Buttons (Right side of emblem)
         val btnR = emblemR * 0.135f
-        dpadAccentPaint.color = Color.parseColor("#EC4899")
+        dpadAccentPaint.color = COLOR_PINK
         dpadAccentPaint.alpha = badgeAlpha
         canvas.drawCircle(cx + emblemR * 0.42f, emblemY - emblemR * 0.16f, btnR, dpadAccentPaint)
-        dpadAccentPaint.color = Color.parseColor("#FACC15")
+        dpadAccentPaint.color = COLOR_YELLOW
         dpadAccentPaint.alpha = badgeAlpha
         canvas.drawCircle(cx + emblemR * 0.28f, emblemY + emblemR * 0.20f, btnR, dpadAccentPaint)
 
@@ -382,36 +460,33 @@ class RetroSplashCanvasView @JvmOverloads constructor(
         val slideOffset = (1f - easeOutBack) * (unit * 0.03f)
         val titleY = cy + unit * 0.14f + slideOffset
 
-        titlePaint.textSize = (unit * 0.068f).coerceIn(28f, 68f)
         titlePaint.alpha = textAlpha
-        titlePaint.setShadowLayer(16f * progress, 0f, 0f, Color.parseColor("#00E5FF"))
-        canvas.drawText(context.getString(com.tdpham.games.R.string.splash_title), cx, titleY, titlePaint)
-        titlePaint.clearShadowLayer()
+        if (progress > 0.01f) {
+            titlePaint.setShadowLayer(16f * progress, 0f, 0f, COLOR_CYAN)
+        }
+        canvas.drawText(splashTitle, cx, titleY, titlePaint)
+        if (progress > 0.01f) {
+            titlePaint.clearShadowLayer()
+        }
 
-        subTextPaint.textSize = (unit * 0.024f).coerceIn(13f, 24f)
         subTextPaint.alpha = (textAlpha * 0.9f).toInt()
-        canvas.drawText(context.getString(com.tdpham.games.R.string.splash_subtitle), cx, titleY + unit * 0.055f, subTextPaint)
+        canvas.drawText(splashSubtitle, cx, titleY + unit * 0.055f, subTextPaint)
 
         // 7. Sleek Neon Loading Progress Bar
-        val barWidth = (unit * 0.46f).coerceIn(220f, 440f)
-        val barHeight = (unit * 0.013f).coerceIn(7f, 12f)
-        val barY = cy + unit * 0.255f
-        val barLeft = cx - barWidth / 2f
-        val barRight = cx + barWidth / 2f
-        val barRadius = barHeight / 2f
+        canvas.drawRoundRect(barBgRect, cachedBarRadius, cachedBarRadius, barBgPaint)
 
-        barBgRect.set(barLeft, barY, barRight, barY + barHeight)
-        canvas.drawRoundRect(barBgRect, barRadius, barRadius, barBgPaint)
-
-        val fillWidth = (barWidth * progress).coerceAtLeast(barHeight)
-        barFillRect.set(barLeft, barY, (barLeft + fillWidth).coerceAtMost(barRight), barY + barHeight)
-        canvas.drawRoundRect(barFillRect, barRadius, barRadius, barFillPaint)
+        val fillWidth = (cachedBarWidth * progress).coerceAtLeast(cachedBarHeight)
+        barFillRect.set(
+            cachedBarLeft,
+            cachedBarY,
+            (cachedBarLeft + fillWidth).coerceAtMost(cachedBarRight),
+            cachedBarY + cachedBarHeight
+        )
+        canvas.drawRoundRect(barFillRect, cachedBarRadius, cachedBarRadius, barFillPaint)
 
         // 8. Subtle CRT Scanlines
-        var scanY = 0f
-        while (scanY < h) {
-            canvas.drawLine(0f, scanY, w, scanY, scanlinePaint)
-            scanY += 5f
+        if (scanlinePts.isNotEmpty()) {
+            canvas.drawLines(scanlinePts, scanlinePaint)
         }
     }
 }
