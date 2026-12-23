@@ -801,9 +801,10 @@ class FlappyHeroView @JvmOverloads constructor(
         paint.alpha = 255
 
         // Draw Bird
-        canvas.save()
-        val rotation = (birdV * 3f).coerceIn(-30f, 90f)
-        canvas.rotate(rotation, 150f, birdY)
+        val birdSave = canvas.save()
+        try {
+            val rotation = (birdV * 3f).coerceIn(-30f, 90f)
+            canvas.rotate(rotation, 150f, birdY)
 
         // 1. Pre-body decorations (drawn behind the body)
         // Swift Falcon head crest
@@ -1017,8 +1018,9 @@ class FlappyHeroView @JvmOverloads constructor(
                 else -> {}
             }
         }
-
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(birdSave)
+        }
 
         // 7. Draw Ground Line at bottom (inspired by T-Rex)
         paint.style = Paint.Style.FILL

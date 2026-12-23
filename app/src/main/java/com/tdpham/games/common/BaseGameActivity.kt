@@ -15,6 +15,7 @@ import com.google.firebase.Firebase
 import com.tdpham.games.R
 import com.tdpham.games.hub.GuideManager
 
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -41,6 +42,8 @@ abstract class BaseGameActivity : AppCompatActivity() {
     private var reviveOverlay: RevivePromptOverlay? = null
     private var pendingReviveRunnable: Runnable? = null
     private var pendingInterstitialRunnable: Runnable? = null
+    private var pendingRewardedPreloadRunnable: Runnable? = null
+    private var pendingInitialGuide = false
     protected var isGameOverState = false
 
     private val pauseActivityLauncher = registerForActivityResult(
@@ -83,8 +86,17 @@ abstract class BaseGameActivity : AppCompatActivity() {
             
             adOverlayHelper = IdleAdOverlayHelper(this).apply { init() }
 
-            // Warm a rewarded ad only for games that support revive (avoids wasted requests)
-            if (gameView.supportsRevive) AdManager.preloadRewarded(this)
+            // Defer rewarded ad preload past first frame & initial input to avoid cold WebView ANRs on Android TV
+            if (gameView.supportsRevive) {
+                val preloadRunnable = Runnable {
+                    pendingRewardedPreloadRunnable = null
+                    if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                        AdManager.preloadRewarded(this)
+                    }
+                }
+                pendingRewardedPreloadRunnable = preloadRunnable
+                window?.decorView?.postDelayed(preloadRunnable, 2500L)
+            }
 
             gameView.onGameOver = { score ->
                 runOnUiThread {
@@ -112,7 +124,10 @@ abstract class BaseGameActivity : AppCompatActivity() {
                         )
                         val runnable = Runnable {
                             pendingReviveRunnable = null
-                            if (!isFinishing && !isDestroyed && isGameOverState) {
+                            if (!isFinishing && !isDestroyed && isGameOverState &&
+                                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                                hasWindowFocus()
+                            ) {
                                 showRevivePrompt()
                             }
                         }
@@ -132,7 +147,10 @@ abstract class BaseGameActivity : AppCompatActivity() {
                             AdManager.resetGameOverCounter()
                             val runnable = Runnable {
                                 pendingInterstitialRunnable = null
-                                if (!isFinishing && !isDestroyed && isGameOverState) {
+                                if (!isFinishing && !isDestroyed && isGameOverState &&
+                                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                                    hasWindowFocus()
+                                ) {
                                     AdManager.showInterstitial(this)
                                 }
                             }
@@ -221,7 +239,10 @@ abstract class BaseGameActivity : AppCompatActivity() {
                     AdManager.resetGameOverCounter()
                     val runnable = Runnable {
                         pendingInterstitialRunnable = null
-                        if (!isFinishing && !isDestroyed && isGameOverState) {
+                        if (!isFinishing && !isDestroyed && isGameOverState &&
+                            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                            hasWindowFocus()
+                        ) {
                             AdManager.showInterstitial(this)
                         }
                     }
@@ -234,7 +255,10 @@ abstract class BaseGameActivity : AppCompatActivity() {
 
     private fun handleGuideProgression() {
         if (GuideManager.shouldShowGuide(this, gameKey)) {
-            showGameGuide()
+            // Defer initial guide dialog until onResume()/window attach so we never call dialog.show() inside onCreate()
+            pendingInitialGuide = true
+            IdleAdManager.isWaitingMode = true
+            if (::gameView.isInitialized) gameView.pause()
         } else {
             if (GuideManager.shouldShowMasteryHint(this, gameKey)) {
                 showMasteryHint()
@@ -506,11 +530,24 @@ abstract class BaseGameActivity : AppCompatActivity() {
         super.onResume()
         ScreenShake.syncSettings(this)
         IdleAdManager.isGameMode = true
-        IdleAdManager.isWaitingMode = !hasStarted || isGuideShowing
+        IdleAdManager.isWaitingMode = !hasStarted || isGuideShowing || pendingInitialGuide
         if (::adOverlayHelper.isInitialized) {
+            adOverlayHelper.onHostResume()
             IdleAdManager.registerListener(this) { state, remaining ->
                 adOverlayHelper.showState(state, remaining)
             }
+        }
+        if (pendingInitialGuide && !hasStarted && !isGuideShowing) {
+            window?.decorView?.post {
+                if (pendingInitialGuide && !hasStarted && !isGuideShowing &&
+                    !isFinishing && !isDestroyed &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    pendingInitialGuide = false
+                    showGameGuide()
+                }
+            }
+            return
         }
         if (::gameView.isInitialized && !isGuideShowing && !isOptionsShowing &&
             inGamePauseOverlay?.isShowing != true && !revivePromptShowing
@@ -523,6 +560,9 @@ abstract class BaseGameActivity : AppCompatActivity() {
         super.onPause()
         cancelPendingPostGamePrompts()
         IdleAdManager.unregisterListener(this)
+        if (::adOverlayHelper.isInitialized) {
+            adOverlayHelper.onHostPause()
+        }
         if (::gameView.isInitialized) {
             gameView.pause()
         }
@@ -788,6 +828,9 @@ abstract class BaseGameActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        pendingInitialGuide = false
+        pendingRewardedPreloadRunnable?.let { window?.decorView?.removeCallbacks(it) }
+        pendingRewardedPreloadRunnable = null
         cancelPendingPostGamePrompts()
         IdleAdManager.unregisterListener(this)
         inGamePauseOverlay?.apply {

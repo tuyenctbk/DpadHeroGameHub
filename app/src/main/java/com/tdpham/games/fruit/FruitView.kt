@@ -598,10 +598,14 @@ class FruitView @JvmOverloads constructor(
         frameNow = System.currentTimeMillis()
         val now = frameNow
         val isShaking = now - lastBombHitTime < 500L
-        if (isShaking) {
-            canvas.save()
-            canvas.translate(Random.nextFloat() * 16f - 8f, Random.nextFloat() * 16f - 8f)
+        val shakeSave = if (isShaking) {
+            canvas.save().also {
+                canvas.translate(Random.nextFloat() * 16f - 8f, Random.nextFloat() * 16f - 8f)
+            }
+        } else {
+            -1
         }
+        try {
 
         // 1. Draw Wooden Background
         drawWoodenBackground(canvas)
@@ -663,9 +667,10 @@ class FruitView @JvmOverloads constructor(
 
         // 7. Draw HUD (Hearts & Score)
         drawHUD(canvas)
-
-        if (isShaking) {
-            canvas.restore()
+        } finally {
+            if (shakeSave >= 0) {
+                canvas.restoreToCount(shakeSave)
+            }
         }
 
         // 8. Overlays
@@ -849,34 +854,36 @@ class FruitView @JvmOverloads constructor(
         val cy = half.y
         val r = 50f // standard half radius
 
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(half.angle)
+        val halfSave = canvas.save()
+        try {
+            canvas.translate(cx, cy)
+            canvas.rotate(half.angle)
 
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.style = Paint.Style.FILL
-        
-        // Draw Outer shell
-        paint.color = getFruitOuterColor(half.speciesIndex)
-        tempRectF.set(-r, -r, r, r)
-        val startAngle = if (half.isLeftHalf) 90f else 270f
-        canvas.drawArc(tempRectF, startAngle, 180f, true, paint)
+            paint.reset()
+            paint.isAntiAlias = true
+            paint.style = Paint.Style.FILL
+            
+            // Draw Outer shell
+            paint.color = getFruitOuterColor(half.speciesIndex)
+            tempRectF.set(-r, -r, r, r)
+            val startAngle = if (half.isLeftHalf) 90f else 270f
+            canvas.drawArc(tempRectF, startAngle, 180f, true, paint)
 
-        // Draw Inner flesh
-        paint.color = getFruitInnerColor(half.speciesIndex)
-        tempRectF.set(-r * 0.82f, -r * 0.82f, r * 0.82f, r * 0.82f)
-        canvas.drawArc(tempRectF, startAngle, 180f, true, paint)
+            // Draw Inner flesh
+            paint.color = getFruitInnerColor(half.speciesIndex)
+            tempRectF.set(-r * 0.82f, -r * 0.82f, r * 0.82f, r * 0.82f)
+            canvas.drawArc(tempRectF, startAngle, 180f, true, paint)
 
-        // Draw Seeds / details for watermelon
-        if (half.speciesIndex == 0) { // Watermelon seeds
-            paint.color = Color.BLACK
-            val offset = if (half.isLeftHalf) -r * 0.4f else r * 0.4f
-            canvas.drawCircle(offset, -10f, 3f, paint)
-            canvas.drawCircle(offset, 10f, 3f, paint)
+            // Draw Seeds / details for watermelon
+            if (half.speciesIndex == 0) { // Watermelon seeds
+                paint.color = Color.BLACK
+                val offset = if (half.isLeftHalf) -r * 0.4f else r * 0.4f
+                canvas.drawCircle(offset, -10f, 3f, paint)
+                canvas.drawCircle(offset, 10f, 3f, paint)
+            }
+        } finally {
+            canvas.restoreToCount(halfSave)
         }
-
-        canvas.restore()
     }
 
     private fun getFruitOuterColor(species: Int): Int = FRUIT_OUTER_COLORS[(species and 7)]

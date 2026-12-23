@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import com.tdpham.games.R
 import com.tdpham.games.common.SoundManager
 import com.tdpham.games.common.profile.ProfileManager
@@ -154,7 +155,7 @@ class ProfileSelectionActivity : AppCompatActivity() {
     }
 
     private fun showPinDialog(profile: UserProfile, titleRes: Int?, onSuccess: () -> Unit) {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         activeDialog?.dismiss()
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
@@ -199,8 +200,12 @@ class ProfileSelectionActivity : AppCompatActivity() {
         })
 
         activeDialog = dialog
-        dialog.show()
-        editPin.requestFocus()
+        try {
+            dialog.show()
+            editPin.requestFocus()
+        } catch (_: Throwable) {
+            if (activeDialog === dialog) activeDialog = null
+        }
     }
 
     private fun showProfileOptions(profile: UserProfile) {
@@ -214,7 +219,7 @@ class ProfileSelectionActivity : AppCompatActivity() {
     }
 
     private fun showOptionsList(profile: UserProfile) {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         activeDialog?.dismiss()
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
@@ -318,12 +323,16 @@ class ProfileSelectionActivity : AppCompatActivity() {
             if (activeDialog === dialog) activeDialog = null
         }
         activeDialog = dialog
-        dialog.show()
-        btnEdit.requestFocus()
+        try {
+            dialog.show()
+            btnEdit.requestFocus()
+        } catch (_: Throwable) {
+            if (activeDialog === dialog) activeDialog = null
+        }
     }
 
     private fun confirmDelete(profile: UserProfile) {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         activeDialog?.dismiss()
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
@@ -416,8 +425,12 @@ class ProfileSelectionActivity : AppCompatActivity() {
             if (activeDialog === dialog) activeDialog = null
         }
         activeDialog = dialog
-        dialog.show()
-        btnNo.requestFocus()
+        try {
+            dialog.show()
+            btnNo.requestFocus()
+        } catch (_: Throwable) {
+            if (activeDialog === dialog) activeDialog = null
+        }
     }
 
     private fun addCreateProfileCard(inflater: LayoutInflater) {
@@ -453,11 +466,12 @@ class ProfileSelectionActivity : AppCompatActivity() {
 
     private fun setupDialogButtonFocus(button: Button) {
         button.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
-                v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(150).start()
+                v.animate().scaleX(1.04f).scaleY(1.04f).setDuration(140).start()
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(140).start()
             }
         }
         button.setOnHoverListener { v, event ->
@@ -470,16 +484,17 @@ class ProfileSelectionActivity : AppCompatActivity() {
 
     private fun setupFocusAnimation(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
-                v.animate().scaleX(1.1f).scaleY(1.1f).setDuration(200).start()
+                v.animate().scaleX(1.1f).scaleY(1.1f).setDuration(160).start()
                 v.elevation = 20f
                 profileScrollView.post {
                     val targetX = v.left - (profileScrollView.width - v.width) / 2
                     profileScrollView.smoothScrollTo(targetX.coerceAtLeast(0), 0)
                 }
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(200).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(160).start()
                 v.elevation = 4f
             }
         }

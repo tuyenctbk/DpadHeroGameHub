@@ -71,18 +71,27 @@ object SoundManager {
         ToneGenerator.TONE_DTMF_8, ToneGenerator.TONE_DTMF_5
     )
 
-    fun init(context: Context) {
-        val applicationContext = context.applicationContext ?: context
-        val sp = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs = sp
-        isSoundEnabled = sp.getBoolean(KEY_SOUND_ENABLED, true)
-        isMusicEnabled = sp.getBoolean(KEY_MUSIC_ENABLED, true)
-        soundEffectsVolume = sp.getInt(KEY_SOUND_VOLUME, 100).coerceIn(0, 100)
-        musicVolume = sp.getInt(KEY_MUSIC_VOLUME, 80).coerceIn(0, 100)
-        activePreset = SettingsManager.getSoundProfilePreset(applicationContext)
+    @Volatile
+    private var isInitialized = false
 
+    fun init(context: Context) {
+        if (isInitialized) return
+        isInitialized = true
+        val applicationContext = context.applicationContext ?: context
         soundExecutor.execute {
-            ensureToneGenerator()
+            try {
+                val sp = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                prefs = sp
+                isSoundEnabled = sp.getBoolean(KEY_SOUND_ENABLED, true)
+                isMusicEnabled = sp.getBoolean(KEY_MUSIC_ENABLED, true)
+                soundEffectsVolume = sp.getInt(KEY_SOUND_VOLUME, 100).coerceIn(0, 100)
+                musicVolume = sp.getInt(KEY_MUSIC_VOLUME, 80).coerceIn(0, 100)
+                activePreset = SettingsManager.getSoundProfilePreset(applicationContext)
+                ensureToneGenerator()
+            } catch (e: Throwable) {
+                isInitialized = false
+                android.util.Log.e("SoundManager", "Failed to initialize SoundManager: ${e.message}", e)
+            }
         }
     }
 

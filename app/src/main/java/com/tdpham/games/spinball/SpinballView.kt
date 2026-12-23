@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.tdpham.games.common.GamePalette
 import com.tdpham.games.common.GameView
+import com.tdpham.games.common.HapticManager
 import com.tdpham.games.common.ScoreManager
 import com.tdpham.games.common.SoundManager
 import com.tdpham.games.common.CelebrationManager
@@ -273,6 +274,7 @@ class SpinballView @JvmOverloads constructor(
             ballY *= scale
             
             SoundManager.playClick()
+            HapticManager.vibrateClick(context)
         }
 
         // Spawn fireball trail particles
@@ -315,6 +317,7 @@ class SpinballView @JvmOverloads constructor(
                     StarType.DIAMOND -> 50
                 }
                 SoundManager.playScore()
+                HapticManager.vibrateScore(context)
                 if (stars.isEmpty()) needsSpawn = true
             }
         }
@@ -326,6 +329,7 @@ class SpinballView @JvmOverloads constructor(
         isPaused = true
         isGameOver = true
         SoundManager.playError()
+        HapticManager.vibrateExplosion(context)
         val finalScore = score
         val oldBest = highScore
         val isNewHigh = ScoreManager.updateHighScore(context, gameKey, finalScore, currentDifficultyIndex)
@@ -360,11 +364,13 @@ class SpinballView @JvmOverloads constructor(
         try {
             canvas.translate(width / 2f, centerY)
 
-        // Draw Boundary with neon glow effect
+        // Draw Boundary with subtle breathing neon glow effect
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 16f
         paint.color = COLOR_RING_GLOW
+        paint.alpha = (56 + (28f * sin(now / 360.0)).toInt()).coerceIn(28, 96)
         canvas.drawCircle(0f, 0f, radius, paint)
+        paint.alpha = 255
         paint.strokeWidth = 6f
         paint.color = Color.WHITE
         canvas.drawCircle(0f, 0f, radius, paint)
@@ -460,7 +466,7 @@ class SpinballView @JvmOverloads constructor(
                 for (p in trailParticles) {
                     paint.style = Paint.Style.FILL
                     paint.color = p.color
-                    paint.alpha = p.alpha
+                    paint.alpha = p.alpha.coerceIn(0, 255)
                     canvas.drawCircle(p.x, p.y, p.size, paint)
                 }
                 paint.alpha = 255
@@ -566,6 +572,8 @@ class SpinballView @JvmOverloads constructor(
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, sub: String) {
+        paint.style = Paint.Style.FILL
+        paint.alpha = 255
         paint.color = GamePalette.OVERLAY
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
         paint.textAlign = Paint.Align.CENTER
@@ -573,9 +581,18 @@ class SpinballView @JvmOverloads constructor(
         paint.textSize = 80f
         canvas.drawText(title, width / 2f, height / 2f - 30f, paint)
         paint.textSize = 35f
-        val lines = sub.split("\n")
-        lines.forEachIndexed { i, s ->
-            canvas.drawText(s, width / 2f, height / 2f + 50f + i * 45f, paint)
+        var yOffset = height / 2f + 50f
+        var lineStart = 0
+        val len = sub.length
+        while (lineStart <= len) {
+            val nl = sub.indexOf('\n', lineStart)
+            val lineEnd = if (nl == -1) len else nl
+            if (lineEnd > lineStart) {
+                canvas.drawText(sub, lineStart, lineEnd, width / 2f, yOffset, paint)
+            }
+            yOffset += 45f
+            if (nl == -1) break
+            lineStart = nl + 1
         }
     }
 

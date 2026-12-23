@@ -24,7 +24,9 @@ object GlideGameIconLoader {
 
     private val baseOptions = RequestOptions()
         .format(DecodeFormat.PREFER_RGB_565)
-        .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+        // Local APK VectorDrawable resources should stay in memory cache only; encoding 33 icons
+        // to DiskCacheStrategy.RESOURCE causes heavy GC and eMMC I/O contention during TV launch.
+        .diskCacheStrategy(DiskCacheStrategy.NONE)
         .skipMemoryCache(false)
 
     private fun isActivityDestroyed(ctx: Context): Boolean {

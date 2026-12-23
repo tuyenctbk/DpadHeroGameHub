@@ -1020,7 +1020,8 @@ class TRexView @JvmOverloads constructor(
         if (width <= 0 || height <= 0) return
         super.onDraw(canvas)
 
-        canvas.save()
+        val shakeSave = canvas.save()
+        try {
         if (earthquakeShake != 0f) {
             canvas.translate(earthquakeShake, earthquakeShake * 0.5f)
         }
@@ -1193,8 +1194,9 @@ class TRexView @JvmOverloads constructor(
         } else if (isPaused) {
             drawOverlay(canvas, strGameTrex, theme.textColor)
         }
-
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(shakeSave)
+        }
     }
 
     private fun drawObstacle(canvas: Canvas, obs: Obstacle, theme: Theme) {

@@ -92,6 +92,7 @@ class RevivePromptOverlay(context: Context) : FrameLayout(context) {
     }
 
     private fun startAttentionAnimations() {
+        if (isClosing || !isAttachedToWindow || !hasWindowFocus()) return
         pulse?.cancel()
         iconBounce?.cancel()
         iconBounce = ObjectAnimator.ofPropertyValuesHolder(
@@ -101,6 +102,18 @@ class RevivePromptOverlay(context: Context) : FrameLayout(context) {
         ).apply { duration = 1400; repeatCount = ObjectAnimator.INFINITE; start() }
         pulse = ObjectAnimator.ofFloat(btnWatch, View.ALPHA, 1f, 0.82f, 1f).apply {
             duration = 1400; repeatCount = ObjectAnimator.INFINITE; start()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            pulse?.cancel()
+            pulse = null
+            iconBounce?.cancel()
+            iconBounce = null
+        } else if (!isClosing && isAttachedToWindow && visibility == View.VISIBLE) {
+            startAttentionAnimations()
         }
     }
 

@@ -1006,10 +1006,10 @@ class StarFighterView @JvmOverloads constructor(
     }
 
     private fun drawPlayerShip(canvas: Canvas, x: Float, y: Float, now: Long) {
-        canvas.save()
-        
-        // Use smoothed tilt
-        canvas.rotate(currentTilt, x, y)
+        val shipSave = canvas.save()
+        try {
+            // Use smoothed tilt
+            canvas.rotate(currentTilt, x, y)
 
         paint.style = Paint.Style.FILL
         
@@ -1128,8 +1128,9 @@ class StarFighterView @JvmOverloads constructor(
             paint.color = Color.WHITE
             canvas.drawCircle(x, y + engineY, 5f, paint)
         }
-        
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(shipSave)
+        }
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, sub: String) {

@@ -543,7 +543,7 @@ class MentalMathView @JvmOverloads constructor(
         val timerBottom = timerTop + 16f
         if (!isReviewing && !gameOver && !isPaused) {
             paint.style = Paint.Style.FILL
-            paint.color = Color.parseColor("#1A2639")
+            paint.color = 0xFF1A2639.toInt()
             canvas.drawRoundRect(leftX, timerTop, rightX, timerBottom, 8f, 8f, paint)
             paint.color = if (timeLeft > 3000) Color.GREEN else Color.RED
             val barW = (rightX - leftX) * (timeLeft / timerMax.toFloat()).coerceIn(0f, 1f)

@@ -6,9 +6,15 @@ import com.google.firebase.Firebase
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.analytics.analytics
 import com.tdpham.games.common.profile.ProfileManager
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 
 object ScoreManager {
     private const val PREFS_NAME = "game_scores"
+    private val bestAcrossLevelsCache = ConcurrentHashMap<String, Int>()
+    private val telemetryExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "ScoreTelemetryWorker").apply { isDaemon = true }
+    }
 
     private fun getPrefs(context: Context) =
         (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -26,6 +32,9 @@ object ScoreManager {
 
     fun getBestScoreAcrossAllLevels(context: Context, gameKey: String): Int {
         val activeId = ProfileManager.getActiveProfileId(context) ?: "global"
+        val cacheKey = "${activeId}_$gameKey"
+        bestAcrossLevelsCache[cacheKey]?.let { return it }
+
         val prefs = getPrefs(context)
         val exactKey = "${activeId}_high_score_$gameKey"
         val levelPrefix = "${activeId}_high_score_${gameKey}_l"
@@ -40,12 +49,14 @@ object ScoreManager {
                 best = value
             }
         }
+        bestAcrossLevelsCache[cacheKey] = best
         return best
     }
 
     fun updateHighScore(context: Context, gameKey: String, newScore: Int, level: Int = -1): Boolean {
-        val prefs = getPrefs(context)
-        val activeId = ProfileManager.getActiveProfileId(context)
+        val appContext = context.applicationContext ?: context
+        val prefs = getPrefs(appContext)
+        val activeId = ProfileManager.getActiveProfileId(appContext)
         val scopedId = activeId ?: "global"
         val key = buildProfileKey(scopedId, gameKey, level)
         val currentHigh = prefs.getInt(key, 0)
@@ -61,22 +72,30 @@ object ScoreManager {
             }
             editor.apply()
 
-            // Log high score to Firebase Analytics
-            try {
-                val bundle = Bundle()
-                val firebaseKey = if (level >= 0) "${gameKey}_l$level" else gameKey
-                bundle.putString(FirebaseAnalytics.Param.LEVEL_NAME, firebaseKey)
-                bundle.putLong(FirebaseAnalytics.Param.SCORE, newScore.toLong())
-                Firebase.analytics.logEvent(FirebaseAnalytics.Event.POST_SCORE, bundle)
-            } catch (e: Exception) {
-                android.util.Log.e("ScoreManager", "Failed to log high score to Firebase: ${e.message}", e)
+            // Update cached best immediately so hub spotlight stays in sync without rescanning prefs.all
+            val cacheKey = "${scopedId}_$gameKey"
+            val prevBest = bestAcrossLevelsCache[cacheKey] ?: 0
+            if (newScore > prevBest) {
+                bestAcrossLevelsCache[cacheKey] = newScore
             }
 
-            // Submit to Global Worldwide Leaderboard (Firestore)
-            try {
-                LeaderboardManager.submitGlobalScore(context, gameKey, level, newScore)
-            } catch (e: Exception) {
-                android.util.Log.e("ScoreManager", "Failed to submit global score: ${e.message}", e)
+            // Offload Analytics & Firestore cold init/submission from the main thread during gameplay
+            telemetryExecutor.execute {
+                try {
+                    val bundle = Bundle()
+                    val firebaseKey = if (level >= 0) "${gameKey}_l$level" else gameKey
+                    bundle.putString(FirebaseAnalytics.Param.LEVEL_NAME, firebaseKey)
+                    bundle.putLong(FirebaseAnalytics.Param.SCORE, newScore.toLong())
+                    Firebase.analytics.logEvent(FirebaseAnalytics.Event.POST_SCORE, bundle)
+                } catch (e: Exception) {
+                    android.util.Log.e("ScoreManager", "Failed to log high score to Firebase: ${e.message}", e)
+                }
+
+                try {
+                    LeaderboardManager.submitGlobalScore(appContext, gameKey, level, newScore)
+                } catch (e: Exception) {
+                    android.util.Log.e("ScoreManager", "Failed to submit global score: ${e.message}", e)
+                }
             }
 
             return true
@@ -98,6 +117,7 @@ object ScoreManager {
             }
         }
         editor.apply()
+        bestAcrossLevelsCache.clear()
     }
 
     fun clearHighScoresForActiveProfile(context: Context) {
@@ -112,6 +132,7 @@ object ScoreManager {
             }
         }
         editor.apply()
+        bestAcrossLevelsCache.clear()
     }
 }
 

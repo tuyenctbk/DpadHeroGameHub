@@ -597,8 +597,9 @@ class BlackjackView @JvmOverloads constructor(
     }
 
     private fun adjustBet(delta: Int) {
-        val minBet = min(10, chipBalance)
-        val newBet = (currentBet + delta).coerceIn(minBet, chipBalance)
+        val safeBalance = chipBalance.coerceAtLeast(0)
+        val minBet = min(10, safeBalance)
+        val newBet = (currentBet + delta).coerceIn(minBet, safeBalance)
         if (newBet != currentBet) {
             currentBet = newBet
             SoundManager.playClick()

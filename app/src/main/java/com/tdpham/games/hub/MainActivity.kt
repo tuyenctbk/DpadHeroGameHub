@@ -20,6 +20,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.firebase.Firebase
 import com.google.firebase.analytics.FirebaseAnalytics
@@ -111,6 +112,9 @@ class MainActivity : AppCompatActivity() {
     private var profileMenuDialog: Dialog? = null
     private var pinDialog: Dialog? = null
     private var exitDialog: Dialog? = null
+    private var pendingForegroundEngagementRunnable: Runnable? = null
+    private var pendingRatePromptRunnable: Runnable? = null
+    private var pendingScrollRunnable: Runnable? = null
 
     private var currentFocusedMeta: GameCardMeta? = null
     private val scoreFormatter: NumberFormat = NumberFormat.getIntegerInstance(Locale.US)
@@ -254,12 +258,13 @@ class MainActivity : AppCompatActivity() {
             setOnKeyListener(onDownToGameList)
             setOnClickListener { showProfileMenu() }
             setOnFocusChangeListener { view, hasFocus ->
+                view.animate().cancel()
                 if (hasFocus) {
                     SoundManager.playClick()
                     HapticManager.vibrateClick(this@MainActivity)
-                    view.animate().scaleX(1.1f).scaleY(1.1f).setDuration(180).start()
+                    view.animate().scaleX(1.08f).scaleY(1.08f).setDuration(150).setInterpolator(spotlightInterpolator).start()
                 } else {
-                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+                    view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).setInterpolator(spotlightInterpolator).start()
                 }
             }
         }
@@ -325,18 +330,27 @@ class MainActivity : AppCompatActivity() {
             animateProfilePulse()
         }
 
-        com.tdpham.games.common.AppEngagementManager.onAppForegrounded(this)
+        // Defer update/rating checks until after the hub's first frame & focus settle
+        val engagementRunnable = Runnable {
+            pendingForegroundEngagementRunnable = null
+            if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                com.tdpham.games.common.AppEngagementManager.onAppForegrounded(this)
+            }
+        }
+        pendingForegroundEngagementRunnable = engagementRunnable
+        window?.decorView?.postDelayed(engagementRunnable, 1200L)
         focusLastPlayed()
     }
 
     private fun setupHeaderButtonFocus(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this@MainActivity)
-                v.animate().scaleX(1.12f).scaleY(1.12f).setDuration(180).start()
+                v.animate().scaleX(1.12f).scaleY(1.12f).setDuration(150).setInterpolator(spotlightInterpolator).start()
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).setInterpolator(spotlightInterpolator).start()
             }
         }
     }
@@ -414,7 +428,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showProfileMenu() {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         if (profileMenuDialog?.isShowing == true) return
         val activeProfile = ProfileManager.getActiveProfile(this) ?: return
 
@@ -484,12 +498,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         profileMenuDialog = dialog
-        dialog.show()
-        btnEdit.requestFocus()
+        try {
+            dialog.show()
+            btnEdit.requestFocus()
+        } catch (_: Throwable) {
+            profileMenuDialog = null
+        }
     }
 
     private fun showPinDialog(profile: UserProfile, onSuccess: () -> Unit) {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         pinDialog?.dismiss()
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
@@ -538,8 +556,12 @@ class MainActivity : AppCompatActivity() {
             }
         })
         pinDialog = dialog
-        dialog.show()
-        editPin.requestFocus()
+        try {
+            dialog.show()
+            editPin.requestFocus()
+        } catch (_: Throwable) {
+            pinDialog = null
+        }
     }
 
     private fun loadCardIconIfNeeded(button: Button) {
@@ -621,19 +643,16 @@ class MainActivity : AppCompatActivity() {
             buttonMap[id]?.let { loadCardIconIfNeeded(it) }
         }
 
-        // Preload icons via Glide's async background decoder (initiated on main thread)
-        lifecycleScope.launch(Dispatchers.Main) {
-            com.tdpham.games.common.GlideGameIconLoader.preloadIcons(applicationContext, gameIconMap.values)
-        }
-
-        // Staggered lazy icon binding for off-screen cards
+        // Staggered lazy icon binding for off-screen cards (avoids eager 33-icon raster/GC burst on TV launch)
         val remainingIds = orderedIds.filter { !loadedGameIcons.contains(it) }
-        lifecycleScope.launch(Dispatchers.Main.immediate) {
-            for (chunk in remainingIds.chunked(4)) {
-                kotlinx.coroutines.delay(16L)
+        lifecycleScope.launch(Dispatchers.Main) {
+            kotlinx.coroutines.delay(150L)
+            for (chunk in remainingIds.chunked(3)) {
+                if (isFinishing || isDestroyed) break
                 for (id in chunk) {
                     buttonMap[id]?.let { loadCardIconIfNeeded(it) }
                 }
+                kotlinx.coroutines.delay(32L)
             }
         }
     }
@@ -734,9 +753,15 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val hsv = hsvGames
-                hsv?.post {
-                    val targetScrollX = button.left - (hsv.width - button.width) / 2
-                    hsv.smoothScrollTo(targetScrollX.coerceAtLeast(0), 0)
+                if (hsv != null) {
+                    pendingScrollRunnable?.let { hsv.removeCallbacks(it) }
+                    val scrollTask = Runnable {
+                        pendingScrollRunnable = null
+                        val targetScrollX = button.left - (hsv.width - button.width) / 2
+                        hsv.smoothScrollTo(targetScrollX.coerceAtLeast(0), 0)
+                    }
+                    pendingScrollRunnable = scrollTask
+                    hsv.post(scrollTask)
                 }
             }
         }
@@ -745,6 +770,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         IdleAdManager.isGameMode = false
+        adOverlayHelper.onHostResume()
         IdleAdManager.registerListener(this) { state, remaining ->
             adOverlayHelper.showState(state, remaining)
         }
@@ -764,14 +790,31 @@ class MainActivity : AppCompatActivity() {
 
         if (returnedFromGame) {
             returnedFromGame = false
-            com.tdpham.games.common.AppEngagementManager.maybeShowRatePrompt(this)
+            pendingRatePromptRunnable?.let { window?.decorView?.removeCallbacks(it) }
+            val rateRunnable = Runnable {
+                pendingRatePromptRunnable = null
+                if (!isFinishing && !isDestroyed &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    hasWindowFocus()
+                ) {
+                    com.tdpham.games.common.AppEngagementManager.maybeShowRatePrompt(this)
+                }
+            }
+            pendingRatePromptRunnable = rateRunnable
+            window?.decorView?.postDelayed(rateRunnable, 600L)
         }
     }
 
     override fun onPause() {
         super.onPause()
+        pendingRatePromptRunnable?.let { window?.decorView?.removeCallbacks(it) }
+        pendingRatePromptRunnable = null
+        pendingScrollRunnable?.let { hsvGames?.removeCallbacks(it) }
+        pendingScrollRunnable = null
+        FocusHighlightDrawable.pausePulse(currentFocusedButton)
         IdleAdManager.stopTracking()
         IdleAdManager.unregisterListener(this)
+        adOverlayHelper.onHostPause()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -779,6 +822,9 @@ class MainActivity : AppCompatActivity() {
         IdleAdManager.isWaitingMode = !hasFocus
         if (hasFocus) {
             restoreFocusIfNeeded()
+            FocusHighlightDrawable.resumePulse(currentFocusedButton, scaleFactor = 1.12f)
+        } else {
+            FocusHighlightDrawable.pausePulse(currentFocusedButton)
         }
     }
 
@@ -788,7 +834,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun showExitConfirmationDialog() {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         if (exitDialog?.isShowing == true) return
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
@@ -838,20 +884,25 @@ class MainActivity : AppCompatActivity() {
         }
 
         exitDialog = dialog
-        dialog.show()
-        btnExit.requestFocus()
+        try {
+            dialog.show()
+            btnExit.requestFocus()
+        } catch (_: Throwable) {
+            exitDialog = null
+        }
     }
 
     private fun setupDialogButtonFocus(button: Button) {
         button.isFocusable = true
         button.isFocusableInTouchMode = true
         button.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this)
-                v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(150).start()
+                v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(140).setInterpolator(spotlightInterpolator).start()
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(140).setInterpolator(spotlightInterpolator).start()
             }
         }
     }
@@ -868,6 +919,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        pendingForegroundEngagementRunnable?.let { window?.decorView?.removeCallbacks(it) }
+        pendingForegroundEngagementRunnable = null
+        pendingRatePromptRunnable?.let { window?.decorView?.removeCallbacks(it) }
+        pendingRatePromptRunnable = null
+        pendingScrollRunnable?.let { hsvGames?.removeCallbacks(it) }
+        pendingScrollRunnable = null
+        FocusHighlightDrawable.pausePulse(currentFocusedButton)
         profileMenuDialog?.dismiss()
         profileMenuDialog = null
         pinDialog?.dismiss()

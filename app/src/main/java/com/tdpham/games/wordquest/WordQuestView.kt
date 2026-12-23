@@ -447,13 +447,16 @@ class WordQuestView @JvmOverloads constructor(
                     val textY = y + cellS / 2f + paint.textSize * 0.35f
                     
                     if (charScale > 1.0f) {
-                        canvas.save()
-                        canvas.scale(charScale, charScale, textX, textY)
-                        paint.color = Color.BLACK
-                        canvas.drawText(char.toString(), textX + 2, textY + 2, paint)
-                        paint.color = Color.WHITE
-                        canvas.drawText(char.toString(), textX, textY, paint)
-                        canvas.restore()
+                        val charSave = canvas.save()
+                        try {
+                            canvas.scale(charScale, charScale, textX, textY)
+                            paint.color = Color.BLACK
+                            canvas.drawText(char.toString(), textX + 2, textY + 2, paint)
+                            paint.color = Color.WHITE
+                            canvas.drawText(char.toString(), textX, textY, paint)
+                        } finally {
+                            canvas.restoreToCount(charSave)
+                        }
                     } else {
                         paint.color = Color.BLACK
                         canvas.drawText(char.toString(), textX + 2, textY + 2, paint)

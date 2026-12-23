@@ -276,12 +276,13 @@ class ControllerSettingsActivity : AppCompatActivity() {
 
     private fun setupFocusEffect(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this)
-                v.animate().scaleX(1.02f).scaleY(1.02f).translationZ(8f).setDuration(200).start()
+                v.animate().scaleX(1.02f).scaleY(1.02f).translationZ(8f).setDuration(150).start()
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(200).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(150).start()
             }
         }
         view.setOnHoverListener { v, event ->

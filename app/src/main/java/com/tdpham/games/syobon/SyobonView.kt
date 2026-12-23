@@ -1597,17 +1597,19 @@ class SyobonView @JvmOverloads constructor(
 
         drawBackground(canvas)
 
-        canvas.save()
-        canvas.translate(-cameraX * cellW, 0f)
+        val camSave = canvas.save()
+        try {
+            canvas.translate(-cameraX * cellW, 0f)
 
-        drawLevelTiles(canvas)
-        drawTrapEntities(canvas)
-        drawEnemies(canvas)
-        drawParticles(canvas)
-        drawPopups(canvas)
-        drawPlayer(canvas)
-
-        canvas.restore()
+            drawLevelTiles(canvas)
+            drawTrapEntities(canvas)
+            drawEnemies(canvas)
+            drawParticles(canvas)
+            drawPopups(canvas)
+            drawPlayer(canvas)
+        } finally {
+            canvas.restoreToCount(camSave)
+        }
 
         drawHUD(canvas)
         drawOverlays(canvas)
@@ -1718,10 +1720,13 @@ class SyobonView @JvmOverloads constructor(
         val pBottom = pTop + playerH * cellH
         
         if (isDying) {
-            canvas.save()
-            canvas.rotate(dieSpinAngle, (pLeft + pRight)/2f, (pTop + pBottom)/2f)
-            drawCat(canvas, pLeft, pTop, pRight, pBottom)
-            canvas.restore()
+            val spinSave = canvas.save()
+            try {
+                canvas.rotate(dieSpinAngle, (pLeft + pRight)/2f, (pTop + pBottom)/2f)
+                drawCat(canvas, pLeft, pTop, pRight, pBottom)
+            } finally {
+                canvas.restoreToCount(spinSave)
+            }
         } else {
             drawCat(canvas, pLeft, pTop, pRight, pBottom)
         }

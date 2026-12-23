@@ -7,17 +7,18 @@ import com.google.firebase.remoteconfig.remoteConfig
 import com.google.firebase.remoteconfig.remoteConfigSettings
 
 object ConfigManager {
-    private val remoteConfig: FirebaseRemoteConfig? by lazy {
-        try {
-            Firebase.remoteConfig
-        } catch (e: Throwable) {
-            Log.e("ConfigManager", "Failed to obtain Firebase RemoteConfig: ${e.message}")
-            null
-        }
-    }
+    // Populated off the main thread in init() so main-thread getters never block on a synchronized
+    // lazy lock or trigger Firebase.remoteConfig cold init on the UI thread when splash is skipped.
+    @Volatile
+    private var remoteConfig: FirebaseRemoteConfig? = null
 
     fun init() {
-        val rc = remoteConfig ?: return
+        val rc = remoteConfig ?: try {
+            Firebase.remoteConfig.also { remoteConfig = it }
+        } catch (e: Throwable) {
+            Log.e("ConfigManager", "Failed to obtain Firebase RemoteConfig: ${e.message}")
+            return
+        }
         try {
             val configSettings = remoteConfigSettings {
                 minimumFetchIntervalInSeconds = 3600

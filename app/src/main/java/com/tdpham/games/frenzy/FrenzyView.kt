@@ -2565,40 +2565,42 @@ class FrenzyView @JvmOverloads constructor(
                 if ((remaining / 150L) % 2L == 0L) 90 else 255
             } else 255
 
-            canvas.save()
-            canvas.translate(m.x, m.y)
-            canvas.rotate(m.rotation)
+            val meatSave = canvas.save()
+            try {
+                canvas.translate(m.x, m.y)
+                canvas.rotate(m.rotation)
 
-            paint.reset()
-            paint.isAntiAlias = true
+                paint.reset()
+                paint.isAntiAlias = true
 
-            // 1. Soft glowing aura
-            paint.style = Paint.Style.FILL
-            paint.color = COLOR_MEAT_AURA
-            paint.alpha = (alpha * 0.35f).toInt().coerceIn(0, 255)
-            canvas.drawCircle(0f, 0f, m.radius * 1.35f, paint)
+                // 1. Soft glowing aura
+                paint.style = Paint.Style.FILL
+                paint.color = COLOR_MEAT_AURA
+                paint.alpha = (alpha * 0.35f).toInt().coerceIn(0, 255)
+                canvas.drawCircle(0f, 0f, m.radius * 1.35f, paint)
 
-            // 2. Fresh Meat piece body (curved organic steak / fillet shape)
-            paint.color = m.color
-            paint.alpha = alpha
-            drawRectF.set(-m.radius, -m.radius * 0.75f, m.radius, m.radius * 0.75f)
-            canvas.drawRoundRect(drawRectF, m.radius * 0.45f, m.radius * 0.45f, paint)
+                // 2. Fresh Meat piece body (curved organic steak / fillet shape)
+                paint.color = m.color
+                paint.alpha = alpha
+                drawRectF.set(-m.radius, -m.radius * 0.75f, m.radius, m.radius * 0.75f)
+                canvas.drawRoundRect(drawRectF, m.radius * 0.45f, m.radius * 0.45f, paint)
 
-            // 3. Marbled fat/meat lines for realistic texture
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 2.5f
-            paint.color = Color.WHITE
-            paint.alpha = (alpha * 0.55f).toInt().coerceIn(0, 255)
-            canvas.drawLine(-m.radius * 0.6f, -m.radius * 0.4f, -m.radius * 0.2f, m.radius * 0.4f, paint)
-            canvas.drawLine(0f, -m.radius * 0.4f, m.radius * 0.4f, m.radius * 0.4f, paint)
+                // 3. Marbled fat/meat lines for realistic texture
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f
+                paint.color = Color.WHITE
+                paint.alpha = (alpha * 0.55f).toInt().coerceIn(0, 255)
+                canvas.drawLine(-m.radius * 0.6f, -m.radius * 0.4f, -m.radius * 0.2f, m.radius * 0.4f, paint)
+                canvas.drawLine(0f, -m.radius * 0.4f, m.radius * 0.4f, m.radius * 0.4f, paint)
 
-            // 4. Specular highlight
-            paint.style = Paint.Style.FILL
-            paint.color = Color.WHITE
-            paint.alpha = (alpha * 0.6f).toInt().coerceIn(0, 255)
-            canvas.drawCircle(-m.radius * 0.35f, -m.radius * 0.25f, m.radius * 0.22f, paint)
-
-            canvas.restore()
+                // 4. Specular highlight
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                paint.alpha = (alpha * 0.6f).toInt().coerceIn(0, 255)
+                canvas.drawCircle(-m.radius * 0.35f, -m.radius * 0.25f, m.radius * 0.22f, paint)
+            } finally {
+                canvas.restoreToCount(meatSave)
+            }
         }
 
         // 6. Draw HUD Progress Bar & Details
@@ -2840,19 +2842,22 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 6. Pectoral Fin Flap
                 val pecAngle = sin(cycle.toDouble() * 1.5).toFloat() * 22f
-                canvas.save()
-                canvas.translate(cx + r * 0.05f * dir, cy + r * 0.1f)
-                canvas.rotate(pecAngle * dir)
-                paint.color = bodyColor
-                val pec = drawPath.apply {
-                    reset()
-                    moveTo(0f, 0f)
-                    quadTo(-r * 0.45f * dir, r * 0.05f, -r * 0.5f * dir, r * 0.42f)
-                    lineTo(-r * 0.15f * dir, r * 0.32f)
-                    close()
+                val pecSave1 = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.05f * dir, cy + r * 0.1f)
+                    canvas.rotate(pecAngle * dir)
+                    paint.color = bodyColor
+                    val pec = drawPath.apply {
+                        reset()
+                        moveTo(0f, 0f)
+                        quadTo(-r * 0.45f * dir, r * 0.05f, -r * 0.5f * dir, r * 0.42f)
+                        lineTo(-r * 0.15f * dir, r * 0.32f)
+                        close()
+                    }
+                    canvas.drawPath(pec, paint)
+                } finally {
+                    canvas.restoreToCount(pecSave1)
                 }
-                canvas.drawPath(pec, paint)
-                canvas.restore()
 
                 // 7. Cartoon Eye
                 val eyeX = cx + r * 0.55f * dir
@@ -2926,19 +2931,22 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 6. Yellow Pectoral Fin
                 val pecAngle = sin(cycle.toDouble() * 1.5).toFloat() * 22f
-                canvas.save()
-                canvas.translate(cx + r * 0.05f * dir, cy + r * 0.1f)
-                canvas.rotate(pecAngle * dir)
-                paint.color = yellowColor
-                val pec = drawPath.apply {
-                    reset()
-                    moveTo(0f, 0f)
-                    quadTo(-r * 0.45f * dir, r * 0.05f, -r * 0.5f * dir, r * 0.42f)
-                    lineTo(-r * 0.15f * dir, r * 0.32f)
-                    close()
+                val pecSave2 = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.05f * dir, cy + r * 0.1f)
+                    canvas.rotate(pecAngle * dir)
+                    paint.color = yellowColor
+                    val pec = drawPath.apply {
+                        reset()
+                        moveTo(0f, 0f)
+                        quadTo(-r * 0.45f * dir, r * 0.05f, -r * 0.5f * dir, r * 0.42f)
+                        lineTo(-r * 0.15f * dir, r * 0.32f)
+                        close()
+                    }
+                    canvas.drawPath(pec, paint)
+                } finally {
+                    canvas.restoreToCount(pecSave2)
                 }
-                canvas.drawPath(pec, paint)
-                canvas.restore()
 
                 // 7. Eye
                 val eyeX = cx + r * 0.55f * dir
@@ -3081,19 +3089,22 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 5. Lacy Pectoral Fan
                 val pecAngle = sin(cycle.toDouble() * 1.5).toFloat() * 25f
-                canvas.save()
-                canvas.translate(cx + r * 0.05f * dir, cy + r * 0.1f)
-                canvas.rotate(pecAngle * dir)
-                paint.color = COLOR_TENDER_PINK
-                val pec = drawPath.apply {
-                    reset()
-                    moveTo(0f, 0f)
-                    quadTo(-r * 0.6f * dir, r * 0.05f, -r * 0.7f * dir, r * 0.55f)
-                    lineTo(-r * 0.2f * dir, r * 0.45f)
-                    close()
+                val pecSave3 = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.05f * dir, cy + r * 0.1f)
+                    canvas.rotate(pecAngle * dir)
+                    paint.color = COLOR_TENDER_PINK
+                    val pec = drawPath.apply {
+                        reset()
+                        moveTo(0f, 0f)
+                        quadTo(-r * 0.6f * dir, r * 0.05f, -r * 0.7f * dir, r * 0.55f)
+                        lineTo(-r * 0.2f * dir, r * 0.45f)
+                        close()
+                    }
+                    canvas.drawPath(pec, paint)
+                } finally {
+                    canvas.restoreToCount(pecSave3)
                 }
-                canvas.drawPath(pec, paint)
-                canvas.restore()
 
                 // 6. Eye
                 val eyeX = cx + r * 0.55f * dir
@@ -3185,19 +3196,22 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 7. Waving Pectoral Fin
                 val pecAngle = sin(cycle.toDouble() * 1.5).toFloat() * 20f
-                canvas.save()
-                canvas.translate(cx + r * 0.1f * dir, cy + r * 0.12f)
-                canvas.rotate(pecAngle * dir)
-                paint.color = silverColor
-                val pec = drawPath.apply {
-                    reset()
-                    moveTo(0f, 0f)
-                    quadTo(-r * 0.45f * dir, r * 0.05f, -r * 0.5f * dir, r * 0.35f)
-                    lineTo(-r * 0.15f * dir, r * 0.25f)
-                    close()
+                val pecSave4 = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.1f * dir, cy + r * 0.12f)
+                    canvas.rotate(pecAngle * dir)
+                    paint.color = silverColor
+                    val pec = drawPath.apply {
+                        reset()
+                        moveTo(0f, 0f)
+                        quadTo(-r * 0.45f * dir, r * 0.05f, -r * 0.5f * dir, r * 0.35f)
+                        lineTo(-r * 0.15f * dir, r * 0.25f)
+                        close()
+                    }
+                    canvas.drawPath(pec, paint)
+                } finally {
+                    canvas.restoreToCount(pecSave4)
                 }
-                canvas.drawPath(pec, paint)
-                canvas.restore()
             }
 
             6 -> {
@@ -3367,19 +3381,22 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 8. Waving Pectoral Fin
                 val pecAngle = sin(cycle.toDouble() * 1.3).toFloat() * 18f
-                canvas.save()
-                canvas.translate(cx + r * 0.1f * dir, cy + r * 0.12f)
-                canvas.rotate(pecAngle * dir)
-                paint.color = sharkSlate
-                val pec = drawPath.apply {
-                    reset()
-                    moveTo(0f, 0f)
-                    quadTo(-r * 0.55f * dir, r * 0.1f, -r * 0.65f * dir, r * 0.5f)
-                    lineTo(-r * 0.2f * dir, r * 0.35f)
-                    close()
+                val pecSave5 = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.1f * dir, cy + r * 0.12f)
+                    canvas.rotate(pecAngle * dir)
+                    paint.color = sharkSlate
+                    val pec = drawPath.apply {
+                        reset()
+                        moveTo(0f, 0f)
+                        quadTo(-r * 0.55f * dir, r * 0.1f, -r * 0.65f * dir, r * 0.5f)
+                        lineTo(-r * 0.2f * dir, r * 0.35f)
+                        close()
+                    }
+                    canvas.drawPath(pec, paint)
+                } finally {
+                    canvas.restoreToCount(pecSave5)
                 }
-                canvas.drawPath(pec, paint)
-                canvas.restore()
             }
 
             else -> {
@@ -3462,19 +3479,22 @@ class FrenzyView @JvmOverloads constructor(
 
                 // 6. Waving Paddle Pectoral Flipper
                 val flipperWave = sin(cycle.toDouble() * 1.4).toFloat() * 20f
-                canvas.save()
-                canvas.translate(cx + r * 0.15f * dir, cy + r * 0.12f)
-                canvas.rotate(flipperWave * dir)
-                paint.color = COLOR_ORCA_JET
-                val flipper = drawPath.apply {
-                    reset()
-                    moveTo(0f, 0f)
-                    quadTo(-r * 0.5f * dir, r * 0.1f, -r * 0.55f * dir, r * 0.55f)
-                    lineTo(-r * 0.15f * dir, r * 0.4f)
-                    close()
+                val flipperSave = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.15f * dir, cy + r * 0.12f)
+                    canvas.rotate(flipperWave * dir)
+                    paint.color = COLOR_ORCA_JET
+                    val flipper = drawPath.apply {
+                        reset()
+                        moveTo(0f, 0f)
+                        quadTo(-r * 0.5f * dir, r * 0.1f, -r * 0.55f * dir, r * 0.55f)
+                        lineTo(-r * 0.15f * dir, r * 0.4f)
+                        close()
+                    }
+                    canvas.drawPath(flipper, paint)
+                } finally {
+                    canvas.restoreToCount(flipperSave)
                 }
-                canvas.drawPath(flipper, paint)
-                canvas.restore()
 
                 // 7. Eye (Black with glint)
                 paint.color = Color.BLACK
@@ -3625,11 +3645,14 @@ class FrenzyView @JvmOverloads constructor(
                 canvas.drawOval(drawRectF, paint)
 
                 if (fish.clamsOpen) {
-                    canvas.save()
-                    canvas.rotate(-35f * dir, cx - r * 1.2f * dir, cy)
-                    drawRectF2.set(cx - r * 1.2f, cy - r * 1.2f, cx + r * 1.2f, cy + r * 0.1f)
-                    canvas.drawOval(drawRectF2, paint)
-                    canvas.restore()
+                    val clamSave = canvas.save()
+                    try {
+                        canvas.rotate(-35f * dir, cx - r * 1.2f * dir, cy)
+                        drawRectF2.set(cx - r * 1.2f, cy - r * 1.2f, cx + r * 1.2f, cy + r * 0.1f)
+                        canvas.drawOval(drawRectF2, paint)
+                    } finally {
+                        canvas.restoreToCount(clamSave)
+                    }
 
                     // Glowing pearl
                     paint.color = COLOR_PEARL_CREAM
@@ -4244,20 +4267,26 @@ class FrenzyView @JvmOverloads constructor(
                 val flipperAngle = sin(fish.swimCycle.toDouble() * 0.5).toFloat() * 30f
 
                 // Front Flipper
-                canvas.save()
-                canvas.translate(cx + r * 0.4f * dir, cy - r * 0.3f)
-                canvas.rotate(flipperAngle * dir)
-                drawRectF.set(-r * 0.7f, -r * 0.2f, r * 0.7f, r * 0.2f)
-                canvas.drawOval(drawRectF, paint)
-                canvas.restore()
+                val frontFlipperSave = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.4f * dir, cy - r * 0.3f)
+                    canvas.rotate(flipperAngle * dir)
+                    drawRectF.set(-r * 0.7f, -r * 0.2f, r * 0.7f, r * 0.2f)
+                    canvas.drawOval(drawRectF, paint)
+                } finally {
+                    canvas.restoreToCount(frontFlipperSave)
+                }
 
                 // Back Flipper
-                canvas.save()
-                canvas.translate(cx - r * 0.6f * dir, cy + r * 0.3f)
-                canvas.rotate(-flipperAngle * dir)
-                drawRectF.set(-r * 0.5f, -r * 0.15f, r * 0.5f, r * 0.15f)
-                canvas.drawOval(drawRectF, paint)
-                canvas.restore()
+                val backFlipperSave = canvas.save()
+                try {
+                    canvas.translate(cx - r * 0.6f * dir, cy + r * 0.3f)
+                    canvas.rotate(-flipperAngle * dir)
+                    drawRectF.set(-r * 0.5f, -r * 0.15f, r * 0.5f, r * 0.15f)
+                    canvas.drawOval(drawRectF, paint)
+                } finally {
+                    canvas.restoreToCount(backFlipperSave)
+                }
 
                 // Shell
                 paint.color = fish.color
@@ -5002,21 +5031,24 @@ class FrenzyView @JvmOverloads constructor(
                 }
 
                 // 6. Animated Flapping Pectoral Fin (Side)
-                canvas.save()
-                canvas.translate(cx + r * 0.05f * dir, cy + r * 0.08f)
-                canvas.rotate(pecAngle * dir)
-                paint.color = fish.color
-                val pec = drawPath5.apply {
-                    reset()
-                    moveTo(0f, 0f)
-                    quadTo(-r * 0.42f * dir, r * 0.04f, -r * 0.48f * dir, r * 0.38f)
-                    lineTo(-r * 0.12f * dir, r * 0.28f)
-                    close()
+                val sidePecSave = canvas.save()
+                try {
+                    canvas.translate(cx + r * 0.05f * dir, cy + r * 0.08f)
+                    canvas.rotate(pecAngle * dir)
+                    paint.color = fish.color
+                    val pec = drawPath5.apply {
+                        reset()
+                        moveTo(0f, 0f)
+                        quadTo(-r * 0.42f * dir, r * 0.04f, -r * 0.48f * dir, r * 0.38f)
+                        lineTo(-r * 0.12f * dir, r * 0.28f)
+                        close()
+                    }
+                    canvas.drawPath(pec, paint)
+                    paint.color = COLOR_FIN_HIGHLIGHT
+                    canvas.drawPath(pec, paint) // highlight
+                } finally {
+                    canvas.restoreToCount(sidePecSave)
                 }
-                canvas.drawPath(pec, paint)
-                paint.color = COLOR_FIN_HIGHLIGHT
-                canvas.drawPath(pec, paint) // highlight
-                canvas.restore()
 
                 // 7. Eye
                 paint.color = Color.WHITE

@@ -12,7 +12,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.lifecycleScope
 import com.tdpham.games.R
 import com.tdpham.games.common.AdManager
 import com.tdpham.games.common.ConfigManager
@@ -23,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class SplashActivity : AppCompatActivity() {
 
@@ -76,22 +74,19 @@ class SplashActivity : AppCompatActivity() {
         setContentView(R.layout.activity_splash)
 
         val appContext = applicationContext
+        SoundManager.init(appContext)
         appInitScope.launch {
-            SoundManager.init(appContext)
             launch { ConfigManager.init() }
             launch {
-                delay(150L)
+                // Defer AdMob cold init past splash -> MainActivity transition so WebView startup
+                // does not contend with hub layout inflation on low-end Android TV devices
+                delay(2000L)
                 AdManager.init(appContext)
             }
         }
 
-        lifecycleScope.launch(Dispatchers.IO) {
-            SoundManager.init(appContext)
-            withContext(Dispatchers.Main) {
-                if (!hasNavigated && !isFinishing && !isDestroyed) {
-                    SoundManager.playRetroSplashChime()
-                }
-            }
+        if (!hasNavigated && !isFinishing && !isDestroyed) {
+            SoundManager.playRetroSplashChime()
         }
 
         val splashDurationMs = 1400L

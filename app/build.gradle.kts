@@ -12,8 +12,8 @@ android {
         applicationId = "com.tdpham.dpadarcade"
         minSdk = 24
         targetSdk = 34
-        versionCode = 29
-        versionName = "3.0.2"
+        versionCode = 30
+        versionName = "3.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -83,6 +83,7 @@ dependencies {
     implementation(libs.play.services.ads)
     implementation(libs.androidx.work.runtime)
     implementation(libs.glide)
+    implementation(libs.androidx.webkit)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.espresso.core)

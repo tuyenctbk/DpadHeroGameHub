@@ -448,7 +448,7 @@ class HangmanView @JvmOverloads constructor(
 
         canvas.drawText("$strScore: $score", leftX, hudY, paint)
         paint.textAlign = Paint.Align.RIGHT
-        paint.color = Color.parseColor("#FFD700")
+        paint.color = 0xFFFFD700.toInt()
         canvas.drawText("$strBest: $highScore", rightX, hudY, paint)
 
         // Quick Hint (Top/Left)

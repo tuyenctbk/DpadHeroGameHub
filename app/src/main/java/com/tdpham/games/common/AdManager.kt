@@ -4,8 +4,18 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.MessageQueue
 import android.util.Log
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
+import androidx.lifecycle.Lifecycle
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import com.google.android.gms.ads.AdError
 import com.google.android.gms.ads.AdLoader
 import com.google.android.gms.ads.AdRequest
@@ -54,6 +64,7 @@ object AdManager {
     private var mInterstitialAd: InterstitialAd? = null
     @Volatile
     private var isLoadingInterstitial = false
+    private var deferredInterstitialLoadRunnable: Runnable? = null
 
     // Single-Slot Standard Rewarded & Rewarded Interstitial Caching
     @Volatile
@@ -62,6 +73,9 @@ object AdManager {
     private var mRewardedInterstitialAd: RewardedInterstitialAd? = null
     @Volatile
     private var isLoadingRewarded = false
+    @Volatile
+    private var pendingRewardedPreload = false
+    private var deferredRewardedLoadRunnable: Runnable? = null
 
     // Native Ad Single Caching
     private var currentNativeAd: NativeAd? = null
@@ -69,6 +83,10 @@ object AdManager {
     @Volatile
     private var isNativeLoading = false
     private var deferredNativeLoadRunnable: Runnable? = null
+
+    private val webViewStartUpExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "WebViewAsyncStartUp").apply { isDaemon = true }
+    }
 
     // Ad freshness (Google expires cached full-screen ads after ~1 hour) & retry backoff
     private const val AD_EXPIRY_MS = 55 * 60 * 1000L
@@ -107,6 +125,10 @@ object AdManager {
     private var sessionStartTime: Long = 0L
     @Volatile
     private var isSessionTracked = false
+    @Volatile
+    private var cachedFirstInstallTime: Long = -1L
+    @Volatile
+    private var cachedAppOpens: Int = -1
     
     // Frequency control
     @Volatile
@@ -151,15 +173,16 @@ object AdManager {
 
     fun init(context: Context) {
         val appContext = context.applicationContext ?: context
+        val shouldTrackSession: Boolean
         synchronized(this) {
             if (sessionStartTime == 0L) {
                 sessionStartTime = System.currentTimeMillis()
                 adsShownInSession = 0
                 idleAdsShownInSession = 0
             }
-            if (!isSessionTracked) {
+            shouldTrackSession = !isSessionTracked
+            if (shouldTrackSession) {
                 isSessionTracked = true
-                incrementAppOpens(appContext)
             }
             if (isInitialized || isInitializing) return
             isInitializing = true
@@ -167,30 +190,18 @@ object AdManager {
 
         Thread({
             try {
+                // Warm install timestamp & open counter off the main thread so eligibility checks
+                // never trigger synchronous PackageManager Binder IPC on the UI thread
+                warmInstallMetadata(appContext, incrementOpens = shouldTrackSession)
+
                 if (!ConfigManager.isAdsEnabled()) {
                     Log.d(TAG, "AdMob is disabled by configuration.")
                     isInitializing = false
                 } else {
-                    // Register emulator and debug builds as test devices so Google fills test ad slots
-                    val testDeviceIds = listOf(AdRequest.DEVICE_ID_EMULATOR)
-                    MobileAds.setRequestConfiguration(
-                        RequestConfiguration.Builder()
-                            .setTestDeviceIds(testDeviceIds)
-                            .build()
-                    )
-
-                    MobileAds.initialize(appContext) {
-                        Log.d(TAG, "MobileAds initialized successfully.")
-                        isInitialized = true
-                        isInitializing = false
-                        mainHandler.post {
-                            // Preload interstitial now; keep the native ad warm shortly after so the
-                            // idle screensaver never falls back to the house ad.
-                            // Rewarded is preloaded by games via preloadRewarded() only when needed.
-                            loadInterstitial(appContext)
-                            mainHandler.postDelayed({ loadNativeAd(appContext) }, 3000L)
-                        }
-                    }
+                    // Prewarm Chromium WebView asynchronously on a background thread BEFORE
+                    // MobileAds.initialize() so AdMob's internal JS WebView (AwContents.<init>)
+                    // does not cold-load libwebviewchromium.so synchronously on the main thread.
+                    prewarmWebViewThenInitAds(appContext)
                 }
             } catch (e: Throwable) {
                 Log.e(TAG, "Failed to initialize MobileAds: ${e.message}", e)
@@ -202,19 +213,153 @@ object AdManager {
         }
     }
 
+    private fun prewarmWebViewThenInitAds(appContext: Context) {
+        val proceeded = AtomicBoolean(false)
+        val fallbackRunnable = Runnable {
+            if (proceeded.compareAndSet(false, true)) {
+                webViewStartUpExecutor.execute { initializeMobileAds(appContext) }
+            }
+        }
+        val proceedOnce: () -> Unit = {
+            if (proceeded.compareAndSet(false, true)) {
+                mainHandler.removeCallbacks(fallbackRunnable)
+                webViewStartUpExecutor.execute { initializeMobileAds(appContext) }
+            }
+        }
+
+        mainHandler.postDelayed(fallbackRunnable, 6000L)
+        try {
+            val config = WebViewStartUpConfig.Builder(webViewStartUpExecutor)
+                .setShouldRunUiThreadStartUpTasks(true)
+                .build()
+            WebViewCompat.startUpWebView(
+                appContext,
+                config,
+                object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                    override fun onResult(result: WebViewStartUpResult) {
+                        Log.d(TAG, "Async WebView startup completed before AdMob init.")
+                        proceedOnce()
+                    }
+
+                    override fun onError(error: WebViewStartupException) {
+                        Log.w(TAG, "Async WebView startup fallback: ${error.message}")
+                        proceedOnce()
+                    }
+                }
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "WebViewCompat.startUpWebView unavailable, proceeding with AdMob init: ${t.message}")
+            proceedOnce()
+        }
+    }
+
+    private fun initializeMobileAds(appContext: Context) {
+        try {
+            // Register emulator and debug builds as test devices so Google fills test ad slots
+            val testDeviceIds = listOf(AdRequest.DEVICE_ID_EMULATOR)
+            MobileAds.setRequestConfiguration(
+                RequestConfiguration.Builder()
+                    .setTestDeviceIds(testDeviceIds)
+                    .build()
+            )
+
+            MobileAds.initialize(appContext) {
+                Log.d(TAG, "MobileAds initialized successfully.")
+                isInitialized = true
+                isInitializing = false
+                // Load only interstitial after launch settles; native ads are warmed lazily
+                // only when the user actually becomes idle (IdleAdManager IDLE_PREWARM).
+                mainHandler.postDelayed({ loadInterstitial(appContext) }, 2500L)
+                if (pendingRewardedPreload) {
+                    pendingRewardedPreload = false
+                    mainHandler.postDelayed({ loadRewarded(appContext) }, 5500L)
+                }
+            }
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to initialize MobileAds: ${e.message}", e)
+            isInitializing = false
+        }
+    }
+
+    /**
+     * Runs [action] on the main thread once the main Looper's MessageQueue is idle (not mid-input
+     * or mid-frame burst), with a bounded fallback so the load is never starved indefinitely.
+     */
+    private fun postWhenMainQueueIdle(fallbackDelayMs: Long = 1500L, action: () -> Unit) {
+        val executed = AtomicBoolean(false)
+        mainHandler.post {
+            lateinit var fallbackRunnable: Runnable
+            val idleHandler = MessageQueue.IdleHandler {
+                mainHandler.removeCallbacks(fallbackRunnable)
+                if (executed.compareAndSet(false, true)) {
+                    action()
+                }
+                false
+            }
+            fallbackRunnable = Runnable {
+                if (executed.compareAndSet(false, true)) {
+                    try {
+                        Looper.myQueue().removeIdleHandler(idleHandler)
+                    } catch (_: Throwable) {}
+                    action()
+                }
+            }
+            Looper.myQueue().addIdleHandler(idleHandler)
+            mainHandler.postDelayed(fallbackRunnable, fallbackDelayMs)
+        }
+    }
+
+    private fun isLongTermAdEligible(context: Context): Boolean {
+        if (!ConfigManager.isAdsEnabled()) return false
+        return getDaysSinceInstall(context) >= ConfigManager.getAdsMinDays() &&
+            getAppOpens(context) >= ConfigManager.getAdsMinOpens()
+    }
+
+    private fun warmInstallMetadata(appContext: Context, incrementOpens: Boolean) {
+        if (cachedFirstInstallTime < 0L) {
+            cachedFirstInstallTime = try {
+                appContext.packageManager.getPackageInfo(appContext.packageName, 0).firstInstallTime
+            } catch (_: Throwable) {
+                0L
+            }
+        }
+        val prefs = appContext.getSharedPreferences("ads_prefs", Context.MODE_PRIVATE)
+        val current = prefs.getInt("app_opens", 0)
+        if (incrementOpens) {
+            val next = current + 1
+            cachedAppOpens = next
+            prefs.edit { putInt("app_opens", next) }
+        } else if (cachedAppOpens < 0) {
+            cachedAppOpens = current
+        }
+    }
+
     /**
      * Preloads a single Interstitial Ad.
      * Guaranteed NO duplicate or redundant network requests if an ad is already loaded or loading.
      */
     fun loadInterstitial(context: Context) {
         try {
-            if (!ConfigManager.isAdsEnabled() || isLoadingInterstitial || isInterstitialReady()) {
+            val appContext = context.applicationContext ?: context
+            if (!isInitialized || !isLongTermAdEligible(appContext) || isLoadingInterstitial || isInterstitialReady()) {
+                return
+            }
+            if (adsShownInSession >= ConfigManager.getAdsMaxPerSession()) {
+                return
+            }
+            if (isLoadingRewarded || isNativeLoading) {
+                deferredInterstitialLoadRunnable?.let { mainHandler.removeCallbacks(it) }
+                val retry = Runnable {
+                    deferredInterstitialLoadRunnable = null
+                    loadInterstitial(appContext)
+                }
+                deferredInterstitialLoadRunnable = retry
+                mainHandler.postDelayed(retry, 2500L)
                 return
             }
             isLoadingInterstitial = true
 
-            val appContext = context.applicationContext ?: context
-            mainHandler.post {
+            postWhenMainQueueIdle {
                 try {
                     val adRequest = AdRequest.Builder().build()
                     val unitId = if (BuildConfig.DEBUG) TEST_INTERSTITIAL_AD_UNIT_ID else INTERSTITIAL_AD_UNIT_ID
@@ -251,12 +396,21 @@ object AdManager {
         }
     }
 
+    private fun isActivityResumed(activity: Activity): Boolean {
+        if (activity.isFinishing || activity.isDestroyed) return false
+        val appCompat = activity as? AppCompatActivity
+        if (appCompat != null && !appCompat.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            return false
+        }
+        return true
+    }
+
     /**
      * Displays the cached Interstitial ad if ready and cooldown passed.
      */
     fun showInterstitial(activity: Activity, force: Boolean = false, onAdDismissed: () -> Unit = {}) {
         try {
-            if (activity.isFinishing || activity.isDestroyed) {
+            if (!isActivityResumed(activity)) {
                 onAdDismissed()
                 return
             }
@@ -359,10 +513,25 @@ object AdManager {
             if (!ConfigManager.isAdsEnabled() || isLoadingRewarded || isRewardedReady()) {
                 return
             }
+            val appContext = context.applicationContext ?: context
+            // Never trigger cold WebView.<init> before async WebView startup + MobileAds.initialize finish
+            if (!isInitialized) {
+                pendingRewardedPreload = true
+                return
+            }
+            if (isLoadingInterstitial || isNativeLoading) {
+                deferredRewardedLoadRunnable?.let { mainHandler.removeCallbacks(it) }
+                val retry = Runnable {
+                    deferredRewardedLoadRunnable = null
+                    loadRewarded(appContext)
+                }
+                deferredRewardedLoadRunnable = retry
+                mainHandler.postDelayed(retry, 2500L)
+                return
+            }
             isLoadingRewarded = true
 
-            val appContext = context.applicationContext ?: context
-            mainHandler.post {
+            postWhenMainQueueIdle {
                 try {
                     val adRequest = AdRequest.Builder().build()
                     val unitId = if (BuildConfig.DEBUG) TEST_REWARDED_INTERSTITIAL_AD_UNIT_ID else REWARDED_INTERSTITIAL_AD_UNIT_ID
@@ -409,7 +578,7 @@ object AdManager {
         onAdDismissed: () -> Unit = {}
     ) {
         try {
-            if (activity.isFinishing || activity.isDestroyed) {
+            if (!isActivityResumed(activity)) {
                 onAdDismissed()
                 return
             }
@@ -483,9 +652,10 @@ object AdManager {
      */
     fun loadNativeAd(context: Context) {
         try {
-            if (!ConfigManager.isAdsEnabled() || isNativeLoading) return
-            if (prefetchedNativeAd != null && isFresh(nativeLoadedAt)) return
             val appContext = context.applicationContext ?: context
+            if (!isInitialized || !isLongTermAdEligible(appContext) || isNativeLoading) return
+            if (idleAdsShownInSession >= ConfigManager.getAdsMaxPerSessionIdle()) return
+            if (prefetchedNativeAd != null && isFresh(nativeLoadedAt)) return
             if (isLoadingRewarded || isLoadingInterstitial) {
                 Log.d(TAG, "Deferring native ad load: High-priority rewarded or interstitial ad is loading")
                 deferredNativeLoadRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -499,7 +669,7 @@ object AdManager {
             }
             isNativeLoading = true
 
-            mainHandler.post {
+            postWhenMainQueueIdle {
                 try {
                     prefetchedNativeAd?.destroy()
                     prefetchedNativeAd = null
@@ -660,24 +830,17 @@ object AdManager {
     }
 
     private fun getDaysSinceInstall(context: Context): Int {
-        return try {
-            val installTime = context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
-            val diffMs = System.currentTimeMillis() - installTime
-            (diffMs / (1000 * 60 * 60 * 24)).toInt()
-        } catch (_: Exception) {
-            0
-        }
+        val installTime = cachedFirstInstallTime
+        if (installTime <= 0L) return 0
+        val diffMs = (System.currentTimeMillis() - installTime).coerceAtLeast(0L)
+        return (diffMs / (1000L * 60 * 60 * 24)).toInt()
     }
 
     private fun getAppOpens(context: Context): Int {
+        val cached = cachedAppOpens
+        if (cached >= 0) return cached
         val prefs = (context.applicationContext ?: context).getSharedPreferences("ads_prefs", Context.MODE_PRIVATE)
-        return prefs.getInt("app_opens", 0)
-    }
-
-    private fun incrementAppOpens(context: Context) {
-        val prefs = (context.applicationContext ?: context).getSharedPreferences("ads_prefs", Context.MODE_PRIVATE)
-        val current = prefs.getInt("app_opens", 0)
-        prefs.edit { putInt("app_opens", current + 1) }
+        return prefs.getInt("app_opens", 0).also { cachedAppOpens = it }
     }
 
     private fun getSecondsInSession(): Int {

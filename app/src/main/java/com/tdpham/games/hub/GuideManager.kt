@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.TextView
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.tdpham.games.R
 import com.tdpham.games.common.IdleAdManager
@@ -58,6 +59,11 @@ object GuideManager {
     ) {
         val activity = context as? Activity
         if (activity != null && (activity.isFinishing || activity.isDestroyed)) {
+            onDismiss()
+            return
+        }
+        val owner = context as? LifecycleOwner
+        if (owner != null && !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             onDismiss()
             return
         }
@@ -184,12 +190,13 @@ object GuideManager {
 
     private fun setupFocusEffect(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 IdleAdManager.notifyInteraction()
                 com.tdpham.games.common.SoundManager.playClick()
-                v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(180).start()
+                v.animate().scaleX(1.08f).scaleY(1.08f).setDuration(150).start()
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start()
             }
         }
         view.setOnHoverListener { v, event ->

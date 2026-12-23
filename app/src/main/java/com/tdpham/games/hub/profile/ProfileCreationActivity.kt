@@ -18,6 +18,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import com.tdpham.games.R
 import com.tdpham.games.common.ScoreManager
 import com.tdpham.games.common.SoundManager
@@ -126,7 +127,7 @@ class ProfileCreationActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(profile: UserProfile) {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         deleteDialog?.dismiss()
 
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
@@ -215,8 +216,12 @@ class ProfileCreationActivity : AppCompatActivity() {
             if (deleteDialog === dialog) deleteDialog = null
         }
         deleteDialog = dialog
-        dialog.show()
-        btnNo.requestFocus()
+        try {
+            dialog.show()
+            btnNo.requestFocus()
+        } catch (_: Throwable) {
+            deleteDialog = null
+        }
     }
 
     private fun setupAvatarSelection() {
@@ -244,16 +249,17 @@ class ProfileCreationActivity : AppCompatActivity() {
                 }
 
                 setOnFocusChangeListener { view, hasFocus ->
+                    view.animate().cancel()
                     if (hasFocus) {
                         SoundManager.playClick()
-                        view.animate().scaleX(1.15f).scaleY(1.15f).setDuration(180).start()
+                        view.animate().scaleX(1.15f).scaleY(1.15f).setDuration(150).start()
                         scrollView?.post {
                             val targetX = view.left - (scrollView.width - view.width) / 2
                             scrollView.smoothScrollTo(targetX.coerceAtLeast(0), 0)
                         }
                     } else {
                         val isSelected = selectedAvatarId == id
-                        view.animate().scaleX(if (isSelected) 1.08f else 1.0f).scaleY(if (isSelected) 1.08f else 1.0f).setDuration(180).start()
+                        view.animate().scaleX(if (isSelected) 1.08f else 1.0f).scaleY(if (isSelected) 1.08f else 1.0f).setDuration(150).start()
                     }
                 }
             }
@@ -282,16 +288,17 @@ class ProfileCreationActivity : AppCompatActivity() {
                 }
 
                 setOnFocusChangeListener { view, hasFocus ->
+                    view.animate().cancel()
                     if (hasFocus) {
                         SoundManager.playClick()
-                        view.animate().scaleX(1.32f).scaleY(1.32f).setDuration(180).start()
+                        view.animate().scaleX(1.32f).scaleY(1.32f).setDuration(150).start()
                         scrollView?.post {
                             val targetX = view.left - (scrollView.width - view.width) / 2
                             scrollView.smoothScrollTo(targetX.coerceAtLeast(0), 0)
                         }
                     } else {
                         val isSelected = color == selectedColor
-                        view.animate().scaleX(if (isSelected) 1.18f else 1.0f).scaleY(if (isSelected) 1.18f else 1.0f).setDuration(180).start()
+                        view.animate().scaleX(if (isSelected) 1.18f else 1.0f).scaleY(if (isSelected) 1.18f else 1.0f).setDuration(150).start()
                     }
                 }
             }
@@ -369,11 +376,12 @@ class ProfileCreationActivity : AppCompatActivity() {
     private fun setupFocusEffects(views: List<View>) {
         views.forEach { view ->
             view.setOnFocusChangeListener { v, hasFocus ->
+                v.animate().cancel()
                 if (hasFocus) {
                     SoundManager.playClick()
-                    v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(180).start()
+                    v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(150).start()
                 } else {
-                    v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+                    v.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).start()
                 }
             }
             view.setOnHoverListener { v, event ->

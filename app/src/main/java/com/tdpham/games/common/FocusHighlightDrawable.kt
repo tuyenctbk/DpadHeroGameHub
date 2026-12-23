@@ -5,6 +5,7 @@ import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 
@@ -89,6 +90,50 @@ class FocusHighlightDrawable(
         private const val DEFAULT_GLOW_COLOR = 0xFF00E5FF.toInt()
 
         /**
+         * Cancels any active infinite focus-pulse animator on [view] so it does not keep
+         * scheduling VSYNC callbacks while the host window is paused, occluded, or backgrounded.
+         */
+        fun pausePulse(view: View?) {
+            if (view == null) return
+            (view.getTag(com.tdpham.games.R.id.tag_pulse_anim) as? ValueAnimator)?.cancel()
+            view.setTag(com.tdpham.games.R.id.tag_pulse_anim, null)
+            view.animate().cancel()
+        }
+
+        /**
+         * Restarts the subtle focus pulse for [view] only if it is currently attached,
+         * focused, and its host window has focus.
+         */
+        fun resumePulse(view: View?, scaleFactor: Float = 1.12f) {
+            if (view == null || !view.isAttachedToWindow || !view.hasFocus() || !view.hasWindowFocus()) return
+            val existing = view.getTag(com.tdpham.games.R.id.tag_pulse_anim) as? ValueAnimator
+            if (existing?.isRunning == true) return
+            startPulseAnimator(view, scaleFactor)
+        }
+
+        private fun startPulseAnimator(v: View, scaleFactor: Float) {
+            (v.getTag(com.tdpham.games.R.id.tag_pulse_anim) as? ValueAnimator)?.cancel()
+            val pulseAnim = ValueAnimator.ofFloat(scaleFactor, scaleFactor + 0.035f).apply {
+                duration = 900L
+                interpolator = AccelerateDecelerateInterpolator()
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { animator ->
+                    if (!v.isAttachedToWindow || !v.hasFocus() || !v.hasWindowFocus()) {
+                        animator.cancel()
+                        v.setTag(com.tdpham.games.R.id.tag_pulse_anim, null)
+                        return@addUpdateListener
+                    }
+                    val s = animator.animatedValue as Float
+                    v.scaleX = s
+                    v.scaleY = s
+                }
+                start()
+            }
+            v.setTag(com.tdpham.games.R.id.tag_pulse_anim, pulseAnim)
+        }
+
+        /**
          * Attaches high-polish TV D-pad focus scaling, glowing elevation, and responsive bounce
          * using ViewPropertyAnimator to any interactive View.
          */
@@ -99,10 +144,7 @@ class FocusHighlightDrawable(
             onFocusChanged: ((Boolean) -> Unit)? = null
         ) {
             view.setOnFocusChangeListener { v, hasFocus ->
-                val runningAnim = v.getTag(com.tdpham.games.R.id.tag_pulse_anim) as? ValueAnimator
-                runningAnim?.cancel()
-
-                v.animate().cancel()
+                pausePulse(v)
 
                 if (hasFocus) {
                     SoundManager.playDpadMove()
@@ -117,7 +159,7 @@ class FocusHighlightDrawable(
                         .setInterpolator(OvershootInterpolator(3.0f))
                         .setDuration(180)
                         .withEndAction {
-                            if (v.hasFocus() && v.isAttachedToWindow) {
+                            if (v.hasFocus() && v.isAttachedToWindow && v.hasWindowFocus()) {
                                 // Stage 2: Smooth settling bounce back to steady focused size
                                 v.animate()
                                     .scaleX(scaleFactor)
@@ -126,23 +168,8 @@ class FocusHighlightDrawable(
                                     .setInterpolator(DecelerateInterpolator(1.8f))
                                     .setDuration(120)
                                     .withEndAction {
-                                        if (v.hasFocus() && v.isAttachedToWindow) {
-                                            val pulseAnim = ValueAnimator.ofFloat(scaleFactor, scaleFactor + 0.04f, scaleFactor).apply {
-                                                duration = 1600
-                                                repeatCount = ValueAnimator.INFINITE
-                                                repeatMode = ValueAnimator.RESTART
-                                                addUpdateListener { animator ->
-                                                    if (!v.isAttachedToWindow || !v.hasFocus()) {
-                                                        animator.cancel()
-                                                        return@addUpdateListener
-                                                    }
-                                                    val s = animator.animatedValue as Float
-                                                    v.scaleX = s
-                                                    v.scaleY = s
-                                                }
-                                                start()
-                                            }
-                                            v.setTag(com.tdpham.games.R.id.tag_pulse_anim, pulseAnim)
+                                        if (v.hasFocus() && v.isAttachedToWindow && v.hasWindowFocus()) {
+                                            startPulseAnimator(v, scaleFactor)
                                         }
                                     }
                                     .start()
@@ -165,9 +192,7 @@ class FocusHighlightDrawable(
             view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {}
                 override fun onViewDetachedFromWindow(v: View) {
-                    (v.getTag(com.tdpham.games.R.id.tag_pulse_anim) as? ValueAnimator)?.cancel()
-                    v.setTag(com.tdpham.games.R.id.tag_pulse_anim, null)
-                    v.animate().cancel()
+                    pausePulse(v)
                 }
             })
 

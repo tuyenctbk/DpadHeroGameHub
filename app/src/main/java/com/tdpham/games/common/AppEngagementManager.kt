@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.google.firebase.Firebase
 import com.google.firebase.remoteconfig.remoteConfig
@@ -135,6 +136,7 @@ object AppEngagementManager {
 
     fun maybeShowRatePrompt(activity: AppCompatActivity) {
         if (isDialogOpen || activity.isFinishing || activity.isDestroyed) return
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus()) return
         if (shouldPromptRate(activity)) {
             showRateDialog(activity)
         }
@@ -145,6 +147,7 @@ object AppEngagementManager {
      */
     fun showRateDialog(activity: AppCompatActivity, onDismiss: (() -> Unit)? = null) {
         if (isDialogOpen || activity.isFinishing || activity.isDestroyed) return
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
 
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putLong(KEY_LAST_RATE_PROMPT, System.currentTimeMillis()).apply()
@@ -208,6 +211,7 @@ object AppEngagementManager {
      */
     fun showShareDialog(activity: AppCompatActivity, onDismiss: (() -> Unit)? = null) {
         if (isDialogOpen || activity.isFinishing || activity.isDestroyed) return
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
 
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit().putLong(KEY_LAST_SHARE_PROMPT, System.currentTimeMillis()).apply()
@@ -268,6 +272,7 @@ object AppEngagementManager {
         onDismiss: (() -> Unit)? = null
     ) {
         if (isDialogOpen || activity.isFinishing || activity.isDestroyed) return
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
 
         val view = LayoutInflater.from(activity).inflate(R.layout.dialog_update_app, getInflationParent(activity), false)
         val dialog = AlertDialog.Builder(activity)
@@ -360,7 +365,11 @@ object AppEngagementManager {
                 val isForce = BuildConfig.VERSION_CODE < minRequiredCode
 
                 withContext(Dispatchers.Main) {
-                    if (!activity.isFinishing && !activity.isDestroyed && latestVersionCode > BuildConfig.VERSION_CODE) {
+                    if (!activity.isFinishing && !activity.isDestroyed &&
+                        activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        activity.hasWindowFocus() &&
+                        latestVersionCode > BuildConfig.VERSION_CODE
+                    ) {
                         showUpdateDialog(
                             activity = activity,
                             isForce = isForce,

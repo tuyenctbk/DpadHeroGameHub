@@ -9,6 +9,7 @@ object IdleAdManager {
     
     enum class IdleState {
         ACTIVE,
+        IDLE_PREWARM, // Quietly prewarm native ad shortly before idle overlay appears
         IDLE_CORNER,
         IDLE_PRE_FULL, // Warning state
         IDLE_FULL,
@@ -129,12 +130,19 @@ object IdleAdManager {
         } * snoozeMultiplier
         
         val yieldThreshold = 20 * 60 // 20 minutes fixed yield
-        
+        val firstAdThreshold = when {
+            cornerThreshold > 0f -> cornerThreshold
+            fullThreshold > 0f -> fullThreshold
+            else -> 0f
+        }
+        val prewarmThreshold = if (firstAdThreshold > 20f) firstAdThreshold - 15f else 0f
+
         val rawNewState = when {
             idleSec >= yieldThreshold -> IdleState.IDLE_YIELD
             fullThreshold > 0f && idleSec >= fullThreshold -> IdleState.IDLE_FULL
             fullThreshold > 0f && idleSec >= (fullThreshold - 3f) -> IdleState.IDLE_PRE_FULL // 3s warning
             cornerThreshold > 0f && idleSec >= cornerThreshold -> IdleState.IDLE_CORNER
+            prewarmThreshold > 0f && idleSec >= prewarmThreshold -> IdleState.IDLE_PREWARM
             else -> IdleState.ACTIVE
         }
 

@@ -250,19 +250,20 @@ class LeaderboardActivity : AppCompatActivity() {
                 }
 
                 setOnFocusChangeListener { view, hasFocus ->
+                    view.animate().cancel()
                     if (hasFocus) {
                         SoundManager.playClick()
                         HapticManager.vibrateClick(this@LeaderboardActivity)
                         if (currentSelectedGame != game.key) {
                             selectGame(game)
                         }
-                        view.animate().scaleX(1.12f).scaleY(1.12f).setDuration(180).start()
+                        view.animate().scaleX(1.12f).scaleY(1.12f).setDuration(150).setInterpolator(rowInterpolator).start()
                         gameTabScroll.post {
                             val targetX = view.left - (gameTabScroll.width - view.width) / 2
                             gameTabScroll.smoothScrollTo(targetX.coerceAtLeast(0), 0)
                         }
                     } else {
-                        view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
+                        view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(150).setInterpolator(rowInterpolator).start()
                     }
                 }
 
@@ -350,19 +351,20 @@ class LeaderboardActivity : AppCompatActivity() {
                 }
 
                 setOnFocusChangeListener { view, hasFocus ->
+                    view.animate().cancel()
                     if (hasFocus) {
                         if (currentSelectedLevelTabIdx != index) {
                             SoundManager.playClick()
                             HapticManager.vibrateClick(this@LeaderboardActivity)
                             selectLevelTab(index, scoreLevelValue)
                         }
-                        view.animate().scaleX(1.06f).scaleY(1.06f).setDuration(160).start()
+                        view.animate().scaleX(1.06f).scaleY(1.06f).setDuration(140).setInterpolator(rowInterpolator).start()
                         levelTabScroll.post {
                             val targetX = view.left - (levelTabScroll.width - view.width) / 2
                             levelTabScroll.smoothScrollTo(targetX.coerceAtLeast(0), 0)
                         }
                     } else {
-                        view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(160).start()
+                        view.animate().scaleX(1.0f).scaleY(1.0f).setDuration(140).setInterpolator(rowInterpolator).start()
                     }
                 }
 
@@ -586,12 +588,13 @@ class LeaderboardActivity : AppCompatActivity() {
 
     private fun setupFocusEffect(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this)
-                v.animate().scaleX(1.06f).scaleY(1.06f).translationZ(6f).setDuration(180).start()
+                v.animate().scaleX(1.06f).scaleY(1.06f).translationZ(6f).setDuration(150).setInterpolator(rowInterpolator).start()
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(180).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(150).setInterpolator(rowInterpolator).start()
             }
         }
         view.setOnHoverListener { v, event ->

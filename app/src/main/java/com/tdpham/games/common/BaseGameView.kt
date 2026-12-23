@@ -45,6 +45,7 @@ abstract class BaseGameView @JvmOverloads constructor(
 
     private var pausedByFocusLoss = false
     private val threadLock = Any()
+    private val pauseLock = java.lang.Object()
     private var gameThread: Thread? = null
     private val surfaceHolder: SurfaceHolder = holder
 
@@ -119,8 +120,11 @@ abstract class BaseGameView @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        pause()
-        removeCallbacks(surfaceResumeRunnable)
+        pausedByFocusLoss = false
+        isPaused = true
+        isSurfaceReady = false
+        releaseAnalogInput()
+        stopLoop(150L)
         super.onDetachedFromWindow()
         if (Thread.getDefaultUncaughtExceptionHandler() === installedExceptionHandler) {
             Thread.setDefaultUncaughtExceptionHandler(originalThreadHandler)
@@ -310,6 +314,12 @@ abstract class BaseGameView @JvmOverloads constructor(
         }
     }
 
+    private fun wakeLoop() {
+        synchronized(pauseLock) {
+            pauseLock.notifyAll()
+        }
+    }
+
     private fun stopLoop(joinTimeoutMs: Long) {
         removeCallbacks(surfaceResumeRunnable)
         val thread: Thread?
@@ -318,9 +328,10 @@ abstract class BaseGameView @JvmOverloads constructor(
             thread = gameThread
             gameThread = null
         }
+        wakeLoop()
         if (thread != null) {
             thread.interrupt()
-            if (Thread.currentThread() !== thread) {
+            if (joinTimeoutMs > 0L && Thread.currentThread() !== thread) {
                 try {
                     thread.join(joinTimeoutMs)
                 } catch (_: InterruptedException) {
@@ -339,8 +350,10 @@ abstract class BaseGameView @JvmOverloads constructor(
     override fun pause() {
         pausedByFocusLoss = false
         isPaused = true
+        removeCallbacks(surfaceResumeRunnable)
         releaseAnalogInput()
-        stopLoop(250L)
+        // Never block the main thread with thread.join() on pause; the render thread parks on pauseLock.
+        wakeLoop()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -350,7 +363,8 @@ abstract class BaseGameView @JvmOverloads constructor(
             if (!isPaused) {
                 pausedByFocusLoss = true
                 isPaused = true
-                stopLoop(250L)
+                removeCallbacks(surfaceResumeRunnable)
+                wakeLoop()
             }
         } else if (pausedByFocusLoss) {
             pausedByFocusLoss = false
@@ -382,6 +396,9 @@ abstract class BaseGameView @JvmOverloads constructor(
         pausedByFocusLoss = false
         synchronized(threadLock) {
             isPaused = false
+            if (!isSurfaceReady || surfaceHolder.surface?.isValid != true) {
+                return
+            }
             val existing = gameThread
             if (existing == null || !existing.isAlive) {
                 isRunning = true
@@ -393,6 +410,7 @@ abstract class BaseGameView @JvmOverloads constructor(
                 }
             }
         }
+        wakeLoop()
     }
 
     override fun toggleSound(): Boolean = SoundManager.toggleSound()
@@ -417,7 +435,7 @@ abstract class BaseGameView @JvmOverloads constructor(
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         isSurfaceReady = false
         releaseAnalogInput()
-        stopLoop(500L)
+        stopLoop(150L)
     }
 
     // --- HIGH-PRECISION FIXED TIMESTEP GAME LOOP ---
@@ -443,7 +461,7 @@ abstract class BaseGameView @JvmOverloads constructor(
                 elapsed = 250_000_000L
             }
 
-            if (!isPaused && isRunning) {
+            if (!isPaused && isRunning && isSurfaceReady) {
                 accumulator += elapsed
 
                 var updateCount = 0
@@ -523,11 +541,16 @@ abstract class BaseGameView @JvmOverloads constructor(
                     }
                 }
             } else {
-                try {
-                    Thread.sleep(20)
-                } catch (_: InterruptedException) {
-                    break
+                synchronized(pauseLock) {
+                    if (isRunning && (isPaused || !isSurfaceReady)) {
+                        try {
+                            pauseLock.wait(250L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
                 }
+                lastTime = System.nanoTime()
             }
         }
     }

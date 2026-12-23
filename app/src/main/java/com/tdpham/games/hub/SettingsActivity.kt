@@ -14,6 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.lifecycle.Lifecycle
 import com.tdpham.games.R
 import com.tdpham.games.common.HapticManager
 import com.tdpham.games.common.ScoreManager
@@ -263,12 +264,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun setupFocusEffect(view: View) {
         view.setOnFocusChangeListener { v, hasFocus ->
+            v.animate().cancel()
             if (hasFocus) {
                 SoundManager.playClick()
                 HapticManager.vibrateClick(this)
-                v.animate().scaleX(1.02f).scaleY(1.02f).translationZ(8f).setDuration(200).start()
+                v.animate().scaleX(1.02f).scaleY(1.02f).translationZ(8f).setDuration(150).start()
             } else {
-                v.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(200).start()
+                v.animate().scaleX(1.0f).scaleY(1.0f).translationZ(0f).setDuration(150).start()
             }
         }
         view.setOnHoverListener { v, event ->
@@ -280,7 +282,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun showResetScoresDialog() {
-        if (isFinishing || isDestroyed) return
+        if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         if (resetDialog?.isShowing == true) return
         val dialog = Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -317,8 +319,12 @@ class SettingsActivity : AppCompatActivity() {
             resetDialog = null
         }
         resetDialog = dialog
-        dialog.show()
-        btnCancel?.requestFocus()
+        try {
+            dialog.show()
+            btnCancel?.requestFocus()
+        } catch (_: Throwable) {
+            resetDialog = null
+        }
     }
 
     override fun onDestroy() {

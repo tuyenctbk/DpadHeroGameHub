@@ -134,22 +134,22 @@ class SlidePuzzleView @JvmOverloads constructor(
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         
         // Sky
-        p.color = Color.parseColor("#81D4FA")
+        p.color = 0xFF81D4FA.toInt()
         canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), p)
         
         // Sun
-        p.color = Color.parseColor("#FFF176")
+        p.color = 0xFFFFF176.toInt()
         canvas.drawCircle(size * 0.75f, size * 0.2f, size * 0.12f, p)
         
         // Mountains
-        p.color = Color.parseColor("#90A4AE")
+        p.color = 0xFF90A4AE.toInt()
         val path = Path()
         path.moveTo(0f, size.toFloat())
         path.lineTo(size * 0.3f, size * 0.4f)
         path.lineTo(size * 0.6f, size.toFloat())
         canvas.drawPath(path, p)
         
-        p.color = Color.parseColor("#78909C")
+        p.color = 0xFF78909C.toInt()
         path.reset()
         path.moveTo(size * 0.4f, size.toFloat())
         path.lineTo(size * 0.75f, size * 0.5f)
@@ -157,13 +157,13 @@ class SlidePuzzleView @JvmOverloads constructor(
         canvas.drawPath(path, p)
 
         // Grass
-        p.color = Color.parseColor("#66BB6A")
+        p.color = 0xFF66BB6A.toInt()
         canvas.drawRect(0f, size * 0.8f, size.toFloat(), size.toFloat(), p)
         
         // A simple house
-        p.color = Color.parseColor("#A1887F")
+        p.color = 0xFFA1887F.toInt()
         canvas.drawRect(size * 0.15f, size * 0.7f, size * 0.35f, size * 0.85f, p)
-        p.color = Color.parseColor("#D84315")
+        p.color = 0xFFD84315.toInt()
         path.reset()
         path.moveTo(size * 0.12f, size * 0.7f)
         path.lineTo(size * 0.25f, size * 0.58f)

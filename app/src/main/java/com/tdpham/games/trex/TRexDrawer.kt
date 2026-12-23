@@ -306,21 +306,27 @@ internal object TRexDrawer {
                 if (r > 0f) {
                     val widthKey = obs.width.toInt()
                     paint.shader = getMeteorGlowShader(widthKey, r)
-                    canvas.save()
-                    canvas.translate(obs.x - r * 0.5f, obs.y - r * 0.5f)
-                    canvas.drawCircle(r * 1.5f, r * 1.5f, r * 1.5f, paint)
-                    canvas.restore()
+                    val glowSave = canvas.save()
+                    try {
+                        canvas.translate(obs.x - r * 0.5f, obs.y - r * 0.5f)
+                        canvas.drawCircle(r * 1.5f, r * 1.5f, r * 1.5f, paint)
+                    } finally {
+                        canvas.restoreToCount(glowSave)
+                    }
 
                     paint.shader = getMeteorTailShader(widthKey, obs.width, obs.height)
-                    canvas.save()
-                    canvas.translate(cx, cy)
-                    pathBuffer.reset()
-                    pathBuffer.moveTo(0f, -r)
-                    pathBuffer.lineTo(obs.width * 2f, -obs.height * 2f)
-                    pathBuffer.lineTo(r, 0f)
-                    pathBuffer.close()
-                    canvas.drawPath(pathBuffer, paint)
-                    canvas.restore()
+                    val tailSave = canvas.save()
+                    try {
+                        canvas.translate(cx, cy)
+                        pathBuffer.reset()
+                        pathBuffer.moveTo(0f, -r)
+                        pathBuffer.lineTo(obs.width * 2f, -obs.height * 2f)
+                        pathBuffer.lineTo(r, 0f)
+                        pathBuffer.close()
+                        canvas.drawPath(pathBuffer, paint)
+                    } finally {
+                        canvas.restoreToCount(tailSave)
+                    }
 
                     paint.shader = null
                     paint.color = COLOR_METEOR_BODY
@@ -392,62 +398,68 @@ internal object TRexDrawer {
                 paint.color = dinoColor
                 val p = obs.width / 30f
                 val headSway = sin(animationFrame * 0.1 + obs.variant).toFloat() * 4f * p
-                canvas.save()
-                canvas.translate(obs.x, obs.y)
-                if (obs.variant % 2 != 0) canvas.scale(-1f, 1f, obs.width / 2f, obs.height / 2f)
+                val bigDinoSave = canvas.save()
+                try {
+                    canvas.translate(obs.x, obs.y)
+                    if (obs.variant % 2 != 0) canvas.scale(-1f, 1f, obs.width / 2f, obs.height / 2f)
 
-                canvas.drawRoundRect(0f, 15f * p, 25f * p, 28f * p, 6f * p, 6f * p, paint)
-                pathBuffer.reset()
-                pathBuffer.moveTo(0f, 18f * p)
-                pathBuffer.lineTo(-10f * p, 22f * p)
-                pathBuffer.lineTo(0f, 26f * p)
-                pathBuffer.close()
-                canvas.drawPath(pathBuffer, paint)
+                    canvas.drawRoundRect(0f, 15f * p, 25f * p, 28f * p, 6f * p, 6f * p, paint)
+                    pathBuffer.reset()
+                    pathBuffer.moveTo(0f, 18f * p)
+                    pathBuffer.lineTo(-10f * p, 22f * p)
+                    pathBuffer.lineTo(0f, 26f * p)
+                    pathBuffer.close()
+                    canvas.drawPath(pathBuffer, paint)
 
-                canvas.save()
-                canvas.translate(0f, headSway)
-                when (obs.variant % 3) {
-                    0 -> {
-                        canvas.drawRoundRect(20f * p, 0f, 32f * p, 8f * p, 4f * p, 4f * p, paint)
-                        canvas.drawRect(20f * p, 6f * p, 25f * p, 18f * p, paint)
-                    }
-                    1 -> {
-                        canvas.drawRoundRect(25f * p, 18f * p, 32f * p, 24f * p, 2f * p, 2f * p, paint)
-                        canvas.drawRoundRect(0f, 15f * p, 28f * p, 30f * p, 8f * p, 8f * p, paint)
-                        for (j in 0..3) {
-                            canvas.drawRect(5f * p + j * 5f * p, 10f * p, 5f * p + j * 5f * p + 3f * p, 15f * p, paint)
+                    val headSave = canvas.save()
+                    try {
+                        canvas.translate(0f, headSway)
+                        when (obs.variant % 3) {
+                            0 -> {
+                                canvas.drawRoundRect(20f * p, 0f, 32f * p, 8f * p, 4f * p, 4f * p, paint)
+                                canvas.drawRect(20f * p, 6f * p, 25f * p, 18f * p, paint)
+                            }
+                            1 -> {
+                                canvas.drawRoundRect(25f * p, 18f * p, 32f * p, 24f * p, 2f * p, 2f * p, paint)
+                                canvas.drawRoundRect(0f, 15f * p, 28f * p, 30f * p, 8f * p, 8f * p, paint)
+                                for (j in 0..3) {
+                                    canvas.drawRect(5f * p + j * 5f * p, 10f * p, 5f * p + j * 5f * p + 3f * p, 15f * p, paint)
+                                }
+                            }
+                            else -> {
+                                canvas.drawRoundRect(18f * p, 10f * p, 30f * p, 18f * p, 3f * p, 3f * p, paint)
+                                canvas.drawRoundRect(0f, 18f * p, 25f * p, 32f * p, 5f * p, 5f * p, paint)
+                                pathBuffer.reset()
+                                pathBuffer.moveTo(5f * p, 18f * p)
+                                pathBuffer.lineTo(12f * p, 5f * p)
+                                pathBuffer.lineTo(20f * p, 18f * p)
+                                pathBuffer.close()
+                                canvas.drawPath(pathBuffer, paint)
+                            }
                         }
+                        paint.color = Color.BLACK
+                        val eyeX = when (obs.variant % 3) {
+                            0 -> 22f * p
+                            1 -> 28f * p
+                            else -> 24f * p
+                        }
+                        val eyeY = when (obs.variant % 3) {
+                            0 -> 2f * p
+                            1 -> 20f * p
+                            else -> 12f * p
+                        }
+                        canvas.drawRect(eyeX, eyeY, eyeX + 2f * p, eyeY + 2f * p, paint)
+                    } finally {
+                        canvas.restoreToCount(headSave)
                     }
-                    else -> {
-                        canvas.drawRoundRect(18f * p, 10f * p, 30f * p, 18f * p, 3f * p, 3f * p, paint)
-                        canvas.drawRoundRect(0f, 18f * p, 25f * p, 32f * p, 5f * p, 5f * p, paint)
-                        pathBuffer.reset()
-                        pathBuffer.moveTo(5f * p, 18f * p)
-                        pathBuffer.lineTo(12f * p, 5f * p)
-                        pathBuffer.lineTo(20f * p, 18f * p)
-                        pathBuffer.close()
-                        canvas.drawPath(pathBuffer, paint)
-                    }
-                }
-                paint.color = Color.BLACK
-                val eyeX = when (obs.variant % 3) {
-                    0 -> 22f * p
-                    1 -> 28f * p
-                    else -> 24f * p
-                }
-                val eyeY = when (obs.variant % 3) {
-                    0 -> 2f * p
-                    1 -> 20f * p
-                    else -> 12f * p
-                }
-                canvas.drawRect(eyeX, eyeY, eyeX + 2f * p, eyeY + 2f * p, paint)
-                canvas.restore()
 
-                paint.color = dinoColor
-                val legH = if (walkFrame == 0) 5f * p else 2f * p
-                canvas.drawRect(5f * p, 28f * p, 9f * p, 28f * p + legH, paint)
-                canvas.drawRect(16f * p, 28f * p, 20f * p, 28f * p + (7f * p - legH), paint)
-                canvas.restore()
+                    paint.color = dinoColor
+                    val legH = if (walkFrame == 0) 5f * p else 2f * p
+                    canvas.drawRect(5f * p, 28f * p, 9f * p, 28f * p + legH, paint)
+                    canvas.drawRect(16f * p, 28f * p, 20f * p, 28f * p + (7f * p - legH), paint)
+                } finally {
+                    canvas.restoreToCount(bigDinoSave)
+                }
             }
         }
     }
@@ -526,7 +538,8 @@ internal object TRexDrawer {
         paint.alpha = 255
         paint.style = Paint.Style.FILL
 
-        canvas.save()
+        val dinoSave = canvas.save()
+        try {
         var drawY = y
         var drawX = x
         if (isGameOver && causeOfDeath == TRexView.ObstacleType.CANYON) {
@@ -782,6 +795,8 @@ internal object TRexDrawer {
         }
         paint.style = Paint.Style.FILL
         paint.alpha = 255
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(dinoSave)
+        }
     }
 }

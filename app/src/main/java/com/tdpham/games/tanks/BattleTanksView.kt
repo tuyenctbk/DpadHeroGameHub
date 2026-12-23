@@ -449,8 +449,9 @@ class BattleTanksView @JvmOverloads constructor(
         GameEnvironment.draw(canvas, bgType, isNight = isNight, paint = paint, particles = particles)
 
         // Translate arena cleanly below the dedicated top HUD bar so enemy tanks & top bricks never collide with HUD
-        canvas.save()
-        canvas.translate(0f, hudBarH)
+        val arenaSave = canvas.save()
+        try {
+            canvas.translate(0f, hudBarH)
 
         // Draw Map
         for (r in 0 until rows) for (c in 0 until cols) {
@@ -543,7 +544,9 @@ class BattleTanksView @JvmOverloads constructor(
         for (b in bullets) {
             canvas.drawCircle(b.fx * cellW + cellW / 2, b.fy * cellH + cellH / 2, 6f, paint)
         }
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(arenaSave)
+        }
 
         // Dedicated Top HUD Bar (zero overlap with battlefield)
         paint.reset()

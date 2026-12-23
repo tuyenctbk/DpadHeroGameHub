@@ -666,9 +666,10 @@ class FroggyCrossView @JvmOverloads constructor(
             else -> COLOR_FROG_PINK_CHEEK // Pink cheeks
         }
 
-        canvas.save()
-        canvas.translate(fx, fy)
-        canvas.scale(animScaleX, animScaleY)
+        val frogSave = canvas.save()
+        try {
+            canvas.translate(fx, fy)
+            canvas.scale(animScaleX, animScaleY)
 
         // Draw shadow (translate slightly down, draw translucent circle)
         paint.color = COLOR_FROG_SHADOW
@@ -719,8 +720,9 @@ class FroggyCrossView @JvmOverloads constructor(
             canvas.drawCircle(-frogRadius * 0.4f, frogRadius * 0.1f, frogRadius * 0.15f, paint)
             canvas.drawCircle(frogRadius * 0.4f, frogRadius * 0.1f, frogRadius * 0.15f, paint)
         }
-
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(frogSave)
+        }
 
         // HUD with sleek translucent top bar backdrop so text pops over grass & moving logs
         paint.reset()

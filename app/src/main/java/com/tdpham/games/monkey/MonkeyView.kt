@@ -977,12 +977,12 @@ class MonkeyView @JvmOverloads constructor(
         // Climbing leg/arm wiggle offset
         val legWiggle = sin(climbTime).toFloat() * 14f
 
-        canvas.save()
-        
-        // Dizzy shake / spin rotation
-        if (dizzy) {
-            canvas.rotate((frameNow % 360).toFloat(), x, y)
-        }
+        val gibbonSave = canvas.save()
+        try {
+            // Dizzy shake / spin rotation
+            if (dizzy) {
+                canvas.rotate((frameNow % 360).toFloat(), x, y)
+            }
 
         // 1. Draw Tail (Long curly monkey tail)
         // Gibbons (0) and Tarzan (1) don't have monkey tails, Spider Monkey (2) and Punk Chimp (3) have it!
@@ -1156,8 +1156,9 @@ class MonkeyView @JvmOverloads constructor(
             paint.strokeWidth = 2.5f
             canvas.drawLine(x - 4f, y - 17f, x + 4f, y - 18f, paint)
         }
-
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(gibbonSave)
+        }
 
         // Swirling dizzy stars above head
         if (dizzy) {
@@ -1182,37 +1183,39 @@ class MonkeyView @JvmOverloads constructor(
         val pulse = (1.0f + 0.1f * sin(frameNow / 120.0).toFloat())
         val rotation = (sin(frameNow / 150.0) * 15.0).toFloat()
         
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(rotation)
-        canvas.scale(pulse, pulse)
+        val bananaSave = canvas.save()
+        try {
+            canvas.translate(cx, cy)
+            canvas.rotate(rotation)
+            canvas.scale(pulse, pulse)
 
-        // Yellow banana main body (crescent)
-        paint.color = COLOR_BANANA
-        paint.style = Paint.Style.FILL
-        drawPath.reset()
-        drawPath.moveTo(-20f, -6f)
-        drawPath.quadTo(0f, 22f, 22f, -4f)
-        drawPath.quadTo(5f, 12f, -20f, -6f)
-        canvas.drawPath(drawPath, paint)
+            // Yellow banana main body (crescent)
+            paint.color = COLOR_BANANA
+            paint.style = Paint.Style.FILL
+            drawPath.reset()
+            drawPath.moveTo(-20f, -6f)
+            drawPath.quadTo(0f, 22f, 22f, -4f)
+            drawPath.quadTo(5f, 12f, -20f, -6f)
+            canvas.drawPath(drawPath, paint)
 
-        // Inner lighter highlight
-        paint.color = COLOR_BANANA_HI
-        drawPath.reset()
-        drawPath.moveTo(-16f, -2f)
-        drawPath.quadTo(0f, 16f, 18f, -2f)
-        drawPath.quadTo(5f, 8f, -16f, -2f)
-        canvas.drawPath(drawPath, paint)
+            // Inner lighter highlight
+            paint.color = COLOR_BANANA_HI
+            drawPath.reset()
+            drawPath.moveTo(-16f, -2f)
+            drawPath.quadTo(0f, 16f, 18f, -2f)
+            drawPath.quadTo(5f, 8f, -16f, -2f)
+            canvas.drawPath(drawPath, paint)
 
-        // Brown tip and stem
-        paint.color = COLOR_GIBBON_BODY
-        canvas.drawCircle(22f, -4f, 3f, paint) // Tip
-        
-        paint.strokeWidth = 3f
-        paint.style = Paint.Style.STROKE
-        canvas.drawLine(-20f, -6f, -25f, -11f, paint) // Stem
-
-        canvas.restore()
+            // Brown tip and stem
+            paint.color = COLOR_GIBBON_BODY
+            canvas.drawCircle(22f, -4f, 3f, paint) // Tip
+            
+            paint.strokeWidth = 3f
+            paint.style = Paint.Style.STROKE
+            canvas.drawLine(-20f, -6f, -25f, -11f, paint) // Stem
+        } finally {
+            canvas.restoreToCount(bananaSave)
+        }
     }
 
     private fun drawSpinningCoconut(canvas: Canvas, cx: Float, cy: Float, speed: Float) {
@@ -1222,9 +1225,10 @@ class MonkeyView @JvmOverloads constructor(
         // Coconuts spin as they fall down
         val spinAngle = (frameNow * (speed / 10f)) % 360
         
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.rotate(spinAngle)
+        val coconutSave = canvas.save()
+        try {
+            canvas.translate(cx, cy)
+            canvas.rotate(spinAngle)
 
         // Coconut shell (Brown circle)
         paint.style = Paint.Style.FILL
@@ -1243,8 +1247,9 @@ class MonkeyView @JvmOverloads constructor(
         canvas.drawCircle(-7f, -7f, 3.5f, paint)
         canvas.drawCircle(7f, -7f, 3.5f, paint)
         canvas.drawCircle(0f, 8f, 3.5f, paint)
-
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(coconutSave)
+        }
     }
 
     private fun drawWebCrawlSpider(canvas: Canvas, cx: Float, cy: Float) {
@@ -1402,32 +1407,35 @@ class MonkeyView @JvmOverloads constructor(
         paint.reset()
         paint.isAntiAlias = true
 
-        canvas.save()
-        canvas.translate(cx, cy)
+        val mangoSave = canvas.save()
+        try {
+            canvas.translate(cx, cy)
 
-        // Gradient color for Mango (red to yellow blend in local coordinates matching mangoGradient)
-        paint.shader = mangoGradient
-        paint.style = Paint.Style.FILL
+            // Gradient color for Mango (red to yellow blend in local coordinates matching mangoGradient)
+            paint.shader = mangoGradient
+            paint.style = Paint.Style.FILL
 
-        // Kidney shape/asymmetric oval
-        drawPath.reset()
-        drawPath.moveTo(-12f, -20f)
-        drawPath.quadTo(25f, -18f, 18f, 18f)
-        drawPath.quadTo(-5f, 24f, -18f, 0f)
-        drawPath.close()
-        canvas.drawPath(drawPath, paint)
-        paint.shader = null
+            // Kidney shape/asymmetric oval
+            drawPath.reset()
+            drawPath.moveTo(-12f, -20f)
+            drawPath.quadTo(25f, -18f, 18f, 18f)
+            drawPath.quadTo(-5f, 24f, -18f, 0f)
+            drawPath.close()
+            canvas.drawPath(drawPath, paint)
+            paint.shader = null
 
-        // Small leaf on top
-        paint.color = COLOR_LEAF
-        drawPath.reset()
-        drawPath.moveTo(-6f, -18f)
-        drawPath.quadTo(-15f, -28f, -20f, -24f)
-        drawPath.quadTo(-12f, -20f, -6f, -18f)
-        drawPath.close()
-        canvas.drawPath(drawPath, paint)
-
-        canvas.restore()
+            // Small leaf on top
+            paint.color = COLOR_LEAF
+            drawPath.reset()
+            drawPath.moveTo(-6f, -18f)
+            drawPath.quadTo(-15f, -28f, -20f, -24f)
+            drawPath.quadTo(-12f, -20f, -6f, -18f)
+            drawPath.close()
+            canvas.drawPath(drawPath, paint)
+        } finally {
+            paint.shader = null
+            canvas.restoreToCount(mangoSave)
+        }
     }
 
     private fun drawCartoonPapaya(canvas: Canvas, cx: Float, cy: Float) {
@@ -1588,8 +1596,9 @@ class MonkeyView @JvmOverloads constructor(
         }
 
         // Draw sleek black jaguar
-        canvas.save()
-        canvas.translate(cx, cy)
+        val jaguarSave = canvas.save()
+        try {
+            canvas.translate(cx, cy)
         
         // Twitching tail
         val tailTwitch = sin(frameNow * 0.01).toFloat() * 15f
@@ -1639,8 +1648,9 @@ class MonkeyView @JvmOverloads constructor(
         // Snout
         paint.color = COLOR_JAGUAR_SNOUT
         canvas.drawCircle(0f, -40f, 6f, paint)
-
-        canvas.restore()
+        } finally {
+            canvas.restoreToCount(jaguarSave)
+        }
     }
 
     private fun drawOverlay(canvas: Canvas, title: String, subtitle: String) {
@@ -1801,24 +1811,28 @@ class MonkeyView @JvmOverloads constructor(
         paint.color = COLOR_HEART_RED // Vibrant red
         paint.style = Paint.Style.FILL
 
-        if (isHalf) {
-            canvas.save()
-            canvas.clipRect(x - size, y - size, x, y + size)
+        val halfSave = if (isHalf) {
+            canvas.save().also {
+                canvas.clipRect(x - size, y - size, x, y + size)
+            }
+        } else {
+            -1
         }
-
-        // Draw lobes
-        canvas.drawCircle(x - size * 0.35f, y - size * 0.2f, size * 0.4f, paint)
-        canvas.drawCircle(x + size * 0.35f, y - size * 0.2f, size * 0.4f, paint)
-        
-        drawPath.reset()
-        drawPath.moveTo(x - size * 0.72f, y)
-        drawPath.lineTo(x, y + size * 0.8f)
-        drawPath.lineTo(x + size * 0.72f, y)
-        drawPath.close()
-        canvas.drawPath(drawPath, paint)
-
-        if (isHalf) {
-            canvas.restore()
+        try {
+            // Draw lobes
+            canvas.drawCircle(x - size * 0.35f, y - size * 0.2f, size * 0.4f, paint)
+            canvas.drawCircle(x + size * 0.35f, y - size * 0.2f, size * 0.4f, paint)
+            
+            drawPath.reset()
+            drawPath.moveTo(x - size * 0.72f, y)
+            drawPath.lineTo(x, y + size * 0.8f)
+            drawPath.lineTo(x + size * 0.72f, y)
+            drawPath.close()
+            canvas.drawPath(drawPath, paint)
+        } finally {
+            if (halfSave >= 0) {
+                canvas.restoreToCount(halfSave)
+            }
         }
     }
 
